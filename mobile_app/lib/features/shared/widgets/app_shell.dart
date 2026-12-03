@@ -11,6 +11,7 @@ class AppShell extends StatelessWidget {
     _Destination('Dashboard', Icons.dashboard_outlined, '/'),
     _Destination('Katalog Menu', Icons.restaurant_menu_outlined, '/admin/menu'),
     _Destination('Kategori Menu', Icons.category_outlined, '/admin/categories'),
+    _Destination('Variasi & Topping', Icons.tune_outlined, '/admin/toppings'),
   ];
 
   static const _operationalDestinations = [
@@ -348,7 +349,7 @@ class _DesktopSidebar extends StatelessWidget {
               ),
             ),
             TextButton.icon(
-              onPressed: () {},
+              onPressed: () => context.go('/login'),
               icon: const Icon(Icons.logout, color: AdminColors.red),
               label: const Text(
                 'Keluar (Logout)',

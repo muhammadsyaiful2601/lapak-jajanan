@@ -8,6 +8,7 @@ export type OrderStatus =
 
 export interface Location {
   id: string
+  slug: string
   name: string
   address: string | null
   open_time: string
@@ -59,6 +60,7 @@ export interface Order {
   payment_status: 'PENDING' | 'PAID'
   order_status: OrderStatus
   subtotal_amount: number
+  pb1_amount?: number
   total_amount: number
   created_at: string
 }

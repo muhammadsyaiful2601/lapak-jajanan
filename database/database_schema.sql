@@ -8,6 +8,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 -- 1. Lokasi Operasional (Lokasi Utama & Pasar Kuliner)
 CREATE TABLE IF NOT EXISTS locations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  slug VARCHAR(80) NOT NULL,
   name VARCHAR(100) NOT NULL, -- 'Lokasi Utama' | 'Pasar Kuliner'
   address TEXT,
   open_time TIME NOT NULL,
@@ -15,6 +16,30 @@ CREATE TABLE IF NOT EXISTS locations (
   is_open BOOLEAN DEFAULT TRUE,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Backfill aman untuk project yang sudah memiliki tabel locations.
+ALTER TABLE locations ADD COLUMN IF NOT EXISTS slug VARCHAR(80);
+WITH ranked_locations AS (
+  SELECT
+    id,
+    name,
+    ROW_NUMBER() OVER (PARTITION BY lower(name) ORDER BY created_at, id) AS row_number
+  FROM locations
+  WHERE slug IS NULL
+)
+UPDATE locations AS location
+SET slug = CASE
+  WHEN ranked.row_number = 1 AND lower(ranked.name) = 'lokasi utama'
+    THEN 'lokasi-utama'
+  WHEN ranked.row_number = 1 AND lower(ranked.name) = 'pasar kuliner'
+    THEN 'pasar-kuliner'
+  ELSE trim(both '-' FROM regexp_replace(lower(ranked.name), '[^a-z0-9]+', '-', 'g'))
+    || '-' || left(ranked.id::text, 8)
+END
+FROM ranked_locations AS ranked
+WHERE location.id = ranked.id;
+ALTER TABLE locations ALTER COLUMN slug SET NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_locations_slug_unique ON locations(slug);
 
 -- 2. Kategori Menu
 CREATE TABLE IF NOT EXISTS categories (
@@ -82,7 +107,8 @@ CREATE TABLE IF NOT EXISTS orders (
   order_status VARCHAR(30) DEFAULT 'MENUNGGU_KONFIRMASI'
     CHECK (order_status IN ('MENUNGGU_KONFIRMASI', 'DIPROSES', 'DIANTAR', 'SELESAI')),
   subtotal_amount NUMERIC(12, 2) NOT NULL CHECK (subtotal_amount >= 0), -- Pendapatan bersih produk & topping
-  total_amount NUMERIC(12, 2) NOT NULL CHECK (total_amount >= 0),      -- subtotal_amount + shipping_fee
+  pb1_amount NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (pb1_amount >= 0),
+  total_amount NUMERIC(12, 2) NOT NULL CHECK (total_amount >= 0),      -- subtotal + PB1 + shipping_fee
   cash_received NUMERIC(12, 2) DEFAULT 0,
   cash_change NUMERIC(12, 2) DEFAULT 0,
   wa_receipt_sent BOOLEAN DEFAULT FALSE,
@@ -93,6 +119,11 @@ CREATE TABLE IF NOT EXISTS orders (
   completed_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Backfill kolom untuk project yang sudah memiliki tabel orders.
+ALTER TABLE orders
+  ADD COLUMN IF NOT EXISTS pb1_amount NUMERIC(12, 2) NOT NULL DEFAULT 0
+  CHECK (pb1_amount >= 0);
 
 -- 8. Detail Item Pesanan & Topping
 CREATE TABLE IF NOT EXISTS order_items (

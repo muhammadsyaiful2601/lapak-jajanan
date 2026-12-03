@@ -4,7 +4,7 @@ import { Icon, SectionCard } from '../components/customer-ui'
 import { useToast } from '../components/useToast'
 import { SetupNotice } from '../components/SetupNotice'
 import { useCart } from '../context/useCart'
-import { getLocationId } from '../lib/location'
+import { getLocationSelector } from '../lib/location'
 import { calculatePb1 } from '../lib/pricing'
 import { formatRupiah, supabase } from '../lib/supabase'
 import type { ShippingRate } from '../types'
@@ -134,11 +134,30 @@ export function CheckoutPage() {
 
     setSubmitting(true)
     try {
+      const locationSelector = getLocationSelector()
+      let locationId: string | null = null
+      if (locationSelector) {
+        const isUuid =
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            locationSelector,
+          )
+        const locationQuery = supabase
+          .from('locations')
+          .select('id')
+          .limit(1)
+        const { data: location, error: locationError } = isUuid
+          ? await locationQuery.eq('id', locationSelector).maybeSingle()
+          : await locationQuery.eq('slug', locationSelector).maybeSingle()
+        if (locationError) throw locationError
+        if (!location) throw new Error('Lokasi dari QR tidak ditemukan.')
+        locationId = location.id
+      }
+
       const { data: order, error: orderError } = await supabase
         .from('orders')
         .insert({
           ticket_code: ticketCode,
-          location_id: getLocationId(),
+          location_id: locationId,
           order_source: 'WEB_QR',
           order_type: orderType,
           customer_name: customerName.trim(),
@@ -149,6 +168,7 @@ export function CheckoutPage() {
           payment_status: 'PENDING',
           order_status: 'MENUNGGU_KONFIRMASI',
           subtotal_amount: subtotal,
+          pb1_amount: pb1,
           total_amount: total,
         })
         .select('id')

@@ -29,6 +29,7 @@ const DEMO_ACTIVE: Order = {
   payment_status: 'PAID',
   order_status: 'DIANTAR',
   subtotal_amount: 53000,
+  pb1_amount: 5300,
   total_amount: 68300,
   created_at: new Date().toISOString(),
 }
@@ -53,6 +54,7 @@ const DEMO_COMPLETED: Array<Order & { date: string; type: string }> = [
     payment_status: 'PAID',
     order_status: 'SELESAI',
     subtotal_amount: 32000,
+    pb1_amount: 0,
     total_amount: 32000,
     created_at: new Date(Date.now() - 86400000).toISOString(),
     date: 'Kemarin, 18:20 WIB',
@@ -71,6 +73,7 @@ const DEMO_COMPLETED: Array<Order & { date: string; type: string }> = [
     payment_status: 'PAID',
     order_status: 'SELESAI',
     subtotal_amount: 25000,
+    pb1_amount: 0,
     total_amount: 35000,
     created_at: '2026-11-20T12:15:00+07:00',
     date: '20 Nov 2026, 12:15 WIB',
@@ -178,7 +181,9 @@ export function HistoryPage() {
   const subtotal = activeOrder ? Number(activeOrder.subtotal_amount) : 53000
   const shipping = activeOrder ? Number(activeOrder.shipping_fee) : 10000
   const total = activeOrder ? Number(activeOrder.total_amount) : 68300
-  const pb1 = Math.max(0, total - subtotal - shipping)
+  const pb1 = Number(
+    activeOrder?.pb1_amount ?? Math.max(0, total - subtotal - shipping),
+  )
 
   function openWhatsApp(phone: string, message?: string) {
     const text = message ? `?text=${encodeURIComponent(message)}` : ''

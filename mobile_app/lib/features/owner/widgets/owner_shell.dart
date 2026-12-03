@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/owner_theme.dart';
 
@@ -261,9 +262,7 @@ class OwnerShell extends StatelessWidget {
                   onPressed:
                       onLogout ??
                       () {
-                        if (Navigator.canPop(context)) {
-                          Navigator.pop(context);
-                        }
+                        context.go('/login');
                       },
                   style: TextButton.styleFrom(
                     backgroundColor: OwnerColors.surfaceContainerHigh,

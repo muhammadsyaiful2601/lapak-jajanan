@@ -1,7 +1,7 @@
 const STORAGE_KEY = 'lapak-jajanan-location'
 
 /** Deteksi lokasi dari QR code: /?location=<uuid> (FR-P01). */
-export function getLocationId(): string | null {
+export function getLocationSelector(): string | null {
   const fromQuery = new URLSearchParams(window.location.search).get('location')
   if (fromQuery) {
     sessionStorage.setItem(STORAGE_KEY, fromQuery)
@@ -11,7 +11,11 @@ export function getLocationId(): string | null {
 }
 
 export function getLocationLabel(): string {
-  const id = getLocationId()
-  if (!id) return 'Lokasi belum dipilih'
-  return id === 'lokasi-utama' ? 'Lokasi Utama' : id === 'pasar-kuliner' ? 'Pasar Kuliner' : 'Lokasi Terpilih'
+  const selector = getLocationSelector()
+  if (!selector) return 'Lokasi belum dipilih'
+  return selector === 'lokasi-utama'
+    ? 'Lokasi Utama'
+    : selector === 'pasar-kuliner'
+      ? 'Pasar Kuliner'
+      : 'Lokasi Terpilih'
 }
