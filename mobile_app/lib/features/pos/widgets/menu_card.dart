@@ -5,88 +5,102 @@ import '../models/pos_models.dart';
 import 'pos_shared.dart';
 
 class MenuCard extends StatelessWidget {
-  final MenuItem item;
+  final PosMenuItem item;
   final VoidCallback onTap;
+
   const MenuCard({super.key, required this.item, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final ok = item.available;
+    final available = item.isAvailable;
+    final status = item.statusBadge ?? 'Tersedia';
     return Opacity(
-      opacity: ok ? 1 : .6,
+      opacity: available ? 1 : .68,
       child: Material(
-        color: ok ? PosAppColors.white : PosAppColors.surfaceHigh,
+        color: PosAppColors.white,
         borderRadius: BorderRadius.circular(16),
-        elevation: ok ? 1 : 0,
+        elevation: available ? 1 : 0,
         shadowColor: Colors.black26,
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: ok ? onTap : null,
+          onTap: available ? onTap : null,
           child: Padding(
             padding: const EdgeInsets.all(8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // image placeholder (ganti dengan Image.network bila ada URL foto)
-                Container(
-                  height: 118,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    gradient: LinearGradient(
-                      colors: ok
-                          ? [
-                              PosAppColors.secondaryContainer,
-                              PosAppColors.primaryFixed,
-                            ]
-                          : [
-                              PosAppColors.surfaceHighest,
-                              PosAppColors.surfaceHigh,
-                            ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
-                  child: Stack(
-                    children: [
-                      Center(
-                        child: Icon(
-                          item.icon,
-                          size: 48,
-                          color: ok
-                              ? PosAppColors.primary.withValues(alpha: .7)
-                              : PosAppColors.outline,
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(
+                    height: 118,
+                    width: double.infinity,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ColorFiltered(
+                          colorFilter: available
+                              ? const ColorFilter.mode(
+                                  Colors.transparent,
+                                  BlendMode.dst,
+                                )
+                              : const ColorFilter.matrix([
+                                  .2126,
+                                  .7152,
+                                  .0722,
+                                  0,
+                                  0,
+                                  .2126,
+                                  .7152,
+                                  .0722,
+                                  0,
+                                  0,
+                                  .2126,
+                                  .7152,
+                                  .0722,
+                                  0,
+                                  0,
+                                  0,
+                                  0,
+                                  0,
+                                  1,
+                                  0,
+                                ]),
+                          child: item.imageUrl == null || item.imageUrl!.isEmpty
+                              ? _thumbnailFallback(item)
+                              : Image.network(
+                                  item.imageUrl!,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (context, error, stackTrace) =>
+                                      _thumbnailFallback(item),
+                                ),
                         ),
-                      ),
-                      Positioned(
-                        top: 6,
-                        left: 6,
-                        child: ok
-                            ? posPill(
-                                'Tersedia',
-                                bg: PosAppColors.tertiary,
-                                fg: Colors.white,
-                                small: true,
-                              )
-                            : posPill(
-                                'HABIS TERJUAL',
-                                bg: PosAppColors.error,
-                                fg: Colors.white,
-                                small: true,
-                              ),
-                      ),
-                      if (item.badge != null && ok)
                         Positioned(
-                          bottom: 6,
-                          right: 6,
+                          top: 7,
+                          left: 7,
                           child: posPill(
-                            item.badge!,
-                            bg: PosAppColors.white.withValues(alpha: .9),
-                            fg: PosAppColors.onSurface,
+                            available ? status : 'HABIS TERJUAL',
+                            bg: available
+                                ? (status == 'Tersedia'
+                                      ? PosAppColors.tertiary
+                                      : PosAppColors.primary)
+                                : PosAppColors.error,
+                            fg: Colors.white,
                             small: true,
                           ),
                         ),
-                    ],
+                        if (item.portionLabel != null)
+                          Positioned(
+                            right: 7,
+                            bottom: 7,
+                            child: posPill(
+                              item.portionLabel!,
+                              bg: PosAppColors.white.withValues(alpha: .94),
+                              fg: PosAppColors.onSurface,
+                              small: true,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -95,16 +109,17 @@ class MenuCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: ok
+                    color: available
                         ? PosAppColors.onSurface
                         : PosAppColors.onSurfaceVariant,
                   ),
                 ),
+                const SizedBox(height: 2),
                 Text(
-                  item.desc,
-                  maxLines: 2,
+                  item.description,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 11,
@@ -116,26 +131,28 @@ class MenuCard extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      rp(item.price),
+                      rp(item.basePrice),
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
-                        color: ok ? PosAppColors.primary : PosAppColors.outline,
+                        color: available
+                            ? PosAppColors.primary
+                            : PosAppColors.outline,
                       ),
                     ),
                     Container(
                       width: 34,
                       height: 34,
                       decoration: BoxDecoration(
-                        color: ok
+                        color: available
                             ? PosAppColors.primary
                             : PosAppColors.surfaceHighest,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Icon(
-                        ok ? Icons.add : Icons.block,
+                        available ? Icons.add : Icons.block,
                         size: 20,
-                        color: ok ? Colors.white : PosAppColors.outline,
+                        color: available ? Colors.white : PosAppColors.outline,
                       ),
                     ),
                   ],
@@ -143,6 +160,25 @@ class MenuCard extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _thumbnailFallback(PosMenuItem item) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [PosAppColors.secondaryContainer, PosAppColors.primaryFixed],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Center(
+        child: Icon(
+          item.placeholderIcon,
+          size: 48,
+          color: PosAppColors.primary.withValues(alpha: .7),
         ),
       ),
     );

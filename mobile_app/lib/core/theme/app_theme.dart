@@ -14,6 +14,7 @@ class AppTheme {
           seedColor: seedColor,
           brightness: Brightness.light,
         ),
+        fontFamily: 'Plus Jakarta Sans',
         scaffoldBackgroundColor: canvasColor,
         appBarTheme: const AppBarTheme(
           centerTitle: false,
