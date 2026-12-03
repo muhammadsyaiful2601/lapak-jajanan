@@ -33,6 +33,19 @@ class SupabaseService {
     return _client.from('orders').select();
   }
 
+  /// Pesanan selesai dan lunas beserta itemnya untuk laporan owner (FR-O05–O07).
+  Future<List<Map<String, dynamic>>> fetchOwnerAnalyticsOrders() async {
+    return _client
+        .from('orders')
+        .select(
+          'order_status, payment_status, payment_method, order_type, '
+          'subtotal_amount, order_items(menu_name, quantity, subtotal)',
+        )
+        .eq('order_status', 'SELESAI')
+        .eq('payment_status', 'PAID')
+        .order('created_at', ascending: false);
+  }
+
   // ---------- M2: Lokasi operasional, tarif ongkir, ojek (FR-A16, FR-A17) ----------
 
   /// Daftar lokasi operasional beserta jam buka/tutupnya (FR-A16).
