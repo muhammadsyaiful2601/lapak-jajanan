@@ -51,4 +51,4 @@ ON CONFLICT DO NOTHING;
 INSERT INTO ojek_drivers (name, whatsapp_number, vehicle_plate, is_online, is_busy) VALUES
   ('Pak Budi', '6281234567890', 'AB 1234 CD', TRUE, FALSE),
   ('Mas Rian', '6289876543210', 'AB 5678 EF', FALSE, FALSE)
-WHERE NOT EXISTS (SELECT 1 FROM ojek_drivers WHERE whatsapp_number = '6281234567890');
+ON CONFLICT DO NOTHING;
