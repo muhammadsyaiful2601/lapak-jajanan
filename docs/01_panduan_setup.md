@@ -40,10 +40,14 @@ git push -u origin pbl
    3. `database/seed.sql` — data contoh (opsional untuk development).
 3. Buka **Project Settings → API**, salin `Project URL` dan `publishable key` (project lama bisa pakai `anon key`).
 4. Buat Storage bucket `menu-images` (public) lewat **Storage → New bucket** untuk foto menu.
+5. Untuk akun internal, aktifkan Supabase Auth dan tetapkan `app_metadata.role` sebagai `admin` atau `owner` melalui jalur tepercaya (Dashboard/Auth Admin API). Jangan izinkan klien mengubah role sendiri.
 
 Catatan keamanan:
-- Untuk prototyping PBL, anon key dipakai bersama RLS. Jangan pernah menaruh `service_role key` di aplikasi.
-- Jika later ingin login admin/owner, aktifkan Supabase Auth lalu ganti policy `admin_write`/`owner_read` dengan pengecekan `auth.jwt()`.
+- Publishable/anon key boleh digunakan di klien; jangan pernah menaruh `service_role key` di aplikasi atau browser.
+- `rls_policies.sql` hanya membuka baca katalog publik. Tabel pesanan dan item pesanan tidak bisa diakses langsung oleh `anon`; endpoint Edge Function untuk checkout, tracking, dan riwayat pelanggan harus dibuat sebelum alur pesanan web diaktifkan dengan Supabase.
+- Admin/Owner harus login melalui Supabase Auth. Policy memeriksa `app_metadata.role`; halaman pemilih demo di aplikasi Flutter bukan autentikasi dan tidak memberi akses database.
+- RLS dan grants sama-sama membatasi Data API. Skrip policy mengatur grants eksplisit; periksa juga **Integrations → Data API** di Dashboard project.
+- Saat ini halaman pelanggan masih mengakses tabel order langsung dan halaman login Flutter masih demo. Setelah policy aman dijalankan, alur order web dan query admin/owner yang memakai Supabase akan ditolak sampai integrasi Edge Function dan Supabase Auth selesai.
 
 ## 4. Web QR (`web_qr/`)
 

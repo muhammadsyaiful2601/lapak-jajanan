@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
 
 import 'pos_shared.dart';
@@ -208,7 +209,7 @@ class PosSidebar extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                onTap: () => onNav('Logout (demo)'),
+                onTap: () => context.go('/login'),
               ),
             ),
           ],

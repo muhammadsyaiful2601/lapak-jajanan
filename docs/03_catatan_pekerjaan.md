@@ -101,12 +101,13 @@ File baru lain:
 ## 5. Keputusan teknis & catatan penting
 
 1. **Mode preview** — tanpa `.env`, UI memakai `mockCatalog.ts`. Jika `VITE_SUPABASE_URL` dan `VITE_SUPABASE_PUBLISHABLE_KEY` diisi, data diambil dari Supabase dan otomatis fallback ke data contoh bila query gagal.
-2. **PB1 Resto 10%** — tidak tertulis di PRD, tetapi diminta oleh desain referensi. Perhitungan dipusatkan di `src/lib/pricing.ts` dan ikut masuk `total_amount` saat checkout. **Perlu konfirmasi** jika pajak ini tidak diinginkan.
+2. **PB1 Resto 10%** — tidak tertulis di PRD, tetapi diminta oleh desain referensi. Perhitungan dipusatkan di `src/lib/pricing.ts`, disimpan terpisah di `orders.pb1_amount`, dan ikut masuk `total_amount`.
 3. **Variasi ukuran (Reguler/Jumbo)** masih **UI-only** karena belum ada tabel varian di skema Supabase. Harga Jumbo ditambahkan di sisi keranjang.
 4. **Snapshot menu di keranjang** — `CartItem` menyimpan nama, harga dasar, emoji/warna, dan topping agar halaman keranjang tidak perlu fetch ulang dan fitur edit tetap bekerja.
 5. **Thumbnail** memakai emoji + gradien karena data contoh belum punya foto. Akan otomatis memakai foto jika `image_url` terisi.
 6. **Tombol "Kosongkan"** menggantikan label "Tes Keranjang Kosong" pada desain referensi agar lebih masuk akal untuk pengguna.
 7. **Upsell** memilih menu termurah yang belum ada di keranjang; banner hilang jika semua menu sudah masuk keranjang.
+8. **Akses database** — katalog dapat dibaca publik; akses tabel pesanan ditutup dari klien anonim. Checkout, tracking, dan riwayat pelanggan perlu menggunakan Edge Function dengan token akses order. Admin/Owner perlu Supabase Auth dengan role tepercaya di `app_metadata`.
 
 ---
 

@@ -98,7 +98,9 @@ export function TrackingPage() {
   const total = order ? Number(order.total_amount) : 68300
   const subtotal = order ? Number(order.subtotal_amount) : 53000
   const shipping = order ? Number(order.shipping_fee) : 10000
-  const pb1 = Math.max(0, total - subtotal - shipping)
+  const pb1 = Number(
+    order?.pb1_amount ?? Math.max(0, total - subtotal - shipping),
+  )
 
   return (
     <div className="c-shell">
