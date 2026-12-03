@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lapak_jajanan/features/admin/admin_dashboard_page.dart';
 import 'package:lapak_jajanan/features/admin/catalog_page.dart';
+import 'package:lapak_jajanan/features/admin/locations_page.dart';
 import 'package:lapak_jajanan/features/admin/orders_page.dart';
 import 'package:lapak_jajanan/features/owner/owner_dashboard_page.dart';
 import 'package:lapak_jajanan/features/pos/pos_page.dart';
@@ -24,6 +25,10 @@ final appRouter = GoRouter(
         GoRoute(
           path: '/admin/orders',
           builder: (context, state) => const OrdersPage(),
+        ),
+        GoRoute(
+          path: '/admin/locations',
+          builder: (context, state) => const LocationsPage(),
         ),
         GoRoute(
           path: '/pos',
