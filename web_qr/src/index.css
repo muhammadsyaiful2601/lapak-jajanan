@@ -546,6 +546,11 @@ h1, h2, h3, p { margin-top: 0; }
 .topping-name { flex: 1; font-size: 14px; font-weight: 600; }
 .topping-price { color: var(--rust-soft); font-size: 13px; font-weight: 700; }
 
+/* Topping habis: tampil tapi tidak bisa dipilih (FR-P04). */
+.topping-row.unavailable { color: #999; cursor: not-allowed; opacity: 0.75; }
+.topping-row.unavailable .topping-check { border-color: #d8c5b2; background: transparent; }
+.topping-price .sold-out { color: #999; font-weight: 700; }
+
 .sheet-footer {
   flex: none;
   display: flex;
