@@ -1,4 +1,10 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/data/models/owner_sales_models.dart';
+import 'package:lapak_jajanan/data/services/supabase_service.dart';
 
 import '../../core/theme/owner_theme.dart';
 import '../../data/models/analytics_models.dart';
@@ -40,24 +46,87 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
   }
 }
 
-class _OwnerDashboardContent extends StatefulWidget {
+class _OwnerDashboardContent extends ConsumerStatefulWidget {
   final VoidCallback onNavigateToTransactions;
 
   const _OwnerDashboardContent({required this.onNavigateToTransactions});
 
   @override
-  State<_OwnerDashboardContent> createState() => _OwnerDashboardContentState();
+  ConsumerState<_OwnerDashboardContent> createState() =>
+      _OwnerDashboardContentState();
 }
 
-class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
+class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> {
   int _selectedPreset = 1;
   bool _isRefreshing = false;
+  SalesDateRange _period = SalesDateRange.lastSevenDays();
+  OwnerSalesSummary _summary = const OwnerSalesSummary.empty();
+  Object? _loadError;
+  int _requestVersion = 0;
 
-  void _triggerRefresh() {
-    setState(() => _isRefreshing = true);
-    Future.delayed(const Duration(milliseconds: 600), () {
-      if (mounted) setState(() => _isRefreshing = false);
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadSales());
+  }
+
+  Future<void> _loadSales() async {
+    if (!AppConfig.isConfigured) return;
+    final requestVersion = ++_requestVersion;
+    setState(() {
+      _summary = const OwnerSalesSummary.empty();
+      _isRefreshing = true;
+      _loadError = null;
     });
+    try {
+      final orders = await ref.read(supabaseServiceProvider).fetchSalesOrders(
+        start: _period.start,
+        endExclusive: _period.endExclusive,
+      );
+      final summary = OwnerSalesSummary.fromOrders(orders, period: _period);
+      if (!mounted || requestVersion != _requestVersion) return;
+      setState(() {
+        _summary = summary;
+        _isRefreshing = false;
+      });
+    } catch (error) {
+      if (!mounted || requestVersion != _requestVersion) return;
+      setState(() {
+        _loadError = error;
+        _isRefreshing = false;
+      });
+    }
+  }
+
+  void _selectPreset(int index) {
+    final now = DateTime.now();
+    setState(() {
+      _selectedPreset = index;
+      _period = switch (index) {
+        0 => SalesDateRange.today(now),
+        1 => SalesDateRange.lastSevenDays(now),
+        _ => SalesDateRange.thisMonth(now),
+      };
+    });
+    unawaited(_loadSales());
+  }
+
+  Future<void> _selectCustomPeriod() async {
+    final selected = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      initialDateRange: DateTimeRange(
+        start: _period.start,
+        end: _period.endExclusive.subtract(const Duration(days: 1)),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _selectedPreset = -1;
+      _period = SalesDateRange.custom(selected.start, selected.end);
+    });
+    unawaited(_loadSales());
   }
 
   @override
@@ -69,6 +138,40 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildHeaderBanner(),
+        if (!AppConfig.isConfigured) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: OwnerColors.secondaryContainer,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Text(
+              'Hubungkan Supabase untuk memuat data penjualan owner.',
+              style: TextStyle(color: OwnerColors.onSecondaryContainer),
+            ),
+          ),
+        ],
+        if (_loadError != null) ...[
+          const SizedBox(height: 8),
+          Material(
+            color: OwnerColors.errorContainer,
+            borderRadius: BorderRadius.all(Radius.circular(10)),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Expanded(child: Text('Gagal memuat penjualan: $_loadError')),
+                  TextButton(
+                    onPressed: _loadSales,
+                    child: const Text('Coba lagi'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 20),
 
         // 4 Metrik Finansial & Operasional Utama
@@ -86,24 +189,30 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
               crossAxisSpacing: 14,
               mainAxisSpacing: 14,
               mainAxisExtent: 280,
-              children: const [
+              children: [
                 KpiMetricCard(
                   title: 'Total Penjualan (Gross)',
-                  value: 'Rp 48,75 Jt',
-                  badgeText: '+14.2%',
-                  badgeSubtext: 'vs 7 hari lalu',
-                  footerLeft: 'Bruto: Rp 48.750.000',
-                  footerRight: 'Target 108%',
+                  value: _loadError == null
+                      ? formatRupiah(_summary.grossSales)
+                      : '—',
+                  badgeText: '${_summary.transactions}',
+                  badgeSubtext: 'transaksi berhasil',
+                  footerLeft: 'Periode: ${_period.label}',
+                  footerRight: 'Produk',
                   icon: Icons.payments_rounded,
                 ),
                 KpiMetricCard(
                   title: 'Pendapatan Bersih (Net)',
-                  value: 'Rp 43,88 Jt',
+                  value: _loadError == null
+                      ? formatRupiah(_summary.netRevenue)
+                      : '—',
                   valueColor: OwnerColors.primary,
-                  badgeText: '+12.8%',
-                  badgeSubtext: 'Setelah PB1 & diskon',
-                  footerLeft: 'Potongan: Rp 4.875.000',
-                  footerRight: 'Margin 90.0%',
+                  badgeText: 'Produk',
+                  badgeSubtext: 'di luar ongkos kirim',
+                  footerLeft: 'Ongkir terpisah',
+                  footerRight: _loadError == null
+                      ? formatRupiah(_summary.shippingFees)
+                      : '—',
                   footerRightColor: OwnerColors.onSurface,
                   icon: Icons.account_balance_wallet_rounded,
                   iconBgColor: OwnerColors.tertiaryFixed,
@@ -111,23 +220,33 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
                 ),
                 KpiMetricCard(
                   title: 'Jumlah Transaksi',
-                  value: '1.428',
-                  badgeText: '+6.4%',
-                  badgeSubtext: '59 nota / hari',
-                  footerLeft: 'AOV (Rata-rata Nota)',
-                  footerRight: 'Rp 34.138',
+                  value: _loadError == null
+                      ? '${_summary.transactions}'
+                      : '—',
+                  badgeText: _period.label,
+                  badgeSubtext: 'transaksi berbayar',
+                  footerLeft: 'Rata-rata per nota',
+                  footerRight: _loadError != null
+                      ? '—'
+                      : formatRupiah(
+                          _summary.transactions == 0
+                              ? 0
+                              : _summary.netRevenue / _summary.transactions,
+                        ),
                   footerRightColor: OwnerColors.onSurface,
                   icon: Icons.receipt_long_rounded,
                   iconBgColor: OwnerColors.surfaceContainerHigh,
                   iconColor: OwnerColors.secondary,
                 ),
                 KpiMetricCard(
-                  title: 'Volume Pesanan Dapur',
-                  value: '3.864',
-                  badgeText: '+8.5%',
-                  badgeSubtext: 'Porsi & Cup Minuman',
-                  footerLeft: 'Efisiensi Sajian',
-                  footerRight: '9.2 mnt / pesanan',
+                  title: 'Total Ongkos Kirim',
+                  value: _loadError == null
+                      ? formatRupiah(_summary.shippingFees)
+                      : '—',
+                  badgeText: 'Terpisah',
+                  badgeSubtext: 'bukan pendapatan produk',
+                  footerLeft: 'Periode: ${_period.label}',
+                  footerRight: '${_summary.transactions} transaksi',
                   icon: Icons.restaurant_rounded,
                   iconBgColor: OwnerColors.secondaryContainer,
                   iconColor: OwnerColors.onSecondaryContainer,
@@ -163,7 +282,7 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
   }
 
   Widget _buildHeaderBanner() {
-    final presets = ['Hari Ini', '7 Hari Terakhir', 'Bulan Ini (Okt 2023)'];
+    final presets = ['Hari Ini', '7 Hari Terakhir', 'Bulan Ini'];
 
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
@@ -171,7 +290,7 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
       runSpacing: 12,
       spacing: 16,
       children: [
-        const Column(
+        Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Wrap(
@@ -195,7 +314,7 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
                 ),
                 SizedBox(width: 8),
                 Text(
-                  'Update: 24 Okt 2023, 21:40 WIB',
+                  'Periode laporan: ${_period.label}',
                   style: TextStyle(
                     fontSize: 12,
                     color: OwnerColors.onSurfaceVariant,
@@ -238,7 +357,7 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
                 final active = _selectedPreset == i;
                 return InkWell(
                   borderRadius: BorderRadius.circular(10),
-                  onTap: () => setState(() => _selectedPreset = i),
+                  onTap: () => _selectPreset(i),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -263,39 +382,13 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
                   ),
                 );
               }),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: OwnerColors.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.calendar_month_rounded,
-                      size: 15,
-                      color: OwnerColors.primary,
-                    ),
-                    SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        '01 Okt - 24 Okt 2023',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              OutlinedButton.icon(
+                onPressed: _selectCustomPeriod,
+                icon: const Icon(Icons.calendar_month_rounded, size: 15),
+                label: Text(_period.label),
               ),
               ElevatedButton.icon(
-                onPressed: _isRefreshing ? null : _triggerRefresh,
+                onPressed: _isRefreshing ? null : _loadSales,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: OwnerColors.primary,
                   foregroundColor: OwnerColors.onPrimary,
@@ -326,6 +419,9 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
   }
 
   Widget _buildTrendChartSection() {
+    final dailySales = _loadError == null
+        ? _summary.dailySales
+        : const <DailySalesSummary>[];
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -335,169 +431,58 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            runSpacing: 10,
-            spacing: 12,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      const Text(
-                        'Tren Penjualan & Pendapatan Bersih Harian',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: OwnerColors.onSurface,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: OwnerColors.secondaryContainer,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: const Text(
-                          '18 - 24 Okt 2023',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: OwnerColors.onSecondaryContainer,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  const Text(
-                    'Perbandingan harian nilai kotor (Gross) versus pendapatan bersih pasca potongan.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: OwnerColors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: OwnerColors.primary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Row(
-                      children: [
-                        Icon(
-                          Icons.workspace_premium_rounded,
-                          size: 16,
-                          color: OwnerColors.primary,
-                        ),
-                        SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            'Puncak: Sabtu 21 Okt (Rp 8,42 Jt)',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: OwnerColors.primary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _legendDot(OwnerColors.primary, 'Penjualan Kotor'),
-                  _legendDot(OwnerColors.tertiary, 'Pendapatan Bersih'),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          const SalesTrendAreaChart(data: MockAnalyticsRepository.weeklySales),
-          const SizedBox(height: 14),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: MockAnalyticsRepository.weeklySales.length,
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 280,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 1.7,
+          Text(
+            'Tren Penjualan Harian — ${_period.label}',
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: OwnerColors.onSurface,
             ),
-            itemBuilder: (context, index) {
-              final d = MockAnalyticsRepository.weeklySales[index];
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                decoration: BoxDecoration(
-                  color: d.isPeak
-                      ? OwnerColors.secondaryContainer
-                      : OwnerColors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      d.isPeak ? '21 Okt (Sab)' : d.dayLabel,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: d.isPeak
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        color: d.isPeak
-                            ? OwnerColors.onSecondaryContainer
-                            : OwnerColors.onSurfaceVariant,
-                      ),
-                    ),
-                    Text(
-                      'Rp ${d.grossMillion.toStringAsFixed(2).replaceAll('.', ',')} Jt',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: d.isPeak
-                            ? OwnerColors.primary
-                            : OwnerColors.onSurface,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
           ),
+          const SizedBox(height: 4),
+          const Text(
+            'Penjualan memakai subtotal produk tanpa ongkir. Skema belum mencatat potongan, sehingga penjualan dan pendapatan setara.',
+            style: TextStyle(fontSize: 12, color: OwnerColors.onSurfaceVariant),
+          ),
+          const SizedBox(height: 12),
+          if (dailySales.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(
+                child: Text('Tidak ada transaksi berhasil pada periode ini.'),
+              ),
+            )
+          else
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                headingRowColor: WidgetStateProperty.all(
+                  OwnerColors.surfaceContainerLow,
+                ),
+                columns: const [
+                  DataColumn(label: Text('Tanggal')),
+                  DataColumn(label: Text('Transaksi'), numeric: true),
+                  DataColumn(label: Text('Total Penjualan'), numeric: true),
+                  DataColumn(label: Text('Pendapatan Bersih'), numeric: true),
+                ],
+                rows: dailySales.map((day) {
+                  return DataRow(
+                    cells: [
+                      DataCell(
+                        Text(
+                          formatTanggalIndonesia(day.date, includeWeekday: true),
+                        ),
+                      ),
+                      DataCell(Text('${day.transactions}')),
+                      DataCell(Text(formatRupiah(day.grossSales))),
+                      DataCell(Text(formatRupiah(day.netRevenue))),
+                    ],
+                  );
+                }).toList(),
+              ),
+            ),
         ],
       ),
-    );
-  }
-
-  Widget _legendDot(Color color, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        CircleAvatar(radius: 5, backgroundColor: color),
-        const SizedBox(width: 5),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 12, color: OwnerColors.onSurface),
-        ),
-      ],
     );
   }
 

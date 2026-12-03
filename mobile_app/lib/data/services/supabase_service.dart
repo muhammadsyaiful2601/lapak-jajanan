@@ -14,6 +14,10 @@ final supabaseClientProvider = Provider<SupabaseClient>((ref) {
   return Supabase.instance.client;
 });
 
+final supabaseServiceProvider = Provider<SupabaseService>((ref) {
+  return SupabaseService(ref.watch(supabaseClientProvider));
+});
+
 /// Helper untuk modul minggu berikutnya (pesanan realtime, laporan, dll).
 class SupabaseService {
   const SupabaseService(this._client);
@@ -28,7 +32,42 @@ class SupabaseService {
         .order('created_at', ascending: false);
   }
 
-  /// Rekap transaksi untuk laporan owner (FR-O04).
+  /// Pesanan dalam rentang tanggal untuk ringkasan penjualan owner.
+  Future<List<Map<String, dynamic>>> fetchSalesOrders({
+    required DateTime start,
+    required DateTime endExclusive,
+    String? locationId,
+  }) async {
+    final response = locationId == null
+        ? await _client
+              .from('orders')
+              .select(
+                'id, location_id, payment_status, subtotal_amount, '
+                'shipping_fee, created_at',
+              )
+              .gte('created_at', start.toUtc().toIso8601String())
+              .lt('created_at', endExclusive.toUtc().toIso8601String())
+        : await _client
+              .from('orders')
+              .select(
+                'id, location_id, payment_status, subtotal_amount, '
+                'shipping_fee, created_at',
+              )
+              .gte('created_at', start.toUtc().toIso8601String())
+              .lt('created_at', endExclusive.toUtc().toIso8601String())
+              .eq('location_id', locationId);
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchLocations() async {
+    final response = await _client
+        .from('locations')
+        .select('id, name')
+        .order('name');
+    return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Seluruh pesanan untuk pemakai laporan transaksi.
   Future<List<Map<String, dynamic>>> fetchOrders() async {
     return _client.from('orders').select();
   }
