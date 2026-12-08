@@ -132,7 +132,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Header desktop responsif dan placeholder menampilkan estimasi', (
+  testWidgets('Header desktop responsif dan halaman pesanan dapat dibuka', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1124, 768);
@@ -147,9 +147,9 @@ void main() {
 
     appRouter.go('/admin/orders');
     await tester.pumpAndSettle();
-    expect(find.text('Dalam Pengembangan'), findsOneWidget);
+    expect(find.text('Pesanan Pelanggan Online'), findsOneWidget);
     expect(
-      find.text('Estimasi pengerjaan: minggu ke-2–5 sesuai roadmap PBL.'),
+      find.text('Live Order Feed Aktif • Auto-Refresh 15s'),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
