@@ -56,6 +56,7 @@ class AppShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final path = GoRouterState.of(context).uri.path;
+    if (path == '/owner' || path.startsWith('/owner/')) return child;
     final selectedPath = _selectedPath(path);
 
     return LayoutBuilder(
