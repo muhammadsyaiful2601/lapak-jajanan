@@ -10,133 +10,216 @@ String rp(int value) {
   return '${value < 0 ? '-' : ''}Rp$buffer';
 }
 
-class Topping {
+class PosTopping {
   final String name;
   final int price;
-  const Topping(this.name, this.price);
+
+  const PosTopping({required this.name, required this.price});
 }
 
-class MenuItem {
-  final String id, name, desc, category;
-  final int price;
-  final bool available;
-  final String? badge;
-  final IconData icon;
-  final List<Topping> toppings;
-  const MenuItem({
-    required this.id,
+class PosVariationOption {
+  final String name;
+  final int extraPrice;
+  final bool isAvailable;
+
+  const PosVariationOption({
     required this.name,
-    required this.desc,
-    required this.category,
-    required this.price,
-    required this.icon,
-    this.available = true,
-    this.badge,
-    this.toppings = const [],
+    this.extraPrice = 0,
+    this.isAvailable = true,
   });
 }
 
-class CartLine {
-  final MenuItem item;
-  int qty;
-  final List<Topping> toppings;
-  final String note;
-  CartLine(this.item, this.qty, this.toppings, this.note);
+class PosVariationGroup {
+  final String name;
+  final bool isRequired;
+  final List<PosVariationOption> options;
 
-  int get unitPrice => item.price + toppings.fold(0, (s, t) => s + t.price);
-  int get total => unitPrice * qty;
-  String get key =>
-      '${item.id}|${(toppings.map((t) => t.name).toList()..sort()).join(',')}|$note';
+  const PosVariationGroup({
+    required this.name,
+    this.isRequired = true,
+    required this.options,
+  });
 }
 
-const kMenu = <MenuItem>[
-  MenuItem(
+class PosMenuItem {
+  final String id;
+  final String name;
+  final String description;
+  final String category;
+  final int basePrice;
+  final String? statusBadge;
+  final String? portionLabel;
+  final bool isAvailable;
+  final String? imageUrl;
+  final IconData placeholderIcon;
+  final List<PosVariationGroup> requiredVariations;
+  final List<PosTopping> optionalToppings;
+
+  const PosMenuItem({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.category,
+    required this.basePrice,
+    required this.placeholderIcon,
+    this.statusBadge,
+    this.portionLabel,
+    this.isAvailable = true,
+    this.imageUrl,
+    this.requiredVariations = const [],
+    this.optionalToppings = const [],
+  });
+}
+
+class PosCartItem {
+  final PosMenuItem menu;
+  final Map<String, PosVariationOption> selectedVariations;
+  final List<PosTopping> toppings;
+  final String kitchenNote;
+  int quantity;
+
+  PosCartItem({
+    required this.menu,
+    this.selectedVariations = const {},
+    this.toppings = const [],
+    this.kitchenNote = '',
+    this.quantity = 1,
+  });
+
+  int get variationTotal => selectedVariations.values.fold(
+    0,
+    (sum, option) => sum + option.extraPrice,
+  );
+  int get totalToppingPrice =>
+      toppings.fold(0, (sum, topping) => sum + topping.price);
+  int get unitPrice => menu.basePrice + variationTotal + totalToppingPrice;
+  int get total => unitPrice * quantity;
+
+  String get key {
+    final variations = selectedVariations.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    final toppingKeys =
+        toppings.map((topping) => '${topping.name}:${topping.price}').toList()
+          ..sort();
+    return '${menu.id}|${variations.map((entry) => '${entry.key}:${entry.value.name}:${entry.value.extraPrice}').join(',')}|${toppingKeys.join(',')}|$kitchenNote';
+  }
+}
+
+const kPosMenu = <PosMenuItem>[
+  PosMenuItem(
     id: 'dms-001',
     name: 'Dimsum Mentai',
     category: 'Dimsum',
-    price: 20000,
-    desc: 'Topping saus mentai bakar gurih & nori',
-    icon: Icons.lunch_dining,
-    badge: 'Isi 4 pcs',
-    toppings: [
-      Topping('Ekstra Saus Mentai', 3000),
-      Topping('Keju Mozzarella', 4000),
+    basePrice: 20000,
+    description: 'Dimsum lembut dengan saus mentai bakar dan nori',
+    placeholderIcon: Icons.lunch_dining,
+    portionLabel: 'Isi 4 pcs',
+    optionalToppings: [
+      PosTopping(name: 'Ekstra Saus Mentai', price: 3000),
+      PosTopping(name: 'Keju Mozzarella', price: 4000),
     ],
   ),
-  MenuItem(
+  PosMenuItem(
     id: 'dms-002',
     name: 'Dimsum Goreng Krispi',
     category: 'Dimsum',
-    price: 16000,
-    desc: 'Kulit renyah golden dip mayo pedas',
-    icon: Icons.lunch_dining,
-    available: false,
+    basePrice: 16000,
+    description: 'Dimsum goreng renyah dengan mayo pedas',
+    placeholderIcon: Icons.lunch_dining,
+    isAvailable: false,
   ),
-  MenuItem(
+  PosMenuItem(
     id: 'tlg-003',
     name: 'Telur Gulung Mozza',
     category: 'Telur Gulung',
-    price: 14000,
-    desc: 'Keju leleh lumer dengan bumbu balado',
-    icon: Icons.kebab_dining,
-    badge: 'Isi 5 tusuk',
+    basePrice: 14000,
+    description: 'Telur gulung dengan keju mozzarella leleh',
+    placeholderIcon: Icons.kebab_dining,
+    portionLabel: 'Isi 5 tusuk',
   ),
-  MenuItem(
+  PosMenuItem(
     id: 'tlg-001',
     name: 'Telur Gulung Original',
     category: 'Telur Gulung',
-    price: 10000,
-    desc: 'Telur gulung gurih klasik jajanan sore',
-    icon: Icons.kebab_dining,
+    basePrice: 10000,
+    description: 'Telur gulung gurih klasik jajanan sore',
+    placeholderIcon: Icons.kebab_dining,
+    portionLabel: 'Isi 5 tusuk',
   ),
-  MenuItem(
+  PosMenuItem(
     id: 'bkm-001',
     name: 'Bakmie Spesial Komplit',
     category: 'Bakmie',
-    price: 28000,
-    desc: 'Ayam cincang manis, jamur & pangsit',
-    icon: Icons.ramen_dining,
-    badge: 'Chef Pick',
-    toppings: [
-      Topping('Ekstra Saus Mentai Torched', 3000),
-      Topping('Taburan Keju Mozzarella', 4000),
-      Topping('Chili Oil Lapak Jajan', 2500),
+    basePrice: 28000,
+    description: 'Ayam cincang manis, jamur, dan pangsit',
+    placeholderIcon: Icons.ramen_dining,
+    statusBadge: 'Chef Pick',
+    requiredVariations: [
+      PosVariationGroup(
+        name: 'Jenis Mie',
+        options: [
+          PosVariationOption(name: 'Mie Karet'),
+          PosVariationOption(name: 'Mie Halus'),
+        ],
+      ),
+      PosVariationGroup(
+        name: 'Level Pedas',
+        options: [
+          PosVariationOption(name: 'Lvl 0 Tidak Pedas'),
+          PosVariationOption(name: 'Lvl 1 Sedang'),
+          PosVariationOption(name: 'Lvl 2 Pedas'),
+          PosVariationOption(name: 'Lvl 3 Ekstra'),
+        ],
+      ),
+    ],
+    optionalToppings: [
+      PosTopping(name: 'Ekstra Saus Mentai Torched', price: 3000),
+      PosTopping(name: 'Taburan Keju Mozzarella Melt', price: 4000),
+      PosTopping(name: 'Chili Oil Khas Lapak Jajan', price: 2500),
     ],
   ),
-  MenuItem(
+  PosMenuItem(
     id: 'bkm-003',
     name: 'Bakmie Yamin Manis',
     category: 'Bakmie',
-    price: 26000,
-    desc: 'Ayam cincang kecap, mie halus',
-    icon: Icons.ramen_dining,
-    available: false,
+    basePrice: 26000,
+    description: 'Bakmie yamin manis dengan ayam cincang kecap',
+    placeholderIcon: Icons.ramen_dining,
+    isAvailable: false,
+    requiredVariations: [
+      PosVariationGroup(
+        name: 'Jenis Mie',
+        options: [
+          PosVariationOption(name: 'Mie Karet'),
+          PosVariationOption(name: 'Mie Halus'),
+        ],
+      ),
+    ],
   ),
-  MenuItem(
+  PosMenuItem(
     id: 'drk-001',
     name: 'Es Kopi Susu Aren',
     category: 'Minuman',
-    price: 18000,
-    desc: 'Espresso robusta & arabika, susu, aren',
-    icon: Icons.local_cafe,
-    badge: 'Signature',
+    basePrice: 18000,
+    description: 'Espresso, susu segar, dan gula aren',
+    placeholderIcon: Icons.local_cafe,
+    statusBadge: 'Signature',
   ),
-  MenuItem(
+  PosMenuItem(
     id: 'drk-002',
     name: 'Es Teh Manis Jasmine',
     category: 'Minuman',
-    price: 5000,
-    desc: 'Seduhan teh melati wangi, manis seimbang',
-    icon: Icons.emoji_food_beverage,
-    badge: 'Jasmine',
+    basePrice: 5000,
+    description: 'Teh melati harum dengan manis seimbang',
+    placeholderIcon: Icons.emoji_food_beverage,
   ),
 ];
 
-const kCategories = [
+const kPosCategories = [
   'Semua Menu',
   'Dimsum',
   'Telur Gulung',
   'Bakmie',
   'Minuman',
 ];
-const kTaxRate = 0.10; // PB1 10%
+const kTaxRate = 0.10;
