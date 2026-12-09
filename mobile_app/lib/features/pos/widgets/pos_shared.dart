@@ -87,13 +87,19 @@ Widget posSegmented({
               size: 18,
               color: sel ? Colors.white : PosAppColors.onSurface,
             ),
-            const SizedBox(width: 6),
-            Text(
-              d.$1,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: sel ? Colors.white : PosAppColors.onSurface,
+            const SizedBox(width: 4),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  d.$1,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: sel ? Colors.white : PosAppColors.onSurface,
+                  ),
+                ),
               ),
             ),
           ],
