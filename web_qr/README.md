@@ -30,7 +30,13 @@ Tanpa `.env`, halaman tetap bisa dibuka dalam **mode preview** memakai data cont
 | `/track/:ticketCode` | Pelacakan status pesanan | FR-P08–P09 |
 | `/riwayat` | Riwayat berdasarkan WhatsApp | FR-P10 |
 
-Belum diimplementasikan (minggu 4): GPS otomatis, QRIS gateway, struk WhatsApp (FR-P11).
+Belum diimplementasikan (minggu 4): QRIS gateway dan struk otomatis WhatsApp (FR-P11).
+
+Checkout memerlukan `location` dari tautan QR, nama, dan nomor WhatsApp valid.
+Untuk Delivery, pelanggan mengisi alamat/patokan dan memilih zona ongkir aktif;
+koordinat GPS disimpan bila izin lokasi diberikan. Order dan item keranjang
+dikirim bersama sebagai satu operasi Supabase. QRIS masih berstatus menunggu
+pembayaran karena gateway belum terhubung.
 
 ## Teknologi
 

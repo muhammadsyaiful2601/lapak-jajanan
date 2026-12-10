@@ -209,6 +209,34 @@
   outline: none;
 }
 .c-field:focus { border-color: var(--c-primary); }
+.c-field-select {
+  appearance: none;
+  padding-left: 12px;
+  cursor: pointer;
+}
+.c-field-label-spaced { margin-top: 12px; }
+.c-field-hint {
+  margin: 5px 0 0;
+  font-size: 10px;
+  color: var(--c-on-surface-variant);
+}
+.c-field-suffix .msym { font-size: 18px; color: var(--c-tertiary); }
+.c-delivery-location {
+  display: grid;
+  gap: 7px;
+  margin-top: 16px;
+  padding-top: 13px;
+  border-top: 1px solid var(--c-high);
+}
+.c-delivery-location > strong {
+  font-size: 11px;
+  color: var(--c-on-surface);
+}
+.c-delivery-location > span {
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--c-on-surface-variant);
+}
 .c-field-wrap { position: relative; }
 .c-field-wrap > .msym {
   position: absolute;

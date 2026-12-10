@@ -1,179 +1,379 @@
-import 'package:flutter/material.dart';
-import '../../core/theme/owner_theme.dart';
-import '../../data/models/analytics_models.dart';
-import 'widgets/custom_charts.dart';
+import 'dart:async';
 
-class SalesReportPage extends StatefulWidget {
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/data/models/owner_sales_models.dart';
+import 'package:lapak_jajanan/data/services/supabase_service.dart';
+
+import '../../core/theme/owner_theme.dart';
+
+class SalesReportPage extends ConsumerStatefulWidget {
   const SalesReportPage({super.key});
 
   @override
-  State<SalesReportPage> createState() => _SalesReportPageState();
+  ConsumerState<SalesReportPage> createState() => _SalesReportPageState();
 }
 
-class _SalesReportPageState extends State<SalesReportPage> {
-  String _searchQuery = '';
+class _SalesReportPageState extends ConsumerState<SalesReportPage> {
+  SalesDateRange _period = SalesDateRange.lastSevenDays();
+  int _selectedPreset = 1;
+  String? _locationId;
+  List<Map<String, dynamic>> _locations = const [];
+  OwnerSalesSummary _summary = const OwnerSalesSummary.empty();
+  Object? _loadError;
+  bool _isLoading = true;
+  int _requestVersion = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadSales());
+  }
+
+  Future<void> _loadSales() async {
+    if (!AppConfig.isConfigured) {
+      if (mounted) {
+        setState(() {
+          _summary = const OwnerSalesSummary.empty();
+          _isLoading = false;
+        });
+      }
+      return;
+    }
+
+    final requestVersion = ++_requestVersion;
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
+    try {
+      final service = ref.read(supabaseServiceProvider);
+      final results = await Future.wait<List<Map<String, dynamic>>>([
+        service.fetchSalesOrders(
+          start: _period.start,
+          endExclusive: _period.endExclusive,
+          locationId: _locationId,
+        ),
+        _locations.isEmpty
+            ? service.fetchLocations()
+            : Future.value(_locations),
+      ]);
+      final orders = results.first;
+      _locations = results.last;
+      final summary = OwnerSalesSummary.fromOrders(
+        orders,
+        period: _period,
+        locationId: _locationId,
+      );
+      if (!mounted || requestVersion != _requestVersion) return;
+      setState(() {
+        _summary = summary;
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted || requestVersion != _requestVersion) return;
+      setState(() {
+        _loadError = error;
+        _isLoading = false;
+      });
+    }
+  }
+
+  void _selectPreset(int index) {
+    final now = DateTime.now();
+    setState(() {
+      _selectedPreset = index;
+      _period = switch (index) {
+        0 => SalesDateRange.today(now),
+        1 => SalesDateRange.lastSevenDays(now),
+        _ => SalesDateRange.thisMonth(now),
+      };
+    });
+    unawaited(_loadSales());
+  }
+
+  Future<void> _selectCustomPeriod() async {
+    final initialStart = _period.start;
+    final initialEnd = _period.endExclusive.subtract(const Duration(days: 1));
+    final selected = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      initialDateRange: DateTimeRange(start: initialStart, end: initialEnd),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _selectedPreset = -1;
+      _period = SalesDateRange.custom(selected.start, selected.end);
+    });
+    unawaited(_loadSales());
+  }
 
   @override
   Widget build(BuildContext context) {
-    final filteredSales = MockAnalyticsRepository.weeklySales
-        .where((s) => s.fullDate.toLowerCase().contains(_searchQuery.toLowerCase()))
-        .toList()
-        .reversed
-        .toList();
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Chip(
-              label: Text('LAPORAN FINANSIAL & PENJUALAN'),
-              backgroundColor: OwnerColors.secondaryContainer,
-              labelStyle: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: OwnerColors.onSecondaryContainer),
-              side: BorderSide.none,
-            ),
-            Text(
-              '• Update Real-Time Terakhir: 24 Okt 2023, 21:45 WIB',
-              style: TextStyle(fontSize: 12, color: OwnerColors.onSurfaceVariant),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
         const Text(
           'Laporan Penjualan & Pendapatan Usaha',
-          style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: OwnerColors.onSurface),
+          style: TextStyle(
+            fontSize: 26,
+            fontWeight: FontWeight.w700,
+            color: OwnerColors.onSurface,
+          ),
         ),
         const SizedBox(height: 4),
         const Text(
-          'Pantau performa penjualan kotor (gross sales), pendapatan bersih (net profit), volume transaksi, dan tren omset harian gabungan seluruh gerai (Senja Tebet & Pasar Kuliner).',
+          'Pantau transaksi berhasil dan pendapatan produk berdasarkan periode dan lokasi.',
           style: TextStyle(fontSize: 13.5, color: OwnerColors.onSurfaceVariant),
         ),
-        const SizedBox(height: 20),
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: OwnerColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(16),
+        const SizedBox(height: 18),
+        _buildFilters(),
+        const SizedBox(height: 16),
+        if (!AppConfig.isConfigured) _buildNotConfiguredMessage(),
+        if (_loadError != null) _buildErrorMessage(),
+        if (_isLoading)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (_loadError == null) ...[
+          _buildSummaryCards(),
+          const SizedBox(height: 16),
+          _buildDailyReport(),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildFilters() {
+    const presets = ['Hari Ini', '7 Hari Terakhir', 'Bulan Ini'];
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: OwnerColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          ...List.generate(presets.length, (index) {
+            return ChoiceChip(
+              key: Key('owner-sales-period-$index'),
+              label: Text(presets[index]),
+              selected: _selectedPreset == index,
+              onSelected: (_) => _selectPreset(index),
+            );
+          }),
+          OutlinedButton.icon(
+            key: const Key('owner-sales-custom-period'),
+            onPressed: _selectCustomPeriod,
+            icon: const Icon(Icons.date_range_rounded, size: 18),
+            label: Text(
+              _selectedPreset == -1 ? _period.label : 'Pilih Tanggal',
+            ),
           ),
-          child: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Grafik Tren Penjualan Harian & Pendapatan Bersih',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          SizedBox(
+            width: 220,
+            child: DropdownButtonFormField<String?>(
+              key: const Key('owner-sales-location'),
+              initialValue: _locationId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Lokasi',
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                border: OutlineInputBorder(),
               ),
-              SizedBox(height: 4),
-              Text(
-                'Analisis fluktuasi omset harian kotor vs bersih serta volume transaksi gabungan Senja Tebet & Pasar Kuliner',
-                style: TextStyle(fontSize: 12, color: OwnerColors.onSurfaceVariant),
-              ),
-              SizedBox(height: 16),
-              SalesTrendAreaChart(data: MockAnalyticsRepository.weeklySales),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: OwnerColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Rincian Penjualan Harian (7 Hari Terakhir)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-                        Text('Daftar buku harian detail penerimaan kotor, diskon, pajak PB1, dan laba bersih.', style: TextStyle(fontSize: 12, color: OwnerColors.onSurfaceVariant)),
-                      ],
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Semua Lokasi'),
+                ),
+                ..._locations.map(
+                  (location) => DropdownMenuItem<String?>(
+                    value: location['id']?.toString(),
+                    child: Text(
+                      location['name']?.toString() ?? 'Lokasi',
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  SizedBox(
-                    width: 220,
-                    child: TextField(
-                      onChanged: (val) => setState(() => _searchQuery = val),
-                      decoration: InputDecoration(
-                        hintText: 'Cari tanggal / hari...',
-                        prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                        filled: true,
-                        fillColor: OwnerColors.surfaceContainerLow,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
+                ),
+              ],
+              onChanged: (value) {
+                setState(() => _locationId = value);
+                unawaited(_loadSales());
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNotConfiguredMessage() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: OwnerColors.secondaryContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: const Text(
+        'Hubungkan Supabase untuk memuat laporan penjualan.',
+        style: TextStyle(color: OwnerColors.onSecondaryContainer),
+      ),
+    );
+  }
+
+  Widget _buildErrorMessage() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: OwnerColors.errorContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Gagal memuat laporan: $_loadError',
+              style: const TextStyle(color: OwnerColors.error),
+            ),
+          ),
+          TextButton(onPressed: _loadSales, child: const Text('Coba lagi')),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSummaryCards() {
+    final metrics = [
+      ('Total Penjualan', formatRupiah(_summary.grossSales)),
+      ('Pendapatan Bersih', formatRupiah(_summary.netRevenue)),
+      ('Transaksi Berhasil', '${_summary.transactions}'),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 760
+            ? 3
+            : constraints.maxWidth >= 480
+            ? 2
+            : 1;
+        return GridView.count(
+          crossAxisCount: columns,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          childAspectRatio: columns == 1 ? 2 : 2.4,
+          children: metrics.map((metric) {
+            return Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: OwnerColors.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    metric.$1,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: OwnerColors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    metric.$2,
+                    key: Key('owner-sales-metric-${metric.$1}'),
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: OwnerColors.primary,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: DataTable(
-                  headingRowColor: WidgetStateProperty.all(OwnerColors.surfaceContainerLow),
-                  columns: const [
-                    DataColumn(label: Text('Tanggal & Hari')),
-                    DataColumn(label: Text('Nota'), numeric: true),
-                    DataColumn(label: Text('Item'), numeric: true),
-                    DataColumn(label: Text('AOV'), numeric: true),
-                    DataColumn(label: Text('Diskon'), numeric: true),
-                    DataColumn(label: Text('PB1 (10%)'), numeric: true),
-                    DataColumn(label: Text('Penjualan Kotor'), numeric: true),
-                    DataColumn(label: Text('Pendapatan Bersih'), numeric: true),
-                    DataColumn(label: Text('Status Audit')),
-                  ],
-                  rows: filteredSales.map((d) {
-                    return DataRow(
-                      color: d.isPeak ? WidgetStateProperty.all(OwnerColors.primary.withValues(alpha: 0.06)) : null,
-                      cells: [
-                        DataCell(Text(
-                          d.isPeak ? '${d.fullDate} (PUNCAK)' : d.fullDate,
-                          style: TextStyle(
-                            fontWeight: d.isPeak ? FontWeight.w700 : FontWeight.w500,
-                            color: d.isPeak ? OwnerColors.primary : OwnerColors.onSurface,
-                          ),
-                        )),
-                        DataCell(Text('${d.transactions} nota')),
-                        DataCell(Text('${d.itemsSold} item')),
-                        DataCell(Text(d.aov)),
-                        DataCell(Text(d.discount, style: const TextStyle(color: OwnerColors.error))),
-                        DataCell(Text(d.pb1)),
-                        DataCell(Text(d.grossFormatted, style: const TextStyle(fontWeight: FontWeight.w600))),
-                        DataCell(Text(d.netFormatted, style: const TextStyle(fontWeight: FontWeight.w700, color: OwnerColors.primary))),
-                        DataCell(Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: d.isToday ? OwnerColors.secondaryContainer : OwnerColors.tertiaryFixed,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            d.isToday ? 'Berjalan Real-time' : 'Selesai Rekonsiliasi',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: d.isToday ? OwnerColors.onSecondaryContainer : OwnerColors.onTertiaryFixed,
-                            ),
-                          ),
-                        )),
-                      ],
-                    );
-                  }).toList(),
-                ),
-              ),
-            ],
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
+  Widget _buildDailyReport() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: OwnerColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Rincian Penjualan Harian — ${_period.label}',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
           ),
-        ),
-      ],
+          const SizedBox(height: 4),
+          const Text(
+            'Pendapatan dihitung dari subtotal produk tanpa ongkir. Skema belum mencatat potongan, sehingga penjualan dan pendapatan bernilai sama.',
+            style: TextStyle(fontSize: 12, color: OwnerColors.onSurfaceVariant),
+          ),
+          const SizedBox(height: 12),
+          if (_summary.dailySales.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Center(
+                child: Text('Tidak ada transaksi berhasil pada periode ini.'),
+              ),
+            )
+          else
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                headingRowColor: WidgetStateProperty.all(
+                  OwnerColors.surfaceContainerLow,
+                ),
+                columns: const [
+                  DataColumn(label: Text('Tanggal')),
+                  DataColumn(label: Text('Transaksi'), numeric: true),
+                  DataColumn(label: Text('Total Penjualan'), numeric: true),
+                  DataColumn(label: Text('Pendapatan Bersih'), numeric: true),
+                ],
+                rows: _summary.dailySales.map((day) {
+                  return DataRow(
+                    cells: [
+                      DataCell(
+                        Text(
+                          formatTanggalIndonesia(
+                            day.date,
+                            includeWeekday: true,
+                          ),
+                        ),
+                      ),
+                      DataCell(Text('${day.transactions}')),
+                      DataCell(Text(formatRupiah(day.grossSales))),
+                      DataCell(Text(formatRupiah(day.netRevenue))),
+                    ],
+                  );
+                }).toList(),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

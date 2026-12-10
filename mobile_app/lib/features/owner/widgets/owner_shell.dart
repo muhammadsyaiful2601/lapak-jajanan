@@ -23,6 +23,7 @@ class OwnerShell extends StatelessWidget {
     (label: 'Laporan Transaksi', icon: Icons.receipt_long_rounded),
     (label: 'Laporan Metode Pembayaran', icon: Icons.credit_card_rounded),
     (label: 'Laporan Jenis Pesanan', icon: Icons.shopping_bag_rounded),
+    (label: 'Analitik Owner', icon: Icons.insights_rounded),
   ];
 
   @override
