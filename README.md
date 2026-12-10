@@ -14,9 +14,13 @@ Lapak jajanan/
 │   ├── 02_checklist_minggu1.md    # Deliverable minggu 1
 │   └── 03_catatan_pekerjaan.md    # Catatan slicing UI web (belum di-push)
 ├── database/
-│   ├── database_schema.sql        # Skema Supabase (8 tabel)
+│   ├── database_schema.sql        # Skema Supabase (8 tabel + kolom QRIS)
 │   ├── rls_policies.sql           # Row Level Security + Realtime
+│   ├── payment_gateway.sql        # Migrasi kolom Payment Gateway QRIS
 │   └── seed.sql                   # Data contoh untuk development
+├── supabase/
+│   ├── config.toml                # Konfigurasi Edge Function (verify_jwt)
+│   └── functions/                 # create-online-order, qris-webhook, dll.
 ├── mobile_app/                    # Flutter: Admin, Kasir POS, Owner
 └── web_qr/                        # React + Vite: katalog & pemesanan pelanggan
 ```
@@ -34,7 +38,22 @@ Pemetaan aktor ke modul:
 ### 1. Backend (Supabase)
 1. Buat project di https://supabase.com/dashboard.
 2. Jalankan berurutan di **SQL Editor**: `database/database_schema.sql`, `database/rls_policies.sql`, `database/seed.sql`.
+   Untuk project yang sudah berjalan, jalankan ulang `database/database_schema.sql`
+   (idempoten) agar kolom `slug` & Payment Gateway terpasang. Jika skema sudah
+   mutakhir dan hanya butuh kolom pembayaran, jalankan `database/payment_gateway.sql`.
 3. Salin `Project URL` dan `publishable key` (project lama bisa memakai `anon key`).
+4. Deploy Edge Function checkout & webhook QRIS — lihat
+   [`docs/10_m4_slot1_qris_gateway.md`](docs/10_m4_slot1_qris_gateway.md):
+   ```bash
+   npx supabase link --project-ref <project-ref>
+   npx supabase secrets set MIDTRANS_SERVER_KEY=... MIDTRANS_IS_PRODUCTION=false
+   npx supabase functions deploy create-online-order
+   npx supabase functions deploy qris-webhook
+   npx supabase functions deploy payment-status
+   npx supabase functions deploy simulate-qris-payment
+   ```
+   Tanpa akun Midtrans, aktifkan `PAYMENT_MOCK_MODE=true` untuk uji alur QRIS
+   dengan tombol simulasi pembayaran.
 
 ### 2. Web pelanggan
 ```bash
@@ -75,5 +94,6 @@ git push -u origin pbl
 - [x] Minggu 1 — PRD final, struktur repo, skema database, scaffold Flutter & web
 - [ ] Minggu 2 — Katalog, topping, keranjang & checkout (web); kelola menu (admin)
 - [ ] Minggu 3 — Pesanan online, status realtime, dispatch ojek `wa.me`, kasir POS
-- [ ] Minggu 4 — Tracking, struk WhatsApp, laporan owner & monitoring performa
+- [x] M4 Slot 1 — Integrasi Payment Gateway QRIS (checkout web + webhook lunas)
+- [ ] Minggu 4 — Struk WhatsApp, laporan owner & monitoring performa
 - [ ] Minggu 5 — UAT, perbaikan, ekspor laporan & finalisasi laporan

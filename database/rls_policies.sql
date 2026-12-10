@@ -18,7 +18,7 @@ ALTER TABLE orders         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE order_items    ENABLE ROW LEVEL SECURITY;
 
 -- Grants mengatur akses ke tabel; RLS di bawah membatasi baris/operasi.
-GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 REVOKE ALL ON TABLE
   locations, categories, menus, menu_toppings, shipping_rates, ojek_drivers,
   orders, order_items
@@ -31,7 +31,7 @@ TO anon;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   locations, categories, menus, menu_toppings, shipping_rates, ojek_drivers,
   orders, order_items
-TO authenticated;
+TO authenticated, service_role;
 
 -- Bersihkan kebijakan prototype lama sebelum memasang policy yang ketat.
 DROP POLICY IF EXISTS "public_read_locations" ON locations;

@@ -1,0 +1,112 @@
+import { adminClient } from '../_shared/supabase.ts'
+import { errorMessage, json, preflight } from '../_shared/http.ts'
+
+/**
+ * GET/POST /functions/v1/payment-status?ticket_code=TKT-...
+ *
+ * Dipakai halaman /pay/:ticketCode untuk polling status pembayaran.
+ * Hanya mengembalikan data pembayaran yang tidak sensitif; kode tiket
+ * berfungsi sebagai kunci akses.
+ */
+
+interface StatusPayload {
+  ticket_code?: unknown
+}
+
+interface OrderPaymentRow {
+  ticket_code: string
+  order_type: 'DELIVERY' | 'PICKUP'
+  payment_method: 'CASH' | 'QRIS'
+  payment_status: 'PENDING' | 'PAID' | 'EXPIRED' | 'FAILED' | 'REFUNDED'
+  payment_gateway: string | null
+  gateway_status: string | null
+  gateway_transaction_id: string | null
+  qr_string: string | null
+  qr_url: string | null
+  payment_expires_at: string | null
+  paid_at: string | null
+  subtotal_amount: number
+  pb1_amount: number
+  shipping_fee: number
+  total_amount: number
+  created_at: string
+}
+
+const TICKET_RE = /^[A-Za-z0-9-]{6,30}$/
+
+Deno.serve(async (req) => {
+  const options = preflight(req)
+  if (options) return options
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return json({ error: 'Gunakan metode GET atau POST.' }, 405)
+  }
+
+  try {
+    let ticketCode = ''
+    if (req.method === 'GET') {
+      ticketCode = (new URL(req.url).searchParams.get('ticket_code') ?? '').trim()
+    } else {
+      const body = (await req.json().catch(() => ({}))) as StatusPayload
+      ticketCode =
+        typeof body.ticket_code === 'string' ? body.ticket_code.trim() : ''
+    }
+
+    if (!TICKET_RE.test(ticketCode)) {
+      return json({ error: 'ticket_code tidak valid.' }, 400)
+    }
+
+    const db = adminClient()
+    const { data, error } = await db
+      .from('orders')
+      .select(
+        [
+          'ticket_code',
+          'order_type',
+          'payment_method',
+          'payment_status',
+          'payment_gateway',
+          'gateway_status',
+          'gateway_transaction_id',
+          'qr_string',
+          'qr_url',
+          'payment_expires_at',
+          'paid_at',
+          'subtotal_amount',
+          'pb1_amount',
+          'shipping_fee',
+          'total_amount',
+          'created_at',
+        ].join(', '),
+      )
+      .eq('ticket_code', ticketCode)
+      .maybeSingle()
+
+    if (error) throw error
+    if (!data) return json({ error: 'Pesanan tidak ditemukan.' }, 404)
+
+    const order = data as unknown as OrderPaymentRow
+    return json({
+      order: {
+        ticket_code: order.ticket_code,
+        order_type: order.order_type,
+        payment_method: order.payment_method,
+        payment_status: order.payment_status,
+        gateway_status: order.gateway_status,
+        gateway_transaction_id: order.gateway_transaction_id,
+        qr_string: order.qr_string,
+        qr_url: order.qr_url,
+        expires_at: order.payment_expires_at,
+        paid_at: order.paid_at,
+        subtotal_amount: Number(order.subtotal_amount),
+        pb1_amount: Number(order.pb1_amount),
+        shipping_fee: Number(order.shipping_fee),
+        total_amount: Number(order.total_amount),
+        created_at: order.created_at,
+        mock: order.payment_gateway === 'MOCK',
+      },
+    })
+  } catch (caught) {
+    console.error('payment-status error', errorMessage(caught))
+    return json({ error: 'Gagal mengambil status pembayaran.' }, 500)
+  }
+})
