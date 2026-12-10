@@ -146,10 +146,12 @@ class _LocationCard extends ConsumerWidget {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  'Buka ${formatClockDisplay(location.openTime)} – '
-                  '${formatClockDisplay(location.closeTime)}',
-                  style: theme.textTheme.bodyMedium,
+                Expanded(
+                  child: Text(
+                    'Buka ${formatClockDisplay(location.openTime)} – '
+                    '${formatClockDisplay(location.closeTime)}',
+                    style: theme.textTheme.bodyMedium,
+                  ),
                 ),
               ],
             ),
