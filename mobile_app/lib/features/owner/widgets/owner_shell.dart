@@ -17,13 +17,38 @@ class OwnerShell extends StatelessWidget {
     this.onLogout,
   });
 
-  static const List<({String label, IconData icon})> navItems = [
-    (label: 'Dashboard', icon: Icons.pie_chart_rounded),
-    (label: 'Laporan Penjualan', icon: Icons.trending_up_rounded),
-    (label: 'Laporan Transaksi', icon: Icons.receipt_long_rounded),
-    (label: 'Laporan Metode Pembayaran', icon: Icons.credit_card_rounded),
-    (label: 'Laporan Jenis Pesanan', icon: Icons.shopping_bag_rounded),
-    (label: 'Analitik Owner', icon: Icons.insights_rounded),
+  static const List<({String label, IconData icon, String path})> navItems = [
+    (label: 'Dashboard', icon: Icons.pie_chart_rounded, path: '/owner'),
+    (
+      label: 'Laporan Penjualan',
+      icon: Icons.trending_up_rounded,
+      path: '/owner/sales',
+    ),
+    (
+      label: 'Laporan Transaksi',
+      icon: Icons.receipt_long_rounded,
+      path: '/owner/transactions',
+    ),
+    (
+      label: 'Laporan Metode Pembayaran',
+      icon: Icons.credit_card_rounded,
+      path: '/owner/payment-methods',
+    ),
+    (
+      label: 'Laporan Jenis Pesanan',
+      icon: Icons.shopping_bag_rounded,
+      path: '/owner/order-types',
+    ),
+    (
+      label: 'Monitoring Operasional',
+      icon: Icons.monitor_heart_outlined,
+      path: '/owner/monitoring',
+    ),
+    (
+      label: 'Analitik Owner',
+      icon: Icons.insights_rounded,
+      path: '/owner/analytics',
+    ),
   ];
 
   @override

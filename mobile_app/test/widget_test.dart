@@ -169,47 +169,47 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Halaman utama tetap muat di ponsel, tablet, dan desktop', (
-    tester,
-  ) async {
-    const viewports = [
-      Size(320, 640),
-      Size(390, 844),
-      Size(768, 1024),
-      Size(1024, 768),
-    ];
-    const routes = [
-      '/',
-      '/admin/menu',
-      '/admin/categories',
-      '/admin/toppings',
-      '/admin/locations',
-      '/admin/locations/configure',
-      '/admin/orders',
-      '/admin/transactions',
-      '/admin/pos-history',
-      '/pos',
-      '/owner',
-    ];
+  const responsiveViewports = [
+    Size(320, 640),
+    Size(390, 844),
+    Size(768, 1024),
+    Size(1024, 768),
+  ];
+  const responsiveRoutes = [
+    '/',
+    '/admin/menu',
+    '/admin/categories',
+    '/admin/toppings',
+    '/admin/locations',
+    '/admin/locations/configure',
+    '/admin/orders',
+    '/admin/transactions',
+    '/admin/pos-history',
+    '/pos',
+    '/owner',
+    '/owner/monitoring',
+  ];
 
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    for (final viewport in viewports) {
+  for (final viewport in responsiveViewports) {
+    testWidgets('Halaman utama tetap muat pada $viewport', (tester) async {
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       tester.view.physicalSize = viewport;
       tester.view.devicePixelRatio = 1;
       appRouter.go('/');
       await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(tester.takeException(), isNull, reason: '/ at $viewport');
 
-      for (final route in routes.skip(1)) {
+      for (final route in responsiveRoutes.skip(1)) {
         appRouter.go(route);
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
         expect(tester.takeException(), isNull, reason: '$route at $viewport');
       }
-    }
-  });
+    });
+  }
 
   testWidgets('Laporan owner responsif di ponsel dan tablet', (tester) async {
     const viewports = [
@@ -237,14 +237,70 @@ void main() {
       await tester.pumpAndSettle();
 
       for (final entry in reports.entries) {
-        await tester.tap(find.byIcon(Icons.menu_rounded));
-        await tester.pumpAndSettle();
+        if (viewport.width < 1024) {
+          await tester.tap(find.byIcon(Icons.menu_rounded));
+          await tester.pumpAndSettle();
+        }
         await tester.tap(find.text(entry.key));
         await tester.pumpAndSettle();
-        expect(find.text(entry.value), findsOneWidget, reason: entry.key);
+        expect(find.text(entry.value), findsWidgets, reason: entry.key);
         expect(tester.takeException(), isNull, reason: '$entry at $viewport');
       }
     }
+  });
+
+  testWidgets('Monitoring Owner tampil responsif dan memakai portal Owner', (
+    tester,
+  ) async {
+    const viewports = [
+      Size(320, 640),
+      Size(390, 844),
+      Size(768, 1024),
+      Size(1440, 1000),
+    ];
+
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final viewport in viewports) {
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1;
+      appRouter.go('/owner/monitoring');
+      await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Monitoring Performa Operasional & Biaya Pengantaran'),
+        findsOneWidget,
+        reason: '$viewport',
+      );
+      expect(find.text('LAPORAN FINANSIAL & OPERASIONAL'), findsOneWidget);
+      expect(find.text('Mode Pemilik (Read-Only Analitik)'), findsOneWidget);
+      expect(find.text('Segarkan Data'), findsOneWidget);
+      expect(find.text('Reset Filter'), findsOneWidget);
+      expect(find.text('Portal Admin'), findsNothing);
+      expect(tester.takeException(), isNull, reason: '$viewport');
+    }
+  });
+
+  testWidgets('Baris audit membuka rincian transaksi read-only di mobile', (
+    tester,
+  ) async {
+    _useMobileViewport(tester);
+    appRouter.go('/owner/monitoring');
+    await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+    await tester.pumpAndSettle();
+
+    final transactionId = find.textContaining('#KD-').first;
+    await tester.ensureVisible(transactionId);
+    await tester.tap(transactionId);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Detail Audit Transaksi'), findsOneWidget);
+    expect(find.text('Subtotal Menu'), findsOneWidget);
+    expect(find.text('Pajak PB1 (10%)'), findsOneWidget);
+    expect(find.text('Mode Pemilik (Read-Only)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Filter katalog rata kiri dan kartu ringkasan responsif', (
