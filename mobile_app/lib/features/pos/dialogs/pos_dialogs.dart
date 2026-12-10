@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
 
 import '../models/pos_models.dart';
+import '../models/pos_transaction.dart';
+import '../services/receipt_pdf_service.dart';
 
 class PosCustomizeDialog extends StatefulWidget {
   final MenuItem item;
@@ -241,26 +243,46 @@ class _PosCustomizeDialogState extends State<PosCustomizeDialog> {
 }
 
 class PosReceiptDialog extends StatelessWidget {
-  final int orderNo, subtotal, tax, total, received, change;
-  final List<CartLine> lines;
-  final String method;
-  final bool dineIn;
-  const PosReceiptDialog({
-    super.key,
-    required this.orderNo,
-    required this.lines,
-    required this.subtotal,
-    required this.tax,
-    required this.total,
-    required this.method,
-    required this.received,
-    required this.change,
-    required this.dineIn,
-  });
+  final PosTransaction transaction;
+  const PosReceiptDialog({super.key, required this.transaction});
+
+  Future<void> _print(
+    BuildContext context,
+    ReceiptPaper paper,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final started = await ReceiptPdfService.printThermal(transaction, paper);
+      messenger
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              started
+                  ? 'Struk thermal ${paper.label} disiapkan. '
+                      'Lanjutkan dari dialog cetak.'
+                  : 'Cetak struk dibatalkan.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } catch (error) {
+      messenger
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Gagal menyiapkan struk thermal: $error'),
+            backgroundColor: PosAppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
+    final now = transaction.createdAt;
+    final items = transaction.items;
     String two(int n) => n.toString().padLeft(2, '0');
     const mono = TextStyle(fontFamily: 'monospace', fontSize: 12);
 
@@ -332,41 +354,56 @@ class PosReceiptDialog extends StatelessWidget {
                         style: TextStyle(fontSize: 11),
                       ),
                       div,
-                      r(
-                        'No. Nota',
-                        '#POS-${orderNo.toString().padLeft(4, '0')}',
-                      ),
+                      r('No. Nota', transaction.invoiceNo),
                       r(
                         'Waktu',
-                        '${two(now.day)}/${two(now.month)}/${now.year} ${two(now.hour)}:${two(now.minute)}',
+                        '${two(now.day)}/${two(now.month)}/${now.year} '
+                            '${two(now.hour)}:${two(now.minute)}',
                       ),
-                      r('Tipe', dineIn ? 'Dine-in' : 'Takeaway'),
-                      r('Kasir', 'Bambang Irawan'),
+                      r('Tipe', transaction.orderType.label),
+                      r('Kasir', transaction.cashierName),
                       div,
-                      for (final l in lines) ...[
+                      for (final item in items) ...[
                         r(
-                          '${l.qty}x ${l.item.name}',
-                          rp(l.total),
+                          '${item.qty}x ${item.name}',
+                          rp(item.subtotal),
                           s: mono.copyWith(fontWeight: FontWeight.w700),
                         ),
-                        if (l.toppings.isNotEmpty)
+                        if (item.variant.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(left: 12, bottom: 4),
                             child: Text(
-                              '+ ${l.toppings.map((t) => t.name).join(', ')}',
+                              '+ ${item.variant}',
                               style: const TextStyle(
                                 fontSize: 10,
                                 color: PosAppColors.onSurfaceVariant,
                               ),
                             ),
                           ),
+                        if (item.note.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 12, bottom: 4),
+                            child: Text(
+                              '# ${item.note}',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontStyle: FontStyle.italic,
+                                color: PosAppColors.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
                       ],
                       div,
-                      r('Subtotal', rp(subtotal)),
-                      r('PB1 (10%)', rp(tax)),
+                      r('Subtotal', rp(transaction.subtotal)),
+                      if (transaction.discount > 0)
+                        r('Diskon', '-${rp(transaction.discount)}'),
+                      if (transaction.tax > 0)
+                        r('PB1 (10%)', rp(transaction.tax)),
+                      if (transaction.shippingFee > 0)
+                        r('Ongkir', rp(transaction.shippingFee)),
                       r(
                         'TOTAL',
-                        rp(total),
+                        rp(transaction.total),
                         s: mono.copyWith(
                           fontWeight: FontWeight.w800,
                           fontSize: 14,
@@ -374,9 +411,22 @@ class PosReceiptDialog extends StatelessWidget {
                         ),
                       ),
                       div,
-                      r('Metode', method),
-                      r('Diterima', rp(received)),
-                      r('Kembalian', rp(change)),
+                      r('Metode', transaction.paymentMethod.label),
+                      if (transaction.cashReceived > 0) ...[
+                        r('Diterima', rp(transaction.cashReceived)),
+                        r('Kembalian', rp(transaction.cashChange)),
+                      ],
+                      if (transaction.note.isNotEmpty) ...[
+                        div,
+                        Text(
+                          'Catatan: ${transaction.note}',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontStyle: FontStyle.italic,
+                            color: PosAppColors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                       div,
                       const Text(
                         '*** TERIMA KASIH ***',
@@ -390,17 +440,30 @@ class PosReceiptDialog extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-              child: Row(
+              child: Column(
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () {},
-                      icon: const Icon(Icons.print),
-                      label: const Text('Cetak Struk'),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _print(context, ReceiptPaper.mm58),
+                          icon: const Icon(Icons.print, size: 18),
+                          label: const Text('Thermal 58'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _print(context, ReceiptPaper.mm80),
+                          icon: const Icon(Icons.print, size: 18),
+                          label: const Text('Thermal 80'),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
                     child: FilledButton(
                       style: FilledButton.styleFrom(
                         backgroundColor: PosAppColors.primary,
