@@ -7,6 +7,7 @@ import { useCart } from '../context/useCart'
 import { getLocationLabel, getLocationSelector } from '../lib/location'
 import { calculatePb1 } from '../lib/pricing'
 import { formatRupiah, supabase } from '../lib/supabase'
+import { generateTicketCode, isTicketCodeConflict } from '../lib/ticketCode'
 import type { Location, ShippingRate } from '../types'
 import '../customer.css'
 
@@ -14,8 +15,22 @@ type OrderType = 'DELIVERY' | 'PICKUP'
 type PaymentMethod = 'CASH' | 'QRIS'
 type LocationState = 'initial' | 'loading' | 'found' | 'shared' | 'failed'
 
-function createTicketCode() {
-  return `TKT-${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`
+const CONTACT_KEY = 'lapak-jajanan-customer-contact'
+
+interface SavedContact {
+  name?: string
+  whatsapp?: string
+}
+
+/** Identitas pelanggan dari kunjungan sebelumnya (localStorage). */
+function readSavedContact(): SavedContact {
+  try {
+    const raw = localStorage.getItem(CONTACT_KEY)
+    if (!raw) return {}
+    return JSON.parse(raw) as SavedContact
+  } catch {
+    return {}
+  }
 }
 
 function phoneDigits(value: string) {
@@ -67,8 +82,8 @@ export function CheckoutPage() {
   const [pickupLocationError, setPickupLocationError] = useState('')
   const [orderType, setOrderType] = useState<OrderType>('DELIVERY')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH')
-  const [customerName, setCustomerName] = useState('')
-  const [whatsapp, setWhatsapp] = useState('')
+  const [customerName, setCustomerName] = useState(() => readSavedContact().name ?? '')
+  const [whatsapp, setWhatsapp] = useState(() => readSavedContact().whatsapp ?? '')
   const [deliveryAddress, setDeliveryAddress] = useState('')
   const [locationState, setLocationState] = useState<LocationState>('initial')
   const [coordinates, setCoordinates] = useState<{
@@ -79,9 +94,20 @@ export function CheckoutPage() {
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
-  // Kode tiket dibuat di awal agar bisa ditampilkan pada panel pickup.
-  const [ticketCode] = useState(createTicketCode)
+  // Kode tiket dibuat otomatis (TKT-101, TKT-102, ...) saat halaman dibuka.
+  const [ticketCode, setTicketCode] = useState('')
 
+  useEffect(() => {
+    let cancelled = false
+    void generateTicketCode(supabase).then((code) => {
+      if (!cancelled) setTicketCode(code)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Isi ulang identitas pelanggan dilakukan lewat nilai awal useState di atas.
   useEffect(() => {
     if (!supabase) return
 
@@ -234,38 +260,60 @@ export function CheckoutPage() {
 
     setSubmitting(true)
     try {
-      const { data: order, error: orderError } = await supabase
-        .from('orders')
-        .insert({
-          ticket_code: ticketCode,
-          location_id: locationId,
-          order_source: 'WEB_QR',
-          order_type: orderType,
-          customer_name: customerName.trim(),
-          customer_whatsapp: whatsapp.trim(),
-          delivery_address: orderType === 'DELIVERY' ? deliveryAddress.trim() : null,
-          delivery_lat: orderType === 'DELIVERY' ? coordinates?.latitude ?? null : null,
-          delivery_lng: orderType === 'DELIVERY' ? coordinates?.longitude ?? null : null,
-          shipping_fee: shippingFee,
-          payment_method: paymentMethod,
-          payment_status: 'PENDING',
-          order_status: 'MENUNGGU_KONFIRMASI',
-          subtotal_amount: subtotal,
-          total_amount: total,
-          order_items: items.map((item) => ({
-            menu_id: item.menuId,
-            menu_name: item.name,
-            selected_toppings: item.toppingNames,
-            quantity: item.quantity,
-            unit_price: item.unitPrice,
-            subtotal: item.unitPrice * item.quantity,
-            item_note: item.note || null,
-          })),
-        })
-        .select('id, ticket_code')
-        .single()
+      let activeTicket = ticketCode || (await generateTicketCode(supabase))
+      const selectedLocationId =
+        locationId && /^[0-9a-f-]{36}$/i.test(locationId) ? locationId : null
+      let order: { ticket_code: string } | null = null
 
-      if (orderError || !order) throw orderError ?? new Error('Gagal membuat pesanan')
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const { data, error: orderError } = await supabase
+          .from('orders')
+          .insert({
+            ticket_code: activeTicket,
+            location_id: selectedLocationId,
+            order_source: 'WEB_QR',
+            order_type: orderType,
+            customer_name: customerName.trim(),
+            customer_whatsapp: whatsapp.trim(),
+            delivery_address: orderType === 'DELIVERY' ? deliveryAddress.trim() : null,
+            delivery_lat: orderType === 'DELIVERY' ? coordinates?.latitude ?? null : null,
+            delivery_lng: orderType === 'DELIVERY' ? coordinates?.longitude ?? null : null,
+            shipping_fee: shippingFee,
+            payment_method: paymentMethod,
+            payment_status: 'PENDING',
+            order_status: 'MENUNGGU_KONFIRMASI',
+            subtotal_amount: subtotal,
+            total_amount: total,
+            order_items: items.map((item) => ({
+              menu_id: item.menuId,
+              menu_name: item.name,
+              selected_toppings: item.toppingNames,
+              quantity: item.quantity,
+              unit_price: item.unitPrice,
+              subtotal: item.unitPrice * item.quantity,
+              item_note: item.note || null,
+            })),
+          })
+          .select('id, ticket_code')
+          .single()
+
+        if (!orderError && data) {
+          order = data
+          break
+        }
+        if (isTicketCodeConflict(orderError) && attempt < 2) {
+          activeTicket = await generateTicketCode(supabase)
+          setTicketCode(activeTicket)
+          continue
+        }
+        throw orderError ?? new Error('Gagal membuat pesanan')
+      }
+
+      if (!order) throw new Error('Gagal membuat pesanan')
+      localStorage.setItem(
+        CONTACT_KEY,
+        JSON.stringify({ name: customerName.trim(), whatsapp: whatsapp.trim() }),
+      )
       clear()
       navigate(`/track/${order.ticket_code}`)
     } catch (caught) {
@@ -596,7 +644,8 @@ export function CheckoutPage() {
                 </p>
               </div>
               <p className="c-pickup-note">
-                Tunjukkan nomor pesanan {ticketCode} kepada kasir saat mengambil pesanan.
+                Tunjukkan nomor pesanan {ticketCode || 'TKT-...'} kepada kasir saat mengambil
+                pesanan.
               </p>
             </div>
           )}

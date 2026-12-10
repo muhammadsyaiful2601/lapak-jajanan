@@ -874,6 +874,52 @@
 }
 .c-wa-button .msym { font-size: 17px; }
 
+/* Kartu ojek langganan (tracking realtime) */
+.c-ojek-card {
+  margin-top: 12px;
+  padding: 15px;
+  border-radius: 16px;
+  background: #e8f5e9;
+  border: 1px solid #c8e6c9;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+.c-ojek-main { flex: 1; min-width: 0; }
+.c-ojek-tag {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: #c8e6c9;
+  color: #1b5e20;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+.c-ojek-card h3 { margin: 7px 0 0; font-size: 15px; font-weight: 700; color: #1b5e20; }
+.c-ojek-card p { margin: 5px 0 0; font-size: 11px; line-height: 1.4; color: #2e5d33; }
+.c-ojek-card .c-wa-button { max-width: 260px; background: #2e7d32; color: #fff; }
+
+/* Indikator status koneksi Supabase Realtime */
+.c-live-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -6px 0 12px;
+  font-size: 10px;
+  color: var(--c-secondary);
+}
+.c-live-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--c-secondary);
+}
+.c-live-dot.live { background: #2e7d32; box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.15); }
+.c-live-dot.connecting { background: #f9a825; }
+.c-live-dot.offline { background: #b71c1c; }
+
 /* Timeline */
 .c-timeline-step { display: flex; gap: 8px; }
 .c-timeline-rail { width: 34px; flex: none; display: flex; flex-direction: column; align-items: center; }
