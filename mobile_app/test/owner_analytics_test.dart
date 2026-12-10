@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lapak_jajanan/features/owner/owner_analytics.dart';
-import 'package:lapak_jajanan/features/owner/owner_dashboard_page.dart';
+import 'package:lapak_jajanan/features/owner/owner_analytics_page.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -94,7 +94,7 @@ void main() {
 
     await tester.pumpWidget(
       const ProviderScope(
-        child: MaterialApp(home: Scaffold(body: OwnerDashboardPage())),
+        child: MaterialApp(home: Scaffold(body: OwnerAnalyticsPage())),
       ),
     );
 

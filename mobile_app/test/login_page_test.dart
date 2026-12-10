@@ -26,6 +26,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('login-owner-button')));
     await tester.pumpAndSettle();
-    expect(find.text('Analitik Owner'), findsOneWidget);
+    expect(find.text('Dashboard Eksekutif Kinerja Usaha'), findsOneWidget);
   });
 }
