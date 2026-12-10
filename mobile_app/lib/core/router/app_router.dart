@@ -62,6 +62,30 @@ final appRouter = GoRouter(
           path: '/owner',
           builder: (context, state) => const OwnerDashboardPage(),
         ),
+        GoRoute(
+          path: '/owner/sales',
+          builder: (context, state) => const OwnerDashboardPage(),
+        ),
+        GoRoute(
+          path: '/owner/transactions',
+          builder: (context, state) => const OwnerDashboardPage(),
+        ),
+        GoRoute(
+          path: '/owner/payment-methods',
+          builder: (context, state) => const OwnerDashboardPage(),
+        ),
+        GoRoute(
+          path: '/owner/order-types',
+          builder: (context, state) => const OwnerDashboardPage(),
+        ),
+        GoRoute(
+          path: '/owner/monitoring',
+          builder: (context, state) => const OwnerDashboardPage(),
+        ),
+        GoRoute(
+          path: '/owner/analytics',
+          builder: (context, state) => const OwnerDashboardPage(),
+        ),
       ],
     ),
   ],

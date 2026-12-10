@@ -57,6 +57,12 @@ class AppShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final path = GoRouterState.of(context).uri.path;
+    if (path == '/owner' || path.startsWith('/owner/')) {
+      // Portal owner memakai shell & Scaffold sendiri (tanpa sidebar admin),
+      // tetapi tetap butuh kanvas Material agar widget InkWell/Material di
+      // halaman owner punya ancestor Material.
+      return Material(type: MaterialType.transparency, child: child);
+    }
     final selectedPath = _selectedPath(path);
 
     return LayoutBuilder(

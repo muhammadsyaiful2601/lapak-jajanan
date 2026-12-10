@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
@@ -8,6 +9,7 @@ import 'package:lapak_jajanan/data/services/supabase_service.dart';
 
 import '../../core/theme/owner_theme.dart';
 import '../../data/models/analytics_models.dart';
+import 'owner_monitoring_page.dart';
 import 'order_type_page.dart';
 import 'owner_analytics_page.dart';
 import 'payment_method_page.dart';
@@ -17,33 +19,31 @@ import 'widgets/custom_charts.dart';
 import 'widgets/kpi_card.dart';
 import 'widgets/owner_shell.dart';
 
-class OwnerDashboardPage extends StatefulWidget {
+class OwnerDashboardPage extends StatelessWidget {
   const OwnerDashboardPage({super.key});
 
   @override
-  State<OwnerDashboardPage> createState() => _OwnerDashboardPageState();
-}
-
-class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
-  int _selectedMenuIndex = 0;
-
-  @override
   Widget build(BuildContext context) {
+    final path = GoRouterState.of(context).uri.path;
+    final selectedMenuIndex = OwnerShell.navItems.indexWhere(
+      (item) => item.path == path,
+    );
     final pages = [
       _OwnerDashboardContent(
-        onNavigateToTransactions: () => setState(() => _selectedMenuIndex = 2),
+        onNavigateToTransactions: () => context.go('/owner/transactions'),
       ),
       const SalesReportPage(),
       const TransactionReportPage(),
       const PaymentMethodPage(),
       const OrderTypePage(),
+      const OwnerMonitoringPage(),
       const OwnerAnalyticsPage(),
     ];
 
     return OwnerShell(
-      selectedIndex: _selectedMenuIndex,
-      onSelectMenu: (index) => setState(() => _selectedMenuIndex = index),
-      child: pages[_selectedMenuIndex],
+      selectedIndex: selectedMenuIndex < 0 ? 0 : selectedMenuIndex,
+      onSelectMenu: (index) => context.go(OwnerShell.navItems[index].path),
+      child: pages[selectedMenuIndex < 0 ? 0 : selectedMenuIndex],
     );
   }
 }
@@ -649,11 +649,14 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                         size: 20,
                       ),
                       SizedBox(width: 8),
-                      Text(
-                        'Jenis Pesanan',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
+                      Expanded(
+                        child: Text(
+                          'Jenis Pesanan',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ],
