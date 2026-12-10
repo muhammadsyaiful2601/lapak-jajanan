@@ -1,3 +1,6 @@
+import { supabase } from './supabase'
+import type { Location } from '../types'
+
 const STORAGE_KEY = 'lapak-jajanan-location'
 
 /** Deteksi lokasi dari QR code: /?location=<uuid> (FR-P01). */
@@ -14,4 +17,45 @@ export function getLocationLabel(): string {
   const id = getLocationId()
   if (!id) return 'Lokasi belum dipilih'
   return id === 'lokasi-utama' ? 'Lokasi Utama' : id === 'pasar-kuliner' ? 'Pasar Kuliner' : 'Lokasi Terpilih'
+}
+
+export function getLocationName(): string {
+  const id = getLocationId()
+  return id === 'pasar-kuliner' ? 'Pasar Kuliner' : 'Lokasi Utama'
+}
+
+export async function fetchActiveLocation(): Promise<Location | null> {
+  if (!supabase) return null
+  const name = getLocationName()
+  const { data, error } = await supabase
+    .from('locations')
+    .select('*')
+    .eq('name', name)
+    .maybeSingle()
+  if (error || !data) return null
+  return data as Location
+}
+
+export function subscribeActiveLocation(
+  onChange: (location: Location) => void,
+): (() => void) | null {
+  if (!supabase) return null
+  const client = supabase
+  const name = getLocationName()
+  const channel = client
+    .channel(`active-location-${name}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'locations' },
+      () => {
+        void fetchActiveLocation().then((location) => {
+          if (location) onChange(location)
+        })
+      },
+    )
+    .subscribe()
+
+  return () => {
+    void client.removeChannel(channel)
+  }
 }

@@ -1,14 +1,34 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Icon } from '../components/customer-ui'
 import { useToast } from '../components/useToast'
 import { SetupNotice } from '../components/SetupNotice'
 import { formatRupiah, supabase } from '../lib/supabase'
-import type { Order } from '../types'
+import type { OjekDriver, Order } from '../types'
 import '../customer.css'
 
 const WA_HELP = '6281288992345'
 const WA_RECEIPT = '6281388992345'
+const CONTACT_KEY = 'lapak-jajanan-customer-contact'
+
+type RealtimeState = 'connecting' | 'live' | 'offline'
+
+function pickOjek(value: Order['ojek_drivers']): OjekDriver | null {
+  if (!value) return null
+  return Array.isArray(value) ? (value[0] ?? null) : value
+}
+
+/** Nomor WhatsApp terakhir yang tersimpan di perangkat pelanggan. */
+function readSavedWhatsapp(): string {
+  try {
+    const raw = localStorage.getItem(CONTACT_KEY)
+    if (!raw) return ''
+    const saved = JSON.parse(raw) as { whatsapp?: string }
+    return saved.whatsapp ?? ''
+  } catch {
+    return ''
+  }
+}
 
 interface OrderItemRow {
   menu_name: string
@@ -102,26 +122,29 @@ export function HistoryPage() {
   const navigate = useNavigate()
   const { show, node: toast } = useToast()
 
-  const [whatsapp, setWhatsapp] = useState('')
+  const [initialWhatsapp] = useState(readSavedWhatsapp)
+  const [whatsapp, setWhatsapp] = useState(initialWhatsapp)
+  const [activeWhatsapp, setActiveWhatsapp] = useState(initialWhatsapp)
   const [orders, setOrders] = useState<Order[]>([])
   const [itemsByOrder, setItemsByOrder] = useState<Record<string, OrderItemRow[]>>({})
-  const [searched, setSearched] = useState(false)
+  const [searched, setSearched] = useState(Boolean(initialWhatsapp) && Boolean(supabase))
   const [showCompleted, setShowCompleted] = useState(false)
   const [searching, setSearching] = useState(false)
+  const [realtime, setRealtime] = useState<RealtimeState>('connecting')
+  const [lastSync, setLastSync] = useState<Date | null>(null)
+  const autoLoadRef = useRef(false)
 
-  async function handleSearch(event: FormEvent) {
-    event.preventDefault()
-    setSearched(true)
-    setSearching(true)
+  const loadOrders = useCallback(async (term: string, silent = false) => {
     if (!supabase) {
       setSearching(false)
       return
     }
+    if (!silent) setSearching(true)
 
     const { data } = await supabase
       .from('orders')
-      .select('*')
-      .eq('customer_whatsapp', whatsapp.trim())
+      .select('*, ojek_drivers(*)')
+      .eq('customer_whatsapp', term)
       .order('created_at', { ascending: false })
 
     const found = (data as Order[]) ?? []
@@ -143,8 +166,64 @@ export function HistoryPage() {
     } else {
       setItemsByOrder({})
     }
+    setLastSync(new Date())
     setSearching(false)
+  }, [])
+
+  function handleSearch(event: FormEvent) {
+    event.preventDefault()
+    const term = whatsapp.trim()
+    autoLoadRef.current = true
+    setSearched(true)
+    setActiveWhatsapp(term)
+    if (term) {
+      localStorage.setItem(CONTACT_KEY, JSON.stringify({ whatsapp: term }))
+    }
+    void loadOrders(term)
   }
+
+  // Muat riwayat nomor tersimpan satu kali saat halaman dibuka.
+  useEffect(() => {
+    if (autoLoadRef.current || !searched || !activeWhatsapp || !supabase) return
+    autoLoadRef.current = true
+    void loadOrders(activeWhatsapp)
+  }, [activeWhatsapp, searched, loadOrders])
+
+  // Supabase Realtime: status pesanan & item berubah tanpa reload.
+  useEffect(() => {
+    if (!supabase || !searched || !activeWhatsapp) return
+    const client = supabase
+
+    const channel = client
+      .channel(`lapak-history-${activeWhatsapp}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'orders',
+          filter: `customer_whatsapp=eq.${activeWhatsapp}`,
+        },
+        () => {
+          void loadOrders(activeWhatsapp, true)
+        },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'order_items' },
+        () => {
+          void loadOrders(activeWhatsapp, true)
+        },
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') setRealtime('live')
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setRealtime('offline')
+      })
+
+    return () => {
+      void client.removeChannel(channel)
+    }
+  }, [activeWhatsapp, searched, loadOrders])
 
   // Data tampil: hasil pencarian bila ada, else contoh (mode preview).
   const activeOrders = searched
@@ -158,6 +237,7 @@ export function HistoryPage() {
   const completedCount = searched ? completedOrders.length : 2
 
   const activeOrder = activeOrders[0]
+  const activeOjek = activeOrder ? pickOjek(activeOrder.ojek_drivers) : null
 
   useEffect(() => {
     if (activeOrder && activeOrder.id !== 'demo' && !itemsByOrder[activeOrder.id]) {
@@ -208,6 +288,23 @@ export function HistoryPage() {
 
       <main className="c-body">
         <SetupNotice />
+
+        {searched && (
+          <p className="c-live-note">
+            <span className={`c-live-dot ${realtime}`} />
+            {realtime === 'live'
+              ? 'Riwayat diperbarui otomatis (realtime)'
+              : realtime === 'connecting'
+                ? 'Menghubungkan pembaruan realtime...'
+                : 'Pembaruan realtime tidak aktif'}
+            {lastSync
+              ? ` • ${lastSync.toLocaleTimeString('id-ID', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}`
+              : ''}
+          </p>
+        )}
 
         <div className="c-tabs">
           <button
@@ -323,7 +420,9 @@ export function HistoryPage() {
                     <p>
                       {activeOrder.order_status === 'SELESAI'
                         ? 'Pesanan selesai. Terima kasih!'
-                        : `${STATUS_LABEL[activeOrder.order_status]} • Tiba ~10 mnt`}
+                        : activeOjek
+                          ? `${STATUS_LABEL[activeOrder.order_status]} • Ojek: ${activeOjek.name}`
+                          : `${STATUS_LABEL[activeOrder.order_status]} • Tiba ~10 mnt`}
                     </p>
                   </div>
                   <button
