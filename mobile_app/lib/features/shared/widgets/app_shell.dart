@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
+import 'package:lapak_jajanan/core/auth/auth_service.dart';
 
 class AppShell extends StatelessWidget {
   const AppShell({super.key, required this.child});
@@ -348,7 +349,9 @@ class _DesktopSidebar extends StatelessWidget {
               ),
             ),
             TextButton.icon(
-              onPressed: () {},
+              onPressed: () async {
+                await AuthService.signOut();
+              },
               icon: const Icon(Icons.logout, color: AdminColors.red),
               label: const Text(
                 'Keluar (Logout)',
@@ -388,6 +391,21 @@ class _MobileDrawer extends StatelessWidget {
                 destination: destination,
                 isSelected: destination.path == selectedPath,
               ),
+            const SizedBox(height: 12),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.logout, color: AdminColors.red),
+              title: const Text(
+                'Keluar (Logout)',
+                style: TextStyle(
+                  color: AdminColors.red,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              onTap: () async {
+                await AuthService.signOut();
+              },
+            ),
           ],
         ),
       ),

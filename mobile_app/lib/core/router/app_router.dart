@@ -12,10 +12,29 @@ import 'package:lapak_jajanan/features/admin/toppings_page.dart';
 import 'package:lapak_jajanan/features/owner/owner_dashboard_page.dart';
 import 'package:lapak_jajanan/features/pos/pos_page.dart';
 import 'package:lapak_jajanan/features/shared/widgets/app_shell.dart';
+import 'package:lapak_jajanan/core/auth/auth_service.dart';
+import 'package:lapak_jajanan/features/auth/login_page.dart';
+
+final authRefreshNotifier = AuthRefreshNotifier();
 
 final appRouter = GoRouter(
   initialLocation: '/',
+  refreshListenable: authRefreshNotifier,
+  redirect: (context, state) {
+    if (!AuthService.isConfigured) return null;
+
+    final isLoggedIn = AuthService.isAuthenticated;
+    final isLoginRoute = state.matchedLocation == '/login';
+
+    if (!isLoggedIn && !isLoginRoute) return '/login';
+    if (isLoggedIn && isLoginRoute) return '/';
+    return null;
+  },
   routes: [
+    GoRoute(
+      path: '/login',
+      builder: (context, state) => const LoginPage(),
+    ),
     ShellRoute(
       builder: (context, state, child) => AppShell(child: child),
       routes: [

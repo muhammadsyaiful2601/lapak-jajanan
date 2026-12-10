@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../core/auth/auth_service.dart';
 import '../../core/theme/owner_theme.dart';
 import '../../data/models/analytics_models.dart';
+import '../../core/config/app_config.dart';
+import '../../data/models/models.dart';
 import 'order_type_page.dart';
 import 'payment_method_page.dart';
 import 'sales_report_page.dart';
@@ -9,6 +12,7 @@ import 'transaction_report_page.dart';
 import 'widgets/custom_charts.dart';
 import 'widgets/kpi_card.dart';
 import 'widgets/owner_shell.dart';
+import 'owner_analytics_service.dart';
 
 class OwnerDashboardPage extends StatefulWidget {
   const OwnerDashboardPage({super.key});
@@ -35,6 +39,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
     return OwnerShell(
       selectedIndex: _selectedMenuIndex,
       onSelectMenu: (index) => setState(() => _selectedMenuIndex = index),
+      onLogout: () async => AuthService.signOut(),
       child: pages[_selectedMenuIndex],
     );
   }
@@ -52,12 +57,63 @@ class _OwnerDashboardContent extends StatefulWidget {
 class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
   int _selectedPreset = 1;
   bool _isRefreshing = false;
+  final OwnerAnalyticsService _analytics = OwnerAnalyticsService();
+  List<OrderModel> _orders = const [];
+  OwnerSummary _summary = const OwnerSummary(
+    productRevenue: 0,
+    shippingRevenue: 0,
+    totalSales: 0,
+    transactionCount: 0,
+    completedCount: 0,
+    itemCount: 0,
+    averageProcessingMinutes: 0,
+  );
+  Object? _loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOwnerData();
+  }
+
+  Future<void> _loadOwnerData() async {
+    if (!AppConfig.isConfigured) return;
+    setState(() {
+      _isRefreshing = true;
+      _loadError = null;
+    });
+    try {
+      final period = _selectedPreset == 0
+          ? OwnerPeriod.today
+          : _selectedPreset == 1
+          ? OwnerPeriod.sevenDays
+          : OwnerPeriod.thirtyDays;
+      final orders = await _analytics.fetchOrders(period: period);
+      if (!mounted) return;
+      setState(() {
+        _orders = orders;
+        _summary = _analytics.summarize(orders);
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _loadError = error);
+    } finally {
+      if (mounted) setState(() => _isRefreshing = false);
+    }
+  }
 
   void _triggerRefresh() {
-    setState(() => _isRefreshing = true);
-    Future.delayed(const Duration(milliseconds: 600), () {
-      if (mounted) setState(() => _isRefreshing = false);
-    });
+    _loadOwnerData();
+  }
+
+  String _formatRupiahShort(double value) {
+    if (value >= 1000000) {
+      return 'Rp ${(value / 1000000).toStringAsFixed(2)} Jt';
+    }
+    if (value >= 1000) {
+      return 'Rp ${(value / 1000).toStringAsFixed(1)} Rb';
+    }
+    return 'Rp ${value.toStringAsFixed(0)}';
   }
 
   @override
@@ -86,24 +142,24 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
               crossAxisSpacing: 14,
               mainAxisSpacing: 14,
               mainAxisExtent: 280,
-              children: const [
+              children: [
                 KpiMetricCard(
                   title: 'Total Penjualan (Gross)',
-                  value: 'Rp 48,75 Jt',
-                  badgeText: '+14.2%',
-                  badgeSubtext: 'vs 7 hari lalu',
-                  footerLeft: 'Bruto: Rp 48.750.000',
-                  footerRight: 'Target 108%',
+                  value: _formatRupiahShort(_summary.totalSales),
+                  badgeText: _loadError == null ? 'Realtime' : 'Error',
+                  badgeSubtext: 'Produk + ongkir',
+                  footerLeft: 'Produk: ${_formatRupiahShort(_summary.productRevenue)}',
+                  footerRight: 'Ongkir: ${_formatRupiahShort(_summary.shippingRevenue)}',
                   icon: Icons.payments_rounded,
                 ),
                 KpiMetricCard(
                   title: 'Pendapatan Bersih (Net)',
-                  value: 'Rp 43,88 Jt',
+                  value: _formatRupiahShort(_summary.productRevenue),
                   valueColor: OwnerColors.primary,
-                  badgeText: '+12.8%',
-                  badgeSubtext: 'Setelah PB1 & diskon',
-                  footerLeft: 'Potongan: Rp 4.875.000',
-                  footerRight: 'Margin 90.0%',
+                  badgeText: 'Net produk',
+                  badgeSubtext: 'Tanpa ongkir',
+                  footerLeft: 'Ongkir dipisahkan',
+                  footerRight: 'Margin ${_summary.totalSales == 0 ? '0.0' : ((_summary.productRevenue / _summary.totalSales) * 100).toStringAsFixed(1)}%',
                   footerRightColor: OwnerColors.onSurface,
                   icon: Icons.account_balance_wallet_rounded,
                   iconBgColor: OwnerColors.tertiaryFixed,
@@ -111,11 +167,11 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
                 ),
                 KpiMetricCard(
                   title: 'Jumlah Transaksi',
-                  value: '1.428',
-                  badgeText: '+6.4%',
-                  badgeSubtext: '59 nota / hari',
+                  value: '${_summary.transactionCount}',
+                  badgeText: '${_summary.completionRate.toStringAsFixed(1)}%',
+                  badgeSubtext: 'Completion rate',
                   footerLeft: 'AOV (Rata-rata Nota)',
-                  footerRight: 'Rp 34.138',
+                  footerRight: _formatRupiahShort(_summary.averageOrderValue),
                   footerRightColor: OwnerColors.onSurface,
                   icon: Icons.receipt_long_rounded,
                   iconBgColor: OwnerColors.surfaceContainerHigh,
@@ -123,11 +179,11 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
                 ),
                 KpiMetricCard(
                   title: 'Volume Pesanan Dapur',
-                  value: '3.864',
-                  badgeText: '+8.5%',
-                  badgeSubtext: 'Porsi & Cup Minuman',
+                  value: '${_summary.itemCount}',
+                  badgeText: '${_summary.completedCount} selesai',
+                  badgeSubtext: 'Porsi & cup',
                   footerLeft: 'Efisiensi Sajian',
-                  footerRight: '9.2 mnt / pesanan',
+                  footerRight: '${_summary.averageProcessingMinutes.toStringAsFixed(1)} mnt / pesanan',
                   icon: Icons.restaurant_rounded,
                   iconBgColor: OwnerColors.secondaryContainer,
                   iconColor: OwnerColors.onSecondaryContainer,
@@ -238,7 +294,10 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
                 final active = _selectedPreset == i;
                 return InkWell(
                   borderRadius: BorderRadius.circular(10),
-                  onTap: () => setState(() => _selectedPreset = i),
+                  onTap: () {
+                    setState(() => _selectedPreset = i);
+                    _loadOwnerData();
+                  },
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -316,6 +375,61 @@ class _OwnerDashboardContentState extends State<_OwnerDashboardContent> {
                 label: const Text(
                   'Refresh',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Ekspor laporan',
+                onSelected: (value) async {
+                  if (_orders.isEmpty) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Tidak ada data untuk diekspor')),
+                    );
+                    return;
+                  }
+                  if (value == 'csv') {
+                    await _analytics.exportCsv(_orders);
+                  } else {
+                    await _analytics.exportPdf(_summary, _orders);
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(
+                    value: 'csv',
+                    child: Text('Ekspor CSV'),
+                  ),
+                  PopupMenuItem(
+                    value: 'pdf',
+                    child: Text('Ekspor PDF'),
+                  ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: OwnerColors.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.download_rounded,
+                        size: 16,
+                        color: OwnerColors.primary,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        'Ekspor',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],

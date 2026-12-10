@@ -1,4 +1,4 @@
-# Panduan Setup Lapak Jajanan
+         # Panduan Setup Lapak Jajanan
 
 Panduan ini untuk menyiapkan seluruh lingkungan kerja (Git, Supabase, Flutter, dan Web) sesuai PRD.
 
@@ -38,8 +38,10 @@ git push -u origin pbl
    1. `database/database_schema.sql` — 8 tabel: `locations`, `categories`, `menus`, `menu_toppings`, `shipping_rates`, `ojek_drivers`, `orders`, `order_items`.
    2. `database/rls_policies.sql` — kebijakan akses & aktifkan Realtime.
    3. `database/seed.sql` — data contoh (opsional untuk development).
+   4. `database/rpc_ticket_code.sql` — fungsi `next_ticket_code()` untuk kode tiket `TKT-101`, `TKT-102`, dst. (atomik, aman dari bentrok).
 3. Buka **Project Settings → API**, salin `Project URL` dan `publishable key` (project lama bisa pakai `anon key`).
 4. Buat Storage bucket `menu-images` (public) lewat **Storage → New bucket** untuk foto menu.
+5. Aktifkan **Authentication → Providers → Email** dan buat akun staf (Admin/Owner) melalui **Authentication → Users**.
 
 Catatan keamanan:
 - Untuk prototyping PBL, anon key dipakai bersama RLS. Jangan pernah menaruh `service_role key` di aplikasi.

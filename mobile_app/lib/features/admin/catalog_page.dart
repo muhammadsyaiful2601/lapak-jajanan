@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/features/admin/menu_editor_dialog.dart';
 import 'package:lapak_jajanan/features/admin/menu_editor_models.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
+import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/data/services/supabase_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class CatalogPage extends StatefulWidget {
   const CatalogPage({super.key});
@@ -16,6 +19,56 @@ class _CatalogPageState extends State<CatalogPage> {
 
   String _selectedCategory = 'Semua';
   String _selectedAvailability = 'Semua status';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAvailability();
+  }
+
+  Future<void> _loadAvailability() async {
+    if (!AppConfig.isConfigured) return;
+    try {
+      final rows = await Supabase.instance.client
+          .from('menus')
+          .select('name, is_available');
+      final availability = <String, bool>{};
+      for (final row in rows as List) {
+        availability[row['name'] as String] =
+            (row['is_available'] as bool?) ?? true;
+      }
+      if (!mounted) return;
+      setState(() {
+        for (final menu in _menus) {
+          if (availability.containsKey(menu.name)) {
+            menu.isAvailable = availability[menu.name]!;
+          }
+        }
+      });
+    } on Object catch (error) {
+      if (mounted) _showMessage('Gagal memuat stok Supabase: $error');
+    }
+  }
+
+  Future<void> _changeAvailability(MenuEntry menu, bool value) async {
+    setState(() => menu.isAvailable = value);
+    if (!AppConfig.isConfigured) {
+      _showMessage('Preview lokal: stok belum tersimpan ke Supabase.');
+      return;
+    }
+    try {
+      final service = SupabaseService(Supabase.instance.client);
+      await service.setMenuAvailabilityByName(menu.name, value);
+      _showMessage(
+        '${menu.name} sekarang ${value ? "Tersedia" : "Habis"} '
+        'dan diperbarui realtime ke website.',
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => menu.isAvailable = !value);
+      _showMessage('Gagal memperbarui stok: $error');
+    }
+  }
 
   @override
   void dispose() {
@@ -197,7 +250,7 @@ class _CatalogPageState extends State<CatalogPage> {
                   _MenuRow(
                     menu: menu,
                     onAvailabilityChanged: (value) =>
-                        setState(() => menu.isAvailable = value),
+                        _changeAvailability(menu, value),
                     onEdit: () => _editMenu(menu),
                     onDelete: () => _deleteMenu(menu),
                   ),

@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/data/services/supabase_service.dart';
 import 'package:lapak_jajanan/features/admin/outlet_model.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class LocationsPage extends StatefulWidget {
   const LocationsPage({super.key});
@@ -13,6 +16,46 @@ class LocationsPage extends StatefulWidget {
 class _LocationsPageState extends State<LocationsPage> {
   final List<Outlet> _outlets = createDemoOutlets();
   late Outlet _selectedOutlet = _outlets.first;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLocations();
+  }
+
+  Future<void> _loadLocations() async {
+    if (!AppConfig.isConfigured) return;
+    try {
+      final rows = await Supabase.instance.client
+          .from('locations')
+          .select('*');
+      for (final row in rows as List) {
+        final name = row['name'] as String?;
+        Outlet? outlet;
+        for (final item in _outlets) {
+          if (item.name == name) {
+            outlet = item;
+            break;
+          }
+        }
+        if (outlet == null) continue;
+        outlet.address = (row['address'] as String?) ?? outlet.address;
+        outlet.openTime =
+            (row['open_time'] as String?)?.substring(0, 5) ?? outlet.openTime;
+        outlet.closeTime =
+            (row['close_time'] as String?)?.substring(0, 5) ??
+            outlet.closeTime;
+        outlet.isOpen = (row['is_open'] as bool?) ?? outlet.isOpen;
+      }
+      if (mounted) setState(() {});
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal memuat lokasi Supabase: $error')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -204,10 +247,40 @@ class _LocationsPageState extends State<LocationsPage> {
     );
   }
 
-  void _toggleOutlet(Outlet outlet, bool isOpen) {
+  Future<void> _toggleOutlet(Outlet outlet, bool isOpen) async {
     setState(() {
       outlet.isOpen = isOpen;
     });
+    if (!AppConfig.isConfigured) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Preview lokal: status belum disimpan ke Supabase.')),
+      );
+      return;
+    }
+    try {
+      await SupabaseService(Supabase.instance.client).updateLocationOperation(
+        outlet.name,
+        isOpen: isOpen,
+        openTime: '${outlet.openTime}:00',
+        closeTime: '${outlet.closeTime}:00',
+        address: outlet.address,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${outlet.name} ${isOpen ? "dibuka" : "ditutup"} dan diperbarui realtime.',
+            ),
+          ),
+        );
+      }
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => outlet.isOpen = !isOpen);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal memperbarui status lokasi: $error')),
+      );
+    }
   }
 }
 
