@@ -1,22 +1,25 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
 
+import 'data/pos_transaction_repository.dart';
 import 'dialogs/pos_dialogs.dart';
 import 'models/pos_models.dart';
+import 'models/pos_transaction.dart';
 import 'widgets/menu_card.dart';
 import 'widgets/pos_shared.dart';
 import 'widgets/pos_sidebar.dart';
 import 'widgets/pos_top_bar.dart';
 
-class PosPage extends StatefulWidget {
+class PosPage extends ConsumerStatefulWidget {
   const PosPage({super.key});
   @override
-  State<PosPage> createState() => _PosPageState();
+  ConsumerState<PosPage> createState() => _PosPageState();
 }
 
-class _PosPageState extends State<PosPage> {
+class _PosPageState extends ConsumerState<PosPage> {
   final _searchFocus = FocusNode();
   final _cashCtrl = TextEditingController();
   final _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -27,8 +30,23 @@ class _PosPageState extends State<PosPage> {
   bool _dineIn = true;
   int _orderNo = 42;
   int _received = 0;
+  String _note = '';
   final List<CartLine> _cart = [];
   StateSetter? _sheetSet;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNextOrderNumber();
+  }
+
+  Future<void> _loadNextOrderNumber() async {
+    final next = await ref
+        .read(posTransactionRepositoryProvider)
+        .nextOrderNumber();
+    if (!mounted) return;
+    setState(() => _orderNo = next);
+  }
 
   @override
   void dispose() {
@@ -98,6 +116,7 @@ class _PosPageState extends State<PosPage> {
     _mutate(() {
       _cart.clear();
       _received = 0;
+      _note = '';
       _cashCtrl.clear();
     });
     _toast('Keranjang dikosongkan');
@@ -126,24 +145,57 @@ class _PosPageState extends State<PosPage> {
       _toast('Uang diterima kurang ${rp(_total - _received)}', error: true);
       return;
     }
+    final now = DateTime.now();
     final change = _isQris ? 0 : _received - _total;
+    final transaction = PosTransaction(
+      id: 'pos-${now.microsecondsSinceEpoch}',
+      invoiceNo: '#POS-${_orderNo.toString().padLeft(4, '0')}',
+      createdAt: now,
+      cashierName: 'Bambang Irawan',
+      customerName: _dineIn ? 'Pelanggan Dine-in' : 'Pelanggan Takeaway',
+      paymentMethod:
+          _isQris ? PosPaymentMethod.qris : PosPaymentMethod.tunai,
+      status: PosTransactionStatus.lunas,
+      orderType: _dineIn ? PosOrderType.dineIn : PosOrderType.takeaway,
+      source: PosTransactionSource.pos,
+      items: [
+        for (final line in _cart)
+          PosTransactionItem(
+            name: line.item.name,
+            variant: line.toppings.map((topping) => topping.name).join(', '),
+            note: line.note,
+            qty: line.qty,
+            unitPrice: line.unitPrice,
+            subtotal: line.total,
+          ),
+      ],
+      subtotal: _subtotal,
+      tax: _tax,
+      total: _total,
+      cashReceived: _isQris ? _total : _received,
+      cashChange: change,
+      note: _note.trim(),
+      locationName: 'Lokasi Utama',
+    );
+
+    try {
+      await ref.read(posTransactionRepositoryProvider).save(transaction);
+    } catch (error) {
+      _toast(
+        'Transaksi berhasil, tetapi riwayat gagal disimpan: $error',
+        error: true,
+      );
+    }
+    if (!mounted) return;
+
     await showDialog<void>(
       context: context,
-      builder: (_) => PosReceiptDialog(
-        orderNo: _orderNo,
-        lines: List.of(_cart),
-        subtotal: _subtotal,
-        tax: _tax,
-        total: _total,
-        method: _isQris ? 'QRIS Dinamis' : 'Tunai',
-        received: _isQris ? _total : _received,
-        change: change,
-        dineIn: _dineIn,
-      ),
+      builder: (_) => PosReceiptDialog(transaction: transaction),
     );
     _mutate(() {
       _cart.clear();
       _received = 0;
+      _note = '';
       _cashCtrl.clear();
       _orderNo++;
     });
@@ -492,6 +544,39 @@ class _PosPageState extends State<PosPage> {
             onChange: (l) => _mutate(() => _dineIn = l),
           ),
         ),
+        if (_note.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: PosAppColors.secondaryContainer.withValues(alpha: .5),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.note_alt_outlined,
+                    size: 16,
+                    color: PosAppColors.onSecondaryContainer,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _note,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: PosAppColors.onSecondaryContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         // lines
         Expanded(
           child: _cart.isEmpty
@@ -654,8 +739,13 @@ class _PosPageState extends State<PosPage> {
         ],
       ),
     );
-    if (note != null && note.trim().isNotEmpty) {
-      _toast('Catatan disimpan: $note');
+    if (note != null && mounted) {
+      _mutate(() => _note = note.trim());
+      _toast(
+        note.trim().isEmpty
+            ? 'Catatan transaksi dihapus'
+            : 'Catatan disimpan: $note',
+      );
     }
   }
 

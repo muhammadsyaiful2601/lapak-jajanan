@@ -3,8 +3,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lapak_jajanan/core/router/app_router.dart';
 import 'package:lapak_jajanan/core/startup/app_bootstrap.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  // Riwayat transaksi POS memakai shared_preferences. Di lingkungan widget test
+  // plugin platform tidak tersedia, jadi pakai penyimpanan in-memory agar data
+  // riwayat selesai dimuat dan indikator loading tidak berputar terus.
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('Scaffold aplikasi admin menampilkan dashboard', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
 
