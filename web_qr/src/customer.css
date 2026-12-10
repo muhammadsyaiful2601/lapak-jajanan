@@ -737,6 +737,11 @@
 .c-banner-success strong { display: block; font-size: 12px; color: var(--c-on-tertiary-fixed); }
 .c-banner-success span { display: block; margin-top: 3px; font-size: 10px; color: var(--c-on-tertiary-fixed); }
 .c-banner-success > .msym { font-size: 18px; color: var(--c-tertiary); }
+.c-banner-success.danger { background: var(--c-error-container); }
+.c-banner-success.danger .c-circle-icon { background: var(--c-error); color: #fff; }
+.c-banner-success.danger strong,
+.c-banner-success.danger span { color: var(--c-on-error-container); }
+.c-banner-success.danger > .msym { color: var(--c-error); }
 
 .c-track-card {
   margin-top: 12px;
@@ -1383,6 +1388,181 @@
 }
 @keyframes c-fade { from { opacity: 0; transform: translate(-50%, 8px); } }
 
+/* =========================================================
+   Pembayaran QRIS (halaman /pay/:ticketCode)
+   ========================================================= */
+.c-mt-8 { margin-top: 8px; }
+.c-mt-12 { margin-top: 12px; }
+.c-mb-12 { margin-bottom: 12px; }
+
+.c-qr-frame-placeholder {
+  display: grid;
+  place-items: center;
+  border-style: dashed;
+  background: var(--c-low);
+  color: var(--c-primary);
+}
+.c-qr-frame-placeholder .msym { font-size: 38px; }
+
+.c-pay-status-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 15px;
+}
+.c-pay-status-banner > div { flex: 1; min-width: 0; }
+.c-pay-status-banner strong { display: block; font-size: 12px; }
+.c-pay-status-banner span { display: block; margin-top: 3px; font-size: 10px; }
+.c-pay-status-banner > .msym { font-size: 18px; }
+.c-pay-status-banner.success { background: var(--c-tertiary-fixed); color: var(--c-on-tertiary-fixed); }
+.c-pay-status-banner.success .c-circle-icon { background: var(--c-tertiary); color: var(--c-on-tertiary); }
+.c-pay-status-banner.success > .msym { color: var(--c-tertiary); }
+.c-pay-status-banner.pending { background: var(--c-secondary-fixed); color: var(--c-on-secondary-fixed); }
+.c-pay-status-banner.pending .c-circle-icon { background: var(--c-secondary); color: #fff; }
+.c-pay-status-banner.danger { background: var(--c-error-container); color: var(--c-on-error-container); }
+.c-pay-status-banner.danger .c-circle-icon { background: var(--c-error); color: #fff; }
+.c-pay-status-pill {
+  padding: 4px 9px;
+  border-radius: 20px;
+  background: rgba(109, 90, 80, 0.14);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+
+.c-pay-total-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--c-high);
+}
+.c-pay-total-row small { display: block; font-size: 10px; color: var(--c-on-surface-variant); }
+.c-pay-total-row strong { display: block; margin-top: 3px; font-size: 22px; font-weight: 800; color: var(--c-primary); }
+.c-countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 10px;
+  border-radius: 20px;
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.c-countdown .msym { font-size: 15px; }
+.c-countdown.expired { background: var(--c-error); }
+
+.c-qr-payment-card > h3 { margin-bottom: 10px; }
+.c-qr-live {
+  margin-left: auto;
+  padding: 3px 8px;
+  border-radius: 20px;
+  background: var(--c-tertiary-fixed);
+  color: var(--c-on-tertiary-fixed);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+.c-qr-canvas {
+  display: grid;
+  place-items: center;
+  margin: 4px auto 10px;
+  padding: 14px;
+  max-width: 276px;
+  border: 1px solid var(--c-high);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(28, 28, 25, 0.08);
+}
+.c-qr-canvas svg,
+.c-qr-canvas img { display: block; width: 100%; height: auto; object-fit: contain; }
+.c-qr-empty {
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  min-height: 210px;
+  color: var(--c-on-surface-variant);
+  font-size: 11px;
+  text-align: center;
+}
+.c-qr-empty .msym { font-size: 44px; color: var(--c-outline); }
+.c-qr-nominal {
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--c-on-surface-variant);
+}
+.c-qr-nominal strong { color: var(--c-on-surface); font-size: 14px; }
+.c-qr-expiry {
+  margin: 4px 0 0;
+  text-align: center;
+  font-size: 10px;
+  color: var(--c-secondary);
+}
+.c-pay-steps {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: pay-step;
+}
+.c-pay-steps li {
+  position: relative;
+  margin-top: 8px;
+  padding-left: 30px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--c-on-surface-variant);
+  counter-increment: pay-step;
+}
+.c-pay-steps li::before {
+  content: counter(pay-step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--c-high);
+  color: var(--c-primary);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.c-pay-success-card { text-align: center; }
+.c-success-check {
+  width: 62px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  margin: 4px auto 10px;
+  border-radius: 50%;
+  background: var(--c-tertiary);
+  color: var(--c-on-tertiary);
+  box-shadow: 0 8px 20px rgba(62, 100, 71, 0.28);
+}
+.c-success-check .msym { font-size: 32px; }
+.c-pay-success-card h3 { margin: 0; font-size: 17px; color: var(--c-on-surface); }
+.c-pay-success-card p { margin: 6px 0 0; font-size: 11px; color: var(--c-on-surface-variant); }
+.c-pay-ref { word-break: break-all; }
+.c-pay-ref code { font-size: 10px; color: var(--c-tertiary); }
+
+.c-pay-loading {
+  display: grid;
+  place-items: center;
+  gap: 12px;
+  min-height: 160px;
+  text-align: center;
+}
+.c-pay-loading p { margin: 0; font-size: 12px; color: var(--c-on-surface-variant); }
+
 /* ---------- Responsif ---------- */
 @media (max-width: 560px) {
   .c-body { padding: 6px 16px 24px; }
@@ -1390,4 +1570,5 @@
   .c-qr-box { flex-direction: column; }
   .c-info-tiles { flex-direction: column; }
   .c-info-tile { height: auto; }
+  .c-pay-total-row { align-items: flex-start; flex-direction: column; }
 }

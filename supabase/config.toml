@@ -1,0 +1,26 @@
+project_id = "lapak-jajanan"
+
+# Checkout pelanggan anonim (CASH & QRIS): verifikasi JWT dimatikan, tetapi
+# fungsi tetap memvalidasi payload dan menghitung ulang harga di server.
+[functions.create-online-order]
+verify_jwt = false
+
+# Dipanggil Midtrans tanpa JWT; diamankan lewat signature SHA-512.
+[functions.qris-webhook]
+verify_jwt = false
+
+# Polling status pembayaran dari halaman /pay/:ticketCode.
+[functions.payment-status]
+verify_jwt = false
+
+# Mode demo/UAT; menolak request kecuali PAYMENT_MOCK_MODE=true.
+[functions.simulate-qris-payment]
+verify_jwt = false
+
+# Pelacakan pesanan pelanggan via kode tiket (membaca orders lewat service role).
+[functions.order-tracking]
+verify_jwt = false
+
+# Pencarian riwayat pesanan berdasarkan nomor WhatsApp (lewat service role).
+[functions.order-history]
+verify_jwt = false

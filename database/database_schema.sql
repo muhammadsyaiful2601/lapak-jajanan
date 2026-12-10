@@ -103,7 +103,18 @@ CREATE TABLE IF NOT EXISTS orders (
   delivery_lng DOUBLE PRECISION,
   shipping_fee NUMERIC(12, 2) DEFAULT 0 CHECK (shipping_fee >= 0),
   payment_method VARCHAR(20) NOT NULL CHECK (payment_method IN ('CASH', 'QRIS')),
-  payment_status VARCHAR(20) DEFAULT 'PENDING' CHECK (payment_status IN ('PENDING', 'PAID')),
+  payment_status VARCHAR(20) DEFAULT 'PENDING'
+    CHECK (payment_status IN ('PENDING', 'PAID', 'EXPIRED', 'FAILED', 'REFUNDED')),
+  -- Integrasi Payment Gateway QRIS (Midtrans Sandbox/Production).
+  payment_gateway VARCHAR(30),
+  gateway_order_id VARCHAR(80),
+  gateway_transaction_id VARCHAR(80),
+  gateway_status VARCHAR(30),
+  qr_string TEXT,
+  qr_url TEXT,
+  payment_expires_at TIMESTAMPTZ,
+  paid_at TIMESTAMPTZ,
+  gateway_payload JSONB,
   order_status VARCHAR(30) DEFAULT 'MENUNGGU_KONFIRMASI'
     CHECK (order_status IN ('MENUNGGU_KONFIRMASI', 'DIPROSES', 'DIANTAR', 'SELESAI')),
   subtotal_amount NUMERIC(12, 2) NOT NULL CHECK (subtotal_amount >= 0), -- Pendapatan bersih produk & topping
@@ -124,6 +135,23 @@ CREATE TABLE IF NOT EXISTS orders (
 ALTER TABLE orders
   ADD COLUMN IF NOT EXISTS pb1_amount NUMERIC(12, 2) NOT NULL DEFAULT 0
   CHECK (pb1_amount >= 0);
+
+-- Backfill kolom Payment Gateway QRIS (aman dijalankan berulang).
+ALTER TABLE orders
+  ADD COLUMN IF NOT EXISTS payment_gateway VARCHAR(30),
+  ADD COLUMN IF NOT EXISTS gateway_order_id VARCHAR(80),
+  ADD COLUMN IF NOT EXISTS gateway_transaction_id VARCHAR(80),
+  ADD COLUMN IF NOT EXISTS gateway_status VARCHAR(30),
+  ADD COLUMN IF NOT EXISTS qr_string TEXT,
+  ADD COLUMN IF NOT EXISTS qr_url TEXT,
+  ADD COLUMN IF NOT EXISTS payment_expires_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS gateway_payload JSONB;
+
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_status_check;
+ALTER TABLE orders
+  ADD CONSTRAINT orders_payment_status_check
+  CHECK (payment_status IN ('PENDING', 'PAID', 'EXPIRED', 'FAILED', 'REFUNDED'));
 
 -- 8. Detail Item Pesanan & Topping
 CREATE TABLE IF NOT EXISTS order_items (
@@ -149,6 +177,9 @@ CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_whatsapp ON orders(customer_whatsapp);
 CREATE INDEX IF NOT EXISTS idx_orders_location ON orders(location_id);
 CREATE INDEX IF NOT EXISTS idx_orders_ojek ON orders(ojek_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_gateway_order_id
+  ON orders(gateway_order_id) WHERE gateway_order_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_orders_payment_status ON orders(payment_status);
 
 -- ============================================================================
 -- Trigger updated_at otomatis (dipakai untuk monitoring kecepatan layanan)

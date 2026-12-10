@@ -1,8 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Icon } from '../components/customer-ui'
 import { useToast } from '../components/useToast'
 import { SetupNotice } from '../components/SetupNotice'
+import {
+  fetchOrderHistory,
+  type HistoryOrder,
+  type HistoryOrderItem,
+} from '../lib/payments'
 import { formatRupiah, supabase } from '../lib/supabase'
 import type { Order } from '../types'
 import '../customer.css'
@@ -10,13 +15,7 @@ import '../customer.css'
 const WA_HELP = '6281288992345'
 const WA_RECEIPT = '6281388992345'
 
-interface OrderItemRow {
-  menu_name: string
-  quantity: number
-  subtotal: number
-}
-
-const DEMO_ACTIVE: Order = {
+const DEMO_ACTIVE: HistoryOrder = {
   id: 'demo',
   ticket_code: '#KD-5082',
   order_type: 'DELIVERY',
@@ -32,15 +31,16 @@ const DEMO_ACTIVE: Order = {
   pb1_amount: 5300,
   total_amount: 68300,
   created_at: new Date().toISOString(),
+  location_name: 'Lokasi Utama',
 }
 
-const DEMO_ITEMS: OrderItemRow[] = [
+const DEMO_ITEMS: HistoryOrderItem[] = [
   { menu_name: 'Bakmi Spesial', quantity: 1, subtotal: 28000 },
   { menu_name: 'Dimsum Mentai', quantity: 1, subtotal: 20000 },
   { menu_name: 'Es Teh Manis', quantity: 1, subtotal: 5000 },
 ]
 
-const DEMO_COMPLETED: Array<Order & { date: string; type: string }> = [
+const DEMO_COMPLETED: Array<HistoryOrder & { date: string; type: string }> = [
   {
     id: 'demo-4912',
     ticket_code: '#KD-4912',
@@ -101,19 +101,36 @@ function progressOf(order: Order): number {
   }
 }
 
+function paymentStatusBadge(order: Order): string {
+  switch (order.payment_status) {
+    case 'PAID':
+      return order.payment_method === 'CASH' ? 'Tunai Lunas' : 'QRIS Lunas'
+    case 'EXPIRED':
+      return 'QRIS Kedaluwarsa'
+    case 'FAILED':
+      return 'Pembayaran Gagal'
+    case 'REFUNDED':
+      return 'Direfund'
+    default:
+      return 'Belum Dibayar'
+  }
+}
+
 export function HistoryPage() {
   const navigate = useNavigate()
   const { show, node: toast } = useToast()
 
   const [whatsapp, setWhatsapp] = useState('')
-  const [orders, setOrders] = useState<Order[]>([])
-  const [itemsByOrder, setItemsByOrder] = useState<Record<string, OrderItemRow[]>>({})
+  const [orders, setOrders] = useState<HistoryOrder[]>([])
+  const [itemsByOrder, setItemsByOrder] = useState<Record<string, HistoryOrderItem[]>>({})
   const [searched, setSearched] = useState(false)
   const [showCompleted, setShowCompleted] = useState(false)
   const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState('')
 
   async function handleSearch(event: FormEvent) {
     event.preventDefault()
+    setSearchError('')
     setSearched(true)
     setSearching(true)
     if (!supabase) {
@@ -121,39 +138,26 @@ export function HistoryPage() {
       return
     }
 
-    const { data } = await supabase
-      .from('orders')
-      .select('*')
-      .eq('customer_whatsapp', whatsapp.trim())
-      .order('created_at', { ascending: false })
-
-    const found = (data as Order[]) ?? []
-    setOrders(found)
-
-    if (found.length > 0) {
-      const { data: rows } = await supabase
-        .from('order_items')
-        .select('order_id, menu_name, quantity, subtotal')
-        .in(
-          'order_id',
-          found.map((order) => order.id),
-        )
-      const grouped: Record<string, OrderItemRow[]> = {}
-      for (const row of (rows as Array<OrderItemRow & { order_id: string }>) ?? []) {
-        ;(grouped[row.order_id] ??= []).push(row)
-      }
-      setItemsByOrder(grouped)
-    } else {
+    try {
+      const result = await fetchOrderHistory(whatsapp)
+      setOrders(result.orders)
+      setItemsByOrder(result.items_by_order)
+    } catch (caught) {
+      setOrders([])
       setItemsByOrder({})
+      setSearchError(
+        caught instanceof Error ? caught.message : 'Riwayat pesanan gagal dimuat.',
+      )
+    } finally {
+      setSearching(false)
     }
-    setSearching(false)
   }
 
-  // Data tampil: hasil pencarian bila ada, else contoh (mode preview).
+  // Data tampil: hasil pencarian bila sudah dicari, else contoh (mode preview).
   const activeOrders = searched
     ? orders.filter((order) => order.order_status !== 'SELESAI')
     : [DEMO_ACTIVE]
-  const completedOrders: Array<Order & { date?: string; type?: string }> = searched
+  const completedOrders: Array<HistoryOrder & { date?: string; type?: string }> = searched
     ? orders.filter((order) => order.order_status === 'SELESAI')
     : DEMO_COMPLETED
 
@@ -161,22 +165,10 @@ export function HistoryPage() {
   const completedCount = searched ? completedOrders.length : 2
 
   const activeOrder = activeOrders[0]
-
-  useEffect(() => {
-    if (activeOrder && activeOrder.id !== 'demo' && !itemsByOrder[activeOrder.id]) {
-      if (!supabase) return
-      void supabase
-        .from('order_items')
-        .select('menu_name, quantity, subtotal')
-        .eq('order_id', activeOrder.id)
-        .then(({ data }) => {
-          if (data) setItemsByOrder((prev) => ({ ...prev, [activeOrder.id]: data as OrderItemRow[] }))
-        })
-    }
-  }, [activeOrder, itemsByOrder])
-
   const items = activeOrder
-    ? (itemsByOrder[activeOrder.id]?.length ? itemsByOrder[activeOrder.id] : DEMO_ITEMS)
+    ? searched
+      ? (itemsByOrder[activeOrder.id] ?? [])
+      : DEMO_ITEMS
     : []
   const subtotal = activeOrder ? Number(activeOrder.subtotal_amount) : 53000
   const shipping = activeOrder ? Number(activeOrder.shipping_fee) : 10000
@@ -246,7 +238,14 @@ export function HistoryPage() {
           </button>
         </form>
 
-        {searched && !searching && orders.length === 0 && (
+        {searchError && (
+          <div className="c-error-box c-mb-12" role="alert">
+            <Icon name="error_outline" />
+            <span>{searchError}</span>
+          </div>
+        )}
+
+        {searched && !searching && !searchError && orders.length === 0 && (
           <div className="c-empty">
             <Icon name="receipt_long" />
             <strong>Tidak ada pesanan untuk nomor ini.</strong>
@@ -369,7 +368,7 @@ export function HistoryPage() {
                       <strong>{formatRupiah(total)}</strong>
                       <span className="c-paid">
                         <Icon name="verified" />
-                        {activeOrder.payment_status === 'PAID' ? 'QRIS Lunas' : 'Belum Dibayar'}
+                        {paymentStatusBadge(activeOrder)}
                       </span>
                     </div>
                   </div>
@@ -404,7 +403,7 @@ export function HistoryPage() {
                       </span>
                       <div className="c-receipt-store-main">
                         <strong>Lapak Jajan</strong>
-                        <span>Lokasi Utama</span>
+                        <span>{activeOrder.location_name ?? 'Lokasi Utama'}</span>
                       </div>
                       <span className="c-store-chip">{activeOrder.ticket_code}</span>
                     </div>
@@ -421,8 +420,8 @@ export function HistoryPage() {
                     </div>
 
                     <div className="c-receipt-items">
-                      {items.map((item) => (
-                        <div className="c-receipt-item" key={item.menu_name}>
+                      {items.map((item, index) => (
+                        <div className="c-receipt-item" key={`${item.menu_name}-${index}`}>
                           <span className="c-qty">{item.quantity}x</span>
                           <span className="c-name">{item.menu_name}</span>
                           <span className="c-price">{formatRupiah(Number(item.subtotal))}</span>

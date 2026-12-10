@@ -5,6 +5,7 @@ import { useToast } from '../components/useToast'
 import { SetupNotice } from '../components/SetupNotice'
 import { useCart } from '../context/useCart'
 import { getLocationLabel, getLocationSelector } from '../lib/location'
+import { createOnlineOrder } from '../lib/payments'
 import { calculatePb1 } from '../lib/pricing'
 import { formatRupiah, supabase } from '../lib/supabase'
 import type { Location, ShippingRate } from '../types'
@@ -22,32 +23,9 @@ function phoneDigits(value: string) {
   return value.replace(/\D/g, '')
 }
 
-/** Preview QR 17×17 identik dengan `_QrPreviewPainter` di mobile. */
-function QrPreview() {
-  const cells = 17
-  const finder = (row: number, col: number, top: number, left: number) => {
-    const r = row - top
-    const c = col - left
-    if (r < 0 || c < 0 || r >= 7 || c >= 7) return false
-    return r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4)
-  }
-
-  const rects: Array<{ x: number; y: number }> = []
-  for (let row = 0; row < cells; row++) {
-    for (let col = 0; col < cells; col++) {
-      const inFinder =
-        finder(row, col, 0, 0) || finder(row, col, 0, cells - 7) || finder(row, col, cells - 7, 0)
-      const dark = inFinder || ((row * 7 + col * 11 + row * col) % 5 < 2)
-      if (dark) rects.push({ x: col, y: row })
-    }
-  }
-
-  return (
-    <svg viewBox={`0 0 ${cells} ${cells}`} role="img" aria-label="Pratinjau QRIS">
-      {rects.map((rect) => (
-        <rect key={`${rect.x}-${rect.y}`} x={rect.x} y={rect.y} width={1} height={1} fill="#1c1c19" />
-      ))}
-    </svg>
+function isUuid(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    value,
   )
 }
 
@@ -61,6 +39,7 @@ export function CheckoutPage() {
   const [ratesLoading, setRatesLoading] = useState(Boolean(supabase))
   const [ratesError, setRatesError] = useState('')
   const [locationId] = useState(getLocationSelector)
+  const [resolvedLocationId, setResolvedLocationId] = useState('')
   const [pickupLocation, setPickupLocation] = useState<
     Pick<Location, 'name' | 'address' | 'open_time' | 'close_time'> | null
   >(null)
@@ -121,20 +100,26 @@ export function CheckoutPage() {
     let active = true
     void (async () => {
       try {
-        const { data, error: queryError } = await supabase
+        // QR boleh membawa UUID atau slug (contoh: ?location=lokasi-utama).
+        const query = supabase
           .from('locations')
-          .select('name, address, open_time, close_time')
-          .eq('id', locationId)
-          .maybeSingle()
+          .select('id, name, address, open_time, close_time')
+        const { data, error: queryError } = isUuid(locationId)
+          ? await query.eq('id', locationId).maybeSingle()
+          : await query.eq('slug', locationId).maybeSingle()
         if (queryError) throw queryError
+        if (!data) throw new Error('Gerai dari tautan QR tidak ditemukan.')
         if (active) {
+          setResolvedLocationId(String(data.id))
           setPickupLocation(data as Pick<
             Location,
             'name' | 'address' | 'open_time' | 'close_time'
-          > | null)
+          >)
+          setPickupLocationError('')
         }
       } catch (caught) {
         if (active) {
+          setResolvedLocationId('')
           setPickupLocationError(
             caught instanceof Error
               ? caught.message
@@ -202,8 +187,11 @@ export function CheckoutPage() {
       setError('Keranjang masih kosong.')
       return
     }
-    if (!locationId) {
-      setError('Gerai belum dipilih. Buka checkout melalui tautan QR gerai.')
+    if (!resolvedLocationId) {
+      setError(
+        pickupLocationError ||
+          'Gerai belum dipilih. Buka checkout melalui tautan QR gerai.',
+      )
       return
     }
     if (!customerName.trim()) {
@@ -234,40 +222,38 @@ export function CheckoutPage() {
 
     setSubmitting(true)
     try {
-      const { data: order, error: orderError } = await supabase
-        .from('orders')
-        .insert({
-          ticket_code: ticketCode,
-          location_id: locationId,
-          order_source: 'WEB_QR',
-          order_type: orderType,
-          customer_name: customerName.trim(),
-          customer_whatsapp: whatsapp.trim(),
-          delivery_address: orderType === 'DELIVERY' ? deliveryAddress.trim() : null,
-          delivery_lat: orderType === 'DELIVERY' ? coordinates?.latitude ?? null : null,
-          delivery_lng: orderType === 'DELIVERY' ? coordinates?.longitude ?? null : null,
-          shipping_fee: shippingFee,
-          payment_method: paymentMethod,
-          payment_status: 'PENDING',
-          order_status: 'MENUNGGU_KONFIRMASI',
-          subtotal_amount: subtotal,
-          total_amount: total,
-          order_items: items.map((item) => ({
-            menu_id: item.menuId,
-            menu_name: item.name,
-            selected_toppings: item.toppingNames,
-            quantity: item.quantity,
-            unit_price: item.unitPrice,
-            subtotal: item.unitPrice * item.quantity,
-            item_note: item.note || null,
-          })),
-        })
-        .select('id, ticket_code')
-        .single()
+      // Pesanan CASH & QRIS dibuat lewat Edge Function: harga dihitung ulang
+      // di server dan kredensial gateway tidak pernah menyentuh browser.
+      const result = await createOnlineOrder({
+        ticket_code: ticketCode,
+        location_id: resolvedLocationId,
+        order_type: orderType,
+        payment_method: paymentMethod,
+        customer_name: customerName.trim(),
+        customer_whatsapp: whatsapp.trim(),
+        delivery_address:
+          orderType === 'DELIVERY' ? deliveryAddress.trim() : null,
+        delivery_lat:
+          orderType === 'DELIVERY' ? coordinates?.latitude ?? null : null,
+        delivery_lng:
+          orderType === 'DELIVERY' ? coordinates?.longitude ?? null : null,
+        shipping_rate_id:
+          orderType === 'DELIVERY' ? selectedRate?.id ?? null : null,
+        items: items.map((item) => ({
+          menu_id: item.menuId,
+          quantity: item.quantity,
+          note: item.note,
+          variant_id: item.variantId ?? 'reguler',
+          topping_ids: item.toppings?.map((topping) => topping.id) ?? [],
+        })),
+      })
 
-      if (orderError || !order) throw orderError ?? new Error('Gagal membuat pesanan')
       clear()
-      navigate(`/track/${order.ticket_code}`)
+      if (paymentMethod === 'QRIS') {
+        navigate(`/pay/${result.order.ticket_code}`, { replace: true })
+      } else {
+        navigate(`/track/${result.order.ticket_code}`)
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Terjadi kesalahan saat checkout')
     } finally {
@@ -613,21 +599,23 @@ export function CheckoutPage() {
             <span className="c-pay-radio" />
             <span className="c-pay-copy">
               <strong>QRIS Instant</strong>
-              <span>Metode pembayaran ditandai menunggu sampai gateway QRIS tersedia</span>
+              <span>Bayar dengan aplikasi bank/e-wallet, lunas terverifikasi otomatis</span>
             </span>
             <Icon name="qr_code_2" />
           </button>
 
           {paymentMethod === 'QRIS' && (
             <div className="c-qr-box">
-              <span className="c-qr-frame">
-                <QrPreview />
+              <span className="c-qr-frame c-qr-frame-placeholder">
+                <Icon name="qr_code_2" />
               </span>
               <div className="c-qr-copy">
-                <span className="c-qr-badge">Belum aktif</span>
-                <h4>Pratinjau QRIS</h4>
+                <span className="c-qr-badge">Midtrans Sandbox</span>
+                <h4>QRIS dibuat setelah pesanan</h4>
                 <p>Nominal pembayaran {formatRupiah(total)}</p>
-                <small>Pesanan disimpan sebagai menunggu pembayaran.</small>
+                <small>
+                  Kode QR tampil di halaman pembayaran dan berlaku 15 menit.
+                </small>
               </div>
             </div>
           )}
@@ -731,7 +719,7 @@ export function CheckoutPage() {
               {submitting
                 ? 'Memproses...'
                 : paymentMethod === 'QRIS'
-                  ? 'Buat Pesanan · QRIS'
+                  ? 'Buat Pesanan & Tampilkan QR'
                   : 'Konfirmasi Pesanan Tunai'}
             </span>
             <span className="c-pay-total">{formatRupiah(total)}</span>

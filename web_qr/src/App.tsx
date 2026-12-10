@@ -4,6 +4,7 @@ import { CartPage } from './pages/CartPage'
 import { CheckoutPage } from './pages/CheckoutPage'
 import { HistoryPage } from './pages/HistoryPage'
 import { MenuPage } from './pages/MenuPage'
+import { PaymentPage } from './pages/PaymentPage'
 import { TrackingPage } from './pages/TrackingPage'
 
 export default function App() {
@@ -18,6 +19,7 @@ export default function App() {
       {/* Halaman customer tampil full-screen dengan app bar sendiri,
           identik dengan tampilan mobile (checkout / tracking / riwayat). */}
       <Route path="/checkout" element={<CheckoutPage />} />
+      <Route path="/pay/:ticketCode" element={<PaymentPage />} />
       <Route path="/track/:ticketCode" element={<TrackingPage />} />
       <Route path="/riwayat" element={<HistoryPage />} />
     </Routes>

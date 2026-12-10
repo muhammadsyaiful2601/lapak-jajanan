@@ -1,10 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../components/customer-ui'
 import { useToast } from '../components/useToast'
 import { SetupNotice } from '../components/SetupNotice'
+import {
+  fetchOrderTracking,
+  type TrackingOrder,
+  type TrackingOrderItem,
+} from '../lib/payments'
 import { formatRupiah, supabase } from '../lib/supabase'
-import type { Order, OrderStatus } from '../types'
+import type { OrderStatus } from '../types'
 import '../customer.css'
 
 const STATUS_FLOW: OrderStatus[] = ['MENUNGGU_KONFIRMASI', 'DIPROSES', 'DIANTAR', 'SELESAI']
@@ -42,47 +47,105 @@ const STEP_META: Record<
 const WA_NUMBER = '+62 813-8899-2345'
 const WA_DIGITS = '6281388992345'
 
-interface OrderItemRow {
-  menu_name: string
-  quantity: number
-  subtotal: number
-}
-
-const DEMO_ITEMS: OrderItemRow[] = [
-  { menu_name: 'Bakmi Spesial Komplit', quantity: 1, subtotal: 28000 },
-  { menu_name: 'Dimsum Mentai', quantity: 1, subtotal: 20000 },
-  { menu_name: 'Es Teh Manis', quantity: 1, subtotal: 5000 },
+const DEMO_ITEMS: TrackingOrderItem[] = [
+  {
+    menu_name: 'Bakmi Spesial Komplit',
+    selected_toppings: [],
+    quantity: 1,
+    unit_price: 28000,
+    subtotal: 28000,
+    item_note: null,
+  },
+  {
+    menu_name: 'Dimsum Mentai',
+    selected_toppings: [],
+    quantity: 1,
+    unit_price: 20000,
+    subtotal: 20000,
+    item_note: null,
+  },
+  {
+    menu_name: 'Es Teh Manis',
+    selected_toppings: [],
+    quantity: 1,
+    unit_price: 5000,
+    subtotal: 5000,
+    item_note: null,
+  },
 ]
+
+function formatWibTime(value: string | null): string {
+  if (!value) return 'Menunggu'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '-'
+  const hhmm = date.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  return `${hhmm} WIB`
+}
 
 export function TrackingPage() {
   const { ticketCode = '' } = useParams()
   const navigate = useNavigate()
   const { show, node: toast } = useToast()
-  const [order, setOrder] = useState<Order | null>(null)
-  const [orderItems, setOrderItems] = useState<OrderItemRow[]>([])
+
+  const isDemoPreview = !supabase || !ticketCode || ticketCode === 'KD-5082'
+  const [order, setOrder] = useState<TrackingOrder | null>(null)
+  const [orderItems, setOrderItems] = useState<TrackingOrderItem[]>([])
+  const [loading, setLoading] = useState(!isDemoPreview)
+  const [pageError, setPageError] = useState('')
+
+  const load = useCallback(
+    async (silent = false) => {
+      if (isDemoPreview) {
+        setLoading(false)
+        setPageError('')
+        return
+      }
+      if (!silent) setLoading(true)
+      try {
+        const result = await fetchOrderTracking(ticketCode)
+        setOrder(result.order)
+        setOrderItems(result.items)
+        setPageError('')
+      } catch (caught) {
+        if (!silent) {
+          setPageError(
+            caught instanceof Error
+              ? caught.message
+              : 'Status pesanan gagal dimuat.',
+          )
+        }
+      } finally {
+        if (!silent) setLoading(false)
+      }
+    },
+    [isDemoPreview, ticketCode],
+  )
 
   useEffect(() => {
-    if (!supabase || !ticketCode) return
-    void supabase
-      .from('orders')
-      .select('*')
-      .eq('ticket_code', ticketCode)
-      .maybeSingle()
-      .then(({ data }) => {
-        const found = (data as Order) ?? null
-        setOrder(found)
-        if (!found || !supabase) return
-        void supabase
-          .from('order_items')
-          .select('menu_name, quantity, subtotal')
-          .eq('order_id', found.id)
-          .then(({ data: rows }) => setOrderItems((rows as OrderItemRow[]) ?? []))
-      })
-  }, [ticketCode])
+    // oxlint-disable-next-line react/set-state-in-effect -- fetch awal saat halaman dibuka
+    void load()
+  }, [load])
+
+  const orderStatus = order?.order_status
+  useEffect(() => {
+    if (isDemoPreview || orderStatus === 'SELESAI') return
+    const timer = window.setInterval(() => {
+      void load(true)
+    }, 8000)
+    return () => window.clearInterval(timer)
+  }, [isDemoPreview, orderStatus, load])
 
   const currentIndex = order ? Math.max(0, STATUS_FLOW.indexOf(order.order_status)) : 0
   const displayTicket = ticketCode || '#KD-5082'
   const isPaid = order?.payment_status === 'PAID'
+  const isExpired = order?.payment_status === 'EXPIRED'
+  const isFailed =
+    order?.payment_status === 'FAILED' || order?.payment_status === 'REFUNDED'
+  const isQrisPending =
+    order?.payment_method === 'QRIS' && order?.payment_status === 'PENDING'
 
   function copyTicket() {
     void navigator.clipboard
@@ -101,6 +164,40 @@ export function TrackingPage() {
   const pb1 = Number(
     order?.pb1_amount ?? Math.max(0, total - subtotal - shipping),
   )
+
+  const itemsToDisplay = isDemoPreview ? DEMO_ITEMS : orderItems
+
+  function stepTime(status: OrderStatus): string {
+    if (isDemoPreview || !order) return STEP_META[status].time
+    switch (status) {
+      case 'MENUNGGU_KONFIRMASI':
+        return formatWibTime(order.created_at)
+      case 'DIPROSES':
+        return formatWibTime(order.processed_at ?? order.confirmed_at)
+      case 'DIANTAR':
+        return order.order_type === 'PICKUP'
+          ? 'Siap diambil'
+          : formatWibTime(order.delivered_at)
+      case 'SELESAI':
+        return formatWibTime(order.completed_at)
+    }
+  }
+
+  function stepDescription(status: OrderStatus): string {
+    if (isDemoPreview || !order) return STEP_META[status].description
+    if (status === 'DIANTAR') {
+      if (order.order_type === 'PICKUP') {
+        return `Siap diambil di ${order.location_name ?? 'gerai Lapak Jajan'}.`
+      }
+      if (order.ojek) {
+        return `Kurir: ${order.ojek.name}${
+          order.ojek.vehicle_plate ? ` • ${order.ojek.vehicle_plate}` : ''
+        }`
+      }
+      return 'Pesanan akan diantar kurir setelah selesai disiapkan.'
+    }
+    return STEP_META[status].description
+  }
 
   return (
     <div className="c-shell">
@@ -122,154 +219,238 @@ export function TrackingPage() {
       <main className="c-body">
         <SetupNotice />
 
-        <div className="c-banner-success">
-          <span className="c-circle-icon">
-            <Icon name="check" />
-          </span>
-          <div>
-            <strong>
-              {isPaid || !order ? 'Pembayaran QRIS Berhasil & Lunas' : 'Menunggu Pembayaran'}
-            </strong>
-            <span>
-              {isPaid || !order
-                ? 'via Payment Gateway (TRX-GW-882194)'
-                : 'Bayar tunai saat pesanan diterima.'}
-            </span>
-          </div>
-          <Icon name="verified" />
-        </div>
+        {!isDemoPreview && loading && !order && (
+          <section className="c-track-card c-pay-loading" role="status">
+            <div className="c-spin" />
+            <p>Memuat status pesanan...</p>
+          </section>
+        )}
 
-        <section className="c-track-card">
-          <div className="c-greeting" style={{ alignItems: 'flex-start' }}>
-            <div className="c-greeting-main">
-              <span className="c-id-label">ID PESANAN</span>
-              <div className="c-id-row">
-                <span className="c-id-code">{displayTicket}</span>
-                <button type="button" className="c-copy-button" aria-label="Salin ID Pesanan" onClick={copyTicket}>
-                  <Icon name="content_copy" />
+        {!isDemoPreview && pageError && !order && (
+          <section className="c-track-card">
+            <div className="c-error-box" role="alert">
+              <Icon name="error_outline" />
+              <span>{pageError}</span>
+            </div>
+            <button type="button" className="c-primary-button c-mt-12" onClick={() => void load()}>
+              <Icon name="refresh" />
+              Coba Lagi
+            </button>
+            <button
+              type="button"
+              className="c-wide-button soft c-mt-8"
+              onClick={() => navigate('/')}
+            >
+              <Icon name="restaurant_menu" />
+              Kembali ke Katalog
+            </button>
+          </section>
+        )}
+
+        {(isDemoPreview || order) && (
+          <>
+            <div className={`c-banner-success${isExpired || isFailed ? ' danger' : ''}`}>
+              <span className="c-circle-icon">
+                <Icon name={isExpired || isFailed ? 'error' : 'check'} />
+              </span>
+              <div>
+                <strong>
+                  {isPaid
+                    ? order?.payment_method === 'CASH'
+                      ? 'Pembayaran Tunai Lunas'
+                      : 'Pembayaran QRIS Berhasil & Lunas'
+                    : isExpired
+                      ? 'Pembayaran QRIS Kedaluwarsa'
+                      : isFailed
+                        ? 'Pembayaran Tidak Berhasil'
+                        : 'Menunggu Pembayaran'}
+                </strong>
+                <span>
+                  {isPaid
+                    ? order?.payment_method === 'CASH'
+                      ? 'Pembayaran tunai telah dikonfirmasi kasir.'
+                      : `via Payment Gateway${
+                          order?.gateway_transaction_id
+                            ? ` (${order.gateway_transaction_id})`
+                            : ''
+                        }`
+                    : isExpired
+                      ? 'Buat pesanan baru untuk mendapatkan QRIS baru.'
+                      : isFailed
+                        ? 'Silakan hubungi gerai atau ulangi pembayaran.'
+                        : order?.payment_method === 'QRIS'
+                          ? 'Selesaikan pembayaran QRIS agar pesanan segera diproses.'
+                          : 'Bayar tunai saat pesanan diterima atau diambil.'}
+                </span>
+              </div>
+              <Icon name={isExpired || isFailed ? 'report' : 'verified'} />
+            </div>
+
+            {isQrisPending && order && (
+              <section className="c-track-card">
+                <button
+                  type="button"
+                  className="c-primary-button"
+                  onClick={() => navigate(`/pay/${order.ticket_code}`)}
+                >
+                  <Icon name="qr_code_scanner" />
+                  Buka Halaman Pembayaran QRIS
+                </button>
+              </section>
+            )}
+
+            <section className="c-track-card">
+              <div className="c-greeting" style={{ alignItems: 'flex-start' }}>
+                <div className="c-greeting-main">
+                  <span className="c-id-label">ID PESANAN</span>
+                  <div className="c-id-row">
+                    <span className="c-id-code">{displayTicket}</span>
+                    <button type="button" className="c-copy-button" aria-label="Salin ID Pesanan" onClick={copyTicket}>
+                      <Icon name="content_copy" />
+                    </button>
+                  </div>
+                </div>
+                <span className="c-badge">
+                  <Icon name={order?.order_type === 'PICKUP' ? 'storefront' : 'two_wheeler'} />
+                  {order?.order_type === 'PICKUP' ? 'Pickup' : 'Delivery'}
+                </span>
+              </div>
+
+              <div className="c-info-tiles">
+                <div className="c-info-tile">
+                  <small>Pemesan</small>
+                  <strong>{order?.customer_name || 'Rizky Ramadhan'}</strong>
+                </div>
+                <div className="c-info-tile">
+                  <small>Waktu</small>
+                  <strong>
+                    {order
+                      ? new Date(order.created_at).toLocaleString('id-ID', {
+                          day: 'numeric',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : 'Hari ini, 12:35 WIB'}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="c-eta-box">
+                <Icon name="schedule" />
+                <div>
+                  <small>{order?.order_type === 'PICKUP' ? 'Lokasi Pickup' : 'Estimasi Tiba'}</small>
+                  <strong>
+                    {order?.order_type === 'PICKUP'
+                      ? `${order.location_name ?? 'Gerai Lapak Jajanan'} • ~15-20 Menit`
+                      : '~20-25 Menit'}
+                  </strong>
+                </div>
+                <span className="c-dot" />
+              </div>
+            </section>
+
+            <section className="c-wa-card">
+              <span className="c-circle-icon lg" style={{ background: '#2e7d32' }}>
+                <Icon name="chat" />
+              </span>
+              <div className="c-wa-card-main">
+                <span className="c-wa-tag">TERKIRIM OTOMATIS</span>
+                <h3>Struk Resmi Digital via WhatsApp</h3>
+                <p>Struk rincian biaya dan nomor pesanan telah dikirim ke {WA_NUMBER}.</p>
+                <button type="button" className="c-wa-button" onClick={openWhatsApp}>
+                  <Icon name="forum" />
+                  Buka Obrolan WhatsApp Gerai
                 </button>
               </div>
-            </div>
-            <span className="c-badge">
-              <Icon name="two_wheeler" />
-              {order?.order_type === 'PICKUP' ? 'Pickup' : 'Delivery'}
-            </span>
-          </div>
+            </section>
 
-          <div className="c-info-tiles">
-            <div className="c-info-tile">
-              <small>Pemesan</small>
-              <strong>{order?.customer_name || 'Rizky Ramadhan'}</strong>
-            </div>
-            <div className="c-info-tile">
-              <small>Waktu</small>
-              <strong>
-                {order
-                  ? new Date(order.created_at).toLocaleString('id-ID', {
-                      day: 'numeric',
-                      month: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })
-                  : 'Hari ini, 12:35 WIB'}
-              </strong>
-            </div>
-          </div>
+            <section className="c-track-card">
+              <h3>
+                <Icon name="timeline" />
+                <span>Pelacakan Pesanan</span>
+                <span className="c-badge green tiny">Live Update</span>
+              </h3>
 
-          <div className="c-eta-box">
-            <Icon name="schedule" />
-            <div>
-              <small>Estimasi Tiba</small>
-              <strong>~20-25 Menit (12:55 WIB)</strong>
-            </div>
-            <span className="c-dot" />
-          </div>
-        </section>
-
-        <section className="c-wa-card">
-          <span className="c-circle-icon lg" style={{ background: '#2e7d32' }}>
-            <Icon name="chat" />
-          </span>
-          <div className="c-wa-card-main">
-            <span className="c-wa-tag">TERKIRIM OTOMATIS</span>
-            <h3>Struk Resmi Digital via WhatsApp</h3>
-            <p>Struk rincian biaya dan nomor pesanan telah dikirim ke {WA_NUMBER}.</p>
-            <button type="button" className="c-wa-button" onClick={openWhatsApp}>
-              <Icon name="forum" />
-              Buka Obrolan WhatsApp Gerai
-            </button>
-          </div>
-        </section>
-
-        <section className="c-track-card">
-          <h3>
-            <Icon name="timeline" />
-            <span>Pelacakan Pesanan</span>
-            <span className="c-badge green tiny">Live Update</span>
-          </h3>
-
-          {STATUS_FLOW.map((status, index) => {
-            const state = index < currentIndex ? 'done' : index === currentIndex ? 'active' : 'pending'
-            const meta = STEP_META[status]
-            return (
-              <div key={status} className={`c-timeline-step ${state}`}>
-                <div className="c-timeline-rail">
-                  <span className={`c-timeline-dot ${state}`}>
-                    <Icon name={meta.icon} />
-                  </span>
-                  {index < STATUS_FLOW.length - 1 && (
-                    <span className={`c-timeline-line${index < currentIndex ? ' done' : ''}`} />
-                  )}
-                </div>
-                <div className="c-timeline-body">
-                  <div className="c-timeline-head">
-                    <strong>{meta.title}</strong>
-                    <time>{meta.time}</time>
+              {STATUS_FLOW.map((status, index) => {
+                const state = index < currentIndex ? 'done' : index === currentIndex ? 'active' : 'pending'
+                const meta = STEP_META[status]
+                return (
+                  <div key={status} className={`c-timeline-step ${state}`}>
+                    <div className="c-timeline-rail">
+                      <span className={`c-timeline-dot ${state}`}>
+                        <Icon name={meta.icon} />
+                      </span>
+                      {index < STATUS_FLOW.length - 1 && (
+                        <span className={`c-timeline-line${index < currentIndex ? ' done' : ''}`} />
+                      )}
+                    </div>
+                    <div className="c-timeline-body">
+                      <div className="c-timeline-head">
+                        <strong>{meta.title}</strong>
+                        <time>{stepTime(status)}</time>
+                      </div>
+                      <p>{stepDescription(status)}</p>
+                    </div>
                   </div>
-                  <p>{meta.description}</p>
+                )
+              })}
+            </section>
+
+            <section className="c-track-card">
+              <div className="c-menu-head">
+                <h3>Rincian Menu</h3>
+                <span>{itemsToDisplay.length} Produk</span>
+              </div>
+
+              {itemsToDisplay.map((item, index) => (
+                <div className="c-menu-row" key={`${item.menu_name}-${index}`}>
+                  <span className="c-qty">{item.quantity}x</span>
+                  <span className="c-name">
+                    {item.menu_name}
+                    {item.selected_toppings.length > 0
+                      ? ` (${item.selected_toppings.join(', ')})`
+                      : ''}
+                  </span>
+                  <span className="c-price">{formatRupiah(Number(item.subtotal))}</span>
+                </div>
+              ))}
+
+              <div className="c-cost-box">
+                <div className="c-cost-row">
+                  <span>Subtotal</span>
+                  <strong>{formatRupiah(subtotal)}</strong>
+                </div>
+                <div className="c-cost-row">
+                  <span>{order?.order_type === 'PICKUP' ? 'Biaya Layanan Pickup' : 'Ongkos Kirim Delivery'}</span>
+                  <strong>{shipping === 0 ? 'Gratis' : formatRupiah(shipping)}</strong>
+                </div>
+                <div className="c-cost-row">
+                  <span>PB1 (10%)</span>
+                  <strong>{formatRupiah(pb1)}</strong>
+                </div>
+                <div className="c-cost-row total">
+                  <span>Total Pembayaran</span>
+                  <strong>{formatRupiah(total)}</strong>
+                </div>
+                <div className="c-paid-row">
+                  <Icon name="verified" />
+                  <span>
+                    {isPaid
+                      ? order?.payment_method === 'CASH'
+                        ? 'Lunas Tunai'
+                        : 'Lunas QRIS'
+                      : isExpired
+                        ? 'QRIS Kedaluwarsa'
+                        : isFailed
+                          ? 'Pembayaran Gagal'
+                          : 'Belum Dibayar'}
+                  </span>
                 </div>
               </div>
-            )
-          })}
-        </section>
-
-        <section className="c-track-card">
-          <div className="c-menu-head">
-            <h3>Rincian Menu</h3>
-            <span>{orderItems.length > 0 ? `${orderItems.length} Produk` : '3 Produk'}</span>
-          </div>
-
-          {(orderItems.length > 0 ? orderItems : DEMO_ITEMS).map((item) => (
-            <div className="c-menu-row" key={item.menu_name}>
-              <span className="c-qty">{item.quantity}x</span>
-              <span className="c-name">{item.menu_name}</span>
-              <span className="c-price">{formatRupiah(Number(item.subtotal))}</span>
-            </div>
-          ))}
-
-          <div className="c-cost-box">
-            <div className="c-cost-row">
-              <span>Subtotal</span>
-              <strong>{formatRupiah(subtotal)}</strong>
-            </div>
-            <div className="c-cost-row">
-              <span>{order?.order_type === 'PICKUP' ? 'Biaya Layanan Pickup' : 'Ongkos Kirim Delivery'}</span>
-              <strong>{shipping === 0 ? 'Gratis' : formatRupiah(shipping)}</strong>
-            </div>
-            <div className="c-cost-row">
-              <span>PB1 (10%)</span>
-              <strong>{formatRupiah(pb1)}</strong>
-            </div>
-            <div className="c-cost-row total">
-              <span>Total Pembayaran</span>
-              <strong>{formatRupiah(total)}</strong>
-            </div>
-            <div className="c-paid-row">
-              <Icon name="verified" />
-              <span>{isPaid || !order ? 'Lunas QRIS' : 'Belum Dibayar'}</span>
-            </div>
-          </div>
-        </section>
+            </section>
+          </>
+        )}
       </main>
 
       <div className="c-track-bottom">

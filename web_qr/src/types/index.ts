@@ -47,6 +47,8 @@ export interface ShippingRate {
   is_active: boolean
 }
 
+export type PaymentStatus = 'PENDING' | 'PAID' | 'EXPIRED' | 'FAILED' | 'REFUNDED'
+
 export interface Order {
   id: string
   ticket_code: string
@@ -57,12 +59,21 @@ export interface Order {
   delivery_address: string | null
   shipping_fee: number
   payment_method: 'CASH' | 'QRIS'
-  payment_status: 'PENDING' | 'PAID'
+  payment_status: PaymentStatus
   order_status: OrderStatus
   subtotal_amount: number
   pb1_amount?: number
   total_amount: number
   created_at: string
+  /** Kolom Payment Gateway QRIS (lihat database/payment_gateway.sql). */
+  payment_gateway?: 'MIDTRANS' | 'MOCK' | null
+  gateway_order_id?: string | null
+  gateway_transaction_id?: string | null
+  gateway_status?: string | null
+  qr_string?: string | null
+  qr_url?: string | null
+  payment_expires_at?: string | null
+  paid_at?: string | null
 }
 
 export type MenuTone = 'orange' | 'red' | 'green' | 'yellow' | 'brown'

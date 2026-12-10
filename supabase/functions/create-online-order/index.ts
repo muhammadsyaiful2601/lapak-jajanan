@@ -1,0 +1,477 @@
+import { adminClient } from '../_shared/supabase.ts'
+import {
+  createQrisCharge,
+  expiryMinutes,
+  isMockMode,
+  type MidtransItemDetail,
+} from '../_shared/midtrans.ts'
+import { errorMessage, json, preflight } from '../_shared/http.ts'
+
+/**
+ * POST /functions/v1/create-online-order
+ *
+ * Membuat pesanan web pelanggan secara server-side (CASH maupun QRIS):
+ *   1. Validasi payload & hitung ulang harga dari tabel menus/menu_toppings.
+ *   2. Simpan orders + order_items (service role, bypass RLS).
+ *   3. Khusus QRIS: minta QR ke Midtrans (atau mode demo), simpan qr_string.
+ *
+ * Body: lihat `interface CreateOrderPayload` di bawah.
+ * Response: { order, payment: QrisPayment | null }.
+ */
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const TICKET_RE = /^[A-Za-z0-9-]{6,30}$/
+const VARIANTS: Record<string, number> = { reguler: 0, jumbo: 5000 }
+
+interface RawItem {
+  menu_id?: unknown
+  quantity?: unknown
+  note?: unknown
+  variant_id?: unknown
+  topping_ids?: unknown
+}
+
+interface CreateOrderPayload {
+  ticket_code?: unknown
+  location_id?: unknown
+  order_type?: unknown
+  payment_method?: unknown
+  customer_name?: unknown
+  customer_whatsapp?: unknown
+  delivery_address?: unknown
+  delivery_lat?: unknown
+  delivery_lng?: unknown
+  shipping_rate_id?: unknown
+  items?: unknown
+}
+
+interface MenuRow {
+  id: string
+  name: string
+  price: number
+  is_available: boolean
+}
+
+interface ToppingRow {
+  id: string
+  menu_id: string
+  topping_name: string
+  extra_price: number
+  is_available: boolean
+}
+
+interface ShippingRateRow {
+  id: string
+  zone_name: string
+  fee: number
+  is_active: boolean
+}
+
+class BadRequest extends Error {
+  status: number
+
+  constructor(message: string, status = 400) {
+    super(message)
+    this.status = status
+  }
+}
+
+function text(value: unknown, maxLength: number): string {
+  return typeof value === 'string' ? value.trim().slice(0, maxLength) : ''
+}
+
+function uuid(value: unknown, field: string): string {
+  const parsed = text(value, 60)
+  if (!UUID_RE.test(parsed)) throw new BadRequest(`${field} tidak valid.`)
+  return parsed
+}
+
+function phoneDigits(value: string): string {
+  return value.replace(/\D/g, '')
+}
+
+function toInt(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new BadRequest(`${field} harus berupa angka.`)
+  }
+  return Math.round(value)
+}
+
+Deno.serve(async (req) => {
+  const options = preflight(req)
+  if (options) return options
+  if (req.method !== 'POST') return json({ error: 'Gunakan metode POST.' }, 405)
+
+  try {
+    const payload = (await req.json().catch(() => ({}))) as CreateOrderPayload
+
+    // ---------- Validasi dasar ----------
+    const ticketCode = text(payload.ticket_code, 30)
+    if (!TICKET_RE.test(ticketCode)) {
+      throw new BadRequest('ticket_code tidak valid.')
+    }
+
+    const locationSelector = text(payload.location_id, 80)
+    if (!locationSelector) throw new BadRequest('location_id wajib diisi.')
+
+    const orderType = text(payload.order_type, 20).toUpperCase()
+    if (orderType !== 'DELIVERY' && orderType !== 'PICKUP') {
+      throw new BadRequest('order_type harus DELIVERY atau PICKUP.')
+    }
+
+    const paymentMethod = text(payload.payment_method, 10).toUpperCase() || 'QRIS'
+    if (paymentMethod !== 'CASH' && paymentMethod !== 'QRIS') {
+      throw new BadRequest('payment_method harus CASH atau QRIS.')
+    }
+
+    const customerName = text(payload.customer_name, 100)
+    if (customerName.length < 2) {
+      throw new BadRequest('Nama penerima wajib diisi (minimal 2 karakter).')
+    }
+
+    const customerWhatsapp = text(payload.customer_whatsapp, 25)
+    const digits = phoneDigits(customerWhatsapp)
+    if (digits.length < 9 || digits.length > 15) {
+      throw new BadRequest('Nomor WhatsApp tidak valid (9–15 digit).')
+    }
+
+    const deliveryAddress = text(payload.delivery_address, 500)
+    if (orderType === 'DELIVERY' && deliveryAddress.length < 5) {
+      throw new BadRequest('Alamat / patokan pengantaran wajib diisi.')
+    }
+
+    const rawItems = Array.isArray(payload.items) ? (payload.items as RawItem[]) : []
+    if (rawItems.length === 0) throw new BadRequest('Keranjang tidak boleh kosong.')
+    if (rawItems.length > 50) throw new BadRequest('Maksimal 50 item per pesanan.')
+
+    const db = adminClient()
+
+    // ---------- Validasi lokasi (terima UUID atau slug QR) ----------
+    let locationQuery = db.from('locations').select('id')
+    if (UUID_RE.test(locationSelector)) {
+      locationQuery = locationQuery.eq('id', locationSelector)
+    } else if (/^[a-z0-9-]{2,80}$/i.test(locationSelector)) {
+      locationQuery = locationQuery.eq('slug', locationSelector)
+    } else {
+      throw new BadRequest('location_id tidak valid.')
+    }
+
+    const { data: location, error: locationError } =
+      await locationQuery.maybeSingle()
+    if (locationError) throw locationError
+    if (!location) throw new BadRequest('Gerai tidak ditemukan.')
+    const locationId = String(location.id)
+
+    // ---------- Validasi menu & topping ----------
+    const normalizedItems = rawItems.map((item, index) => {
+      const menuId = uuid(item.menu_id, `items[${index}].menu_id`)
+      const quantity = toInt(item.quantity, `items[${index}].quantity`)
+      if (quantity < 1 || quantity > 99) {
+        throw new BadRequest(`Jumlah item ke-${index + 1} harus 1–99.`)
+      }
+
+      const variantId = text(item.variant_id, 10) || 'reguler'
+      if (!(variantId in VARIANTS)) {
+        throw new BadRequest(`Varian item ke-${index + 1} tidak dikenal.`)
+      }
+
+      const toppingIds = Array.isArray(item.topping_ids)
+        ? item.topping_ids.map((id, toppingIndex) =>
+            uuid(id, `items[${index}].topping_ids[${toppingIndex}]`),
+          )
+        : []
+      if (toppingIds.length > 20) {
+        throw new BadRequest(`Topping item ke-${index + 1} terlalu banyak.`)
+      }
+
+      return {
+        menuId,
+        quantity,
+        variantId,
+        toppingIds: Array.from(new Set(toppingIds)),
+        note: text(item.note, 140),
+      }
+    })
+
+    const menuIds = Array.from(new Set(normalizedItems.map((item) => item.menuId)))
+    const { data: menuRows, error: menuError } = await db
+      .from('menus')
+      .select('id, name, price, is_available')
+      .in('id', menuIds)
+    if (menuError) throw menuError
+
+    const menuMap = new Map<string, MenuRow>(
+      ((menuRows ?? []) as MenuRow[]).map((menu) => [menu.id, menu]),
+    )
+
+    const { data: toppingRows, error: toppingError } = await db
+      .from('menu_toppings')
+      .select('id, menu_id, topping_name, extra_price, is_available')
+      .in('menu_id', menuIds)
+    if (toppingError) throw toppingError
+
+    const toppingMap = new Map<string, ToppingRow>(
+      ((toppingRows ?? []) as ToppingRow[]).map((topping) => [topping.id, topping]),
+    )
+
+    const orderItems: Array<{
+      menu_id: string
+      menu_name: string
+      selected_toppings: string[]
+      quantity: number
+      unit_price: number
+      subtotal: number
+      item_note: string | null
+    }> = []
+
+    for (const item of normalizedItems) {
+      const menu = menuMap.get(item.menuId)
+      if (!menu) throw new BadRequest('Ada menu yang tidak ditemukan di katalog.')
+      if (!menu.is_available) {
+        throw new BadRequest(`Menu "${menu.name}" sedang habis.`, 409)
+      }
+
+      const chosenToppings: ToppingRow[] = []
+      for (const toppingId of item.toppingIds) {
+        const topping = toppingMap.get(toppingId)
+        if (!topping || topping.menu_id !== item.menuId) {
+          throw new BadRequest(`Topping untuk menu "${menu.name}" tidak valid.`)
+        }
+        if (!topping.is_available) {
+          throw new BadRequest(
+            `Topping "${topping.topping_name}" sedang habis.`,
+            409,
+          )
+        }
+        chosenToppings.push(topping)
+      }
+
+      const variantExtra = VARIANTS[item.variantId] ?? 0
+      const unitPrice =
+        Math.round(Number(menu.price)) +
+        variantExtra +
+        chosenToppings.reduce(
+          (sum, topping) => sum + Math.round(Number(topping.extra_price)),
+          0,
+        )
+
+      orderItems.push({
+        menu_id: item.menuId,
+        menu_name: item.variantId === 'jumbo' ? `${menu.name} (Jumbo)` : menu.name,
+        selected_toppings: chosenToppings.map((topping) => topping.topping_name),
+        quantity: item.quantity,
+        unit_price: unitPrice,
+        subtotal: unitPrice * item.quantity,
+        item_note: item.note || null,
+      })
+    }
+
+    // ---------- Ongkir & pajak dihitung server ----------
+    let shippingFee = 0
+    let shippingName = 'Ongkos Kirim'
+    const rawLat = payload.delivery_lat
+    const rawLng = payload.delivery_lng
+    const deliveryLat =
+      typeof rawLat === 'number' && Number.isFinite(rawLat) ? rawLat : null
+    const deliveryLng =
+      typeof rawLng === 'number' && Number.isFinite(rawLng) ? rawLng : null
+
+    if (orderType === 'DELIVERY') {
+      if (
+        deliveryLat !== null &&
+        (deliveryLat < -90 || deliveryLat > 90)
+      ) {
+        throw new BadRequest('delivery_lat tidak valid.')
+      }
+      if (
+        deliveryLng !== null &&
+        (deliveryLng < -180 || deliveryLng > 180)
+      ) {
+        throw new BadRequest('delivery_lng tidak valid.')
+      }
+
+      const shippingRateId = uuid(payload.shipping_rate_id, 'shipping_rate_id')
+      const { data: rate, error: rateError } = await db
+        .from('shipping_rates')
+        .select('id, zone_name, fee, is_active')
+        .eq('id', shippingRateId)
+        .maybeSingle()
+      if (rateError) throw rateError
+      if (!rate) throw new BadRequest('Zona pengantaran tidak ditemukan.')
+
+      const shippingRate = rate as ShippingRateRow
+      if (!shippingRate.is_active) {
+        throw new BadRequest('Zona pengantaran sudah tidak aktif.', 409)
+      }
+      shippingFee = Math.round(Number(shippingRate.fee))
+      shippingName = `Ongkir - ${shippingRate.zone_name}`
+    }
+
+    const subtotal = orderItems.reduce((sum, item) => sum + item.subtotal, 0)
+    const pb1 = Math.round(subtotal * 0.1)
+    const total = subtotal + pb1 + shippingFee
+    if (total < 1) throw new BadRequest('Total pembayaran tidak valid.')
+
+    // ---------- Simpan order + item ----------
+    const isQris = paymentMethod === 'QRIS'
+    const gatewayOrderId = isQris
+      ? `LJ-${ticketCode.replace(/[^A-Za-z0-9]/g, '')}-${Date.now()}`.slice(0, 50)
+      : null
+
+    const { data: createdOrder, error: orderError } = await db
+      .from('orders')
+      .insert({
+        ticket_code: ticketCode,
+        location_id: locationId,
+        order_source: 'WEB_QR',
+        order_type: orderType,
+        customer_name: customerName,
+        customer_whatsapp: customerWhatsapp,
+        delivery_address: orderType === 'DELIVERY' ? deliveryAddress : null,
+        delivery_lat: orderType === 'DELIVERY' ? deliveryLat : null,
+        delivery_lng: orderType === 'DELIVERY' ? deliveryLng : null,
+        shipping_fee: shippingFee,
+        payment_method: paymentMethod,
+        payment_status: 'PENDING',
+        order_status: 'MENUNGGU_KONFIRMASI',
+        subtotal_amount: subtotal,
+        pb1_amount: pb1,
+        total_amount: total,
+        payment_gateway: isQris ? (isMockMode() ? 'MOCK' : 'MIDTRANS') : null,
+        gateway_order_id: gatewayOrderId,
+        gateway_status: isQris ? 'creating' : null,
+      })
+      .select('id, ticket_code')
+      .single()
+
+    if (orderError || !createdOrder) {
+      if (orderError?.code === '23505') {
+        throw new BadRequest(
+          'Kode pesanan sudah dipakai. Muat ulang halaman checkout lalu coba lagi.',
+          409,
+        )
+      }
+      throw orderError ?? new Error('Gagal menyimpan pesanan.')
+    }
+
+    const { error: itemsError } = await db.from('order_items').insert(
+      orderItems.map((item) => ({ ...item, order_id: createdOrder.id })),
+    )
+    if (itemsError) {
+      await db.from('orders').delete().eq('id', createdOrder.id)
+      throw itemsError
+    }
+
+    // Pesanan tunai selesai di sini; pembayaran dilakukan di gerai.
+    if (!isQris) {
+      return json({
+        order: {
+          id: createdOrder.id,
+          ticket_code: createdOrder.ticket_code,
+          payment_method: paymentMethod,
+          payment_status: 'PENDING',
+          subtotal_amount: subtotal,
+          pb1_amount: pb1,
+          shipping_fee: shippingFee,
+          total_amount: total,
+        },
+        payment: null,
+      })
+    }
+
+    // ---------- Buat QRIS ----------
+    if (!gatewayOrderId) throw new Error('gateway_order_id tidak terbentuk.')
+    const midtransItems: MidtransItemDetail[] = [
+      ...orderItems.map((item) => ({
+        id: item.menu_id,
+        name: item.menu_name,
+        price: item.unit_price,
+        quantity: item.quantity,
+      })),
+      ...(pb1 > 0
+        ? [{ id: 'PB1', name: 'PB1 Resto (10%)', price: pb1, quantity: 1 }]
+        : []),
+      ...(shippingFee > 0
+        ? [{ id: 'SHIPPING', name: shippingName, price: shippingFee, quantity: 1 }]
+        : []),
+    ]
+
+    let charge
+    try {
+      charge = await createQrisCharge({
+        orderId: gatewayOrderId,
+        grossAmount: total,
+        customerName,
+        customerPhone: customerWhatsapp,
+        items: midtransItems,
+        expiryMinutes: expiryMinutes(),
+      })
+    } catch (caught) {
+      const message = errorMessage(caught)
+      await db
+        .from('orders')
+        .update({
+          payment_status: 'FAILED',
+          gateway_status: 'charging_failed',
+          gateway_payload: { error: message },
+        })
+        .eq('id', createdOrder.id)
+      console.error('create-online-order charge failed', message)
+      return json(
+        {
+          error: 'Gagal membuat kode QRIS. Silakan coba lagi.',
+          detail: message,
+        },
+        502,
+      )
+    }
+
+    const { error: updateError } = await db
+      .from('orders')
+      .update({
+        payment_gateway: charge.provider,
+        gateway_transaction_id: charge.transactionId,
+        gateway_status: charge.gatewayStatus,
+        qr_string: charge.qrString,
+        qr_url: charge.qrUrl,
+        payment_expires_at: charge.expiresAt,
+        gateway_payload: charge.raw,
+      })
+      .eq('id', createdOrder.id)
+
+    if (updateError) {
+      console.error('create-online-order update failed', updateError.message)
+      throw updateError
+    }
+
+    return json({
+      order: {
+        id: createdOrder.id,
+        ticket_code: createdOrder.ticket_code,
+        payment_method: 'QRIS',
+        payment_status: 'PENDING',
+        subtotal_amount: subtotal,
+        pb1_amount: pb1,
+        shipping_fee: shippingFee,
+        total_amount: total,
+      },
+      payment: {
+        provider: charge.provider,
+        qr_string: charge.qrString,
+        qr_url: charge.qrUrl,
+        expires_at: charge.expiresAt,
+        mock: charge.provider === 'MOCK',
+      },
+    })
+  } catch (caught) {
+    if (caught instanceof BadRequest) {
+      return json({ error: caught.message }, caught.status)
+    }
+    console.error('create-online-order error', errorMessage(caught))
+    return json(
+      { error: 'Terjadi kesalahan saat membuat pesanan.' },
+      500,
+    )
+  }
+})
