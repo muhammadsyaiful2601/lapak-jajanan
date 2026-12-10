@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:lapak_jajanan/core/auth/auth_service.dart';
 import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
 
 import 'dialogs/pos_dialogs.dart';
@@ -67,6 +69,14 @@ class _PosPageState extends State<PosPage> {
           duration: const Duration(milliseconds: 2200),
         ),
       );
+  }
+
+  void _handlePosNav(String destination, {bool error = false}) {
+    if (destination == 'Logout (demo)') {
+      unawaited(AuthService.signOut());
+      return;
+    }
+    _toast(destination);
   }
 
   // ---- cart actions
@@ -255,7 +265,9 @@ class _PosPageState extends State<PosPage> {
             final wide = c.maxWidth >= 1100;
             return Scaffold(
               key: _scaffoldKey,
-              drawer: wide ? null : Drawer(child: PosSidebar(onNav: _toast)),
+              drawer: wide
+                  ? null
+                  : Drawer(child: PosSidebar(onNav: _handlePosNav)),
               floatingActionButton: wide
                   ? null
                   : FloatingActionButton.extended(
@@ -268,7 +280,10 @@ class _PosPageState extends State<PosPage> {
               body: Row(
                 children: [
                   if (wide)
-                    SizedBox(width: 272, child: PosSidebar(onNav: _toast)),
+                    SizedBox(
+                      width: 272,
+                      child: PosSidebar(onNav: _handlePosNav),
+                    ),
                   Expanded(
                     child: Column(
                       children: [
