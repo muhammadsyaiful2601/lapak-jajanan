@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+const double kTaxRate = 0.10;
+
 String rp(int value) {
   final digits = value.abs().toString();
   final buffer = StringBuffer();
@@ -105,121 +107,42 @@ class PosCartItem {
   }
 }
 
-const kPosMenu = <PosMenuItem>[
-  PosMenuItem(
-    id: 'dms-001',
-    name: 'Dimsum Mentai',
-    category: 'Dimsum',
-    basePrice: 20000,
-    description: 'Dimsum lembut dengan saus mentai bakar dan nori',
-    placeholderIcon: Icons.lunch_dining,
-    portionLabel: 'Isi 4 pcs',
-    optionalToppings: [
-      PosTopping(name: 'Ekstra Saus Mentai', price: 3000),
-      PosTopping(name: 'Keju Mozzarella', price: 4000),
-    ],
-  ),
-  PosMenuItem(
-    id: 'dms-002',
-    name: 'Dimsum Goreng Krispi',
-    category: 'Dimsum',
-    basePrice: 16000,
-    description: 'Dimsum goreng renyah dengan mayo pedas',
-    placeholderIcon: Icons.lunch_dining,
-    isAvailable: false,
-  ),
-  PosMenuItem(
-    id: 'tlg-003',
-    name: 'Telur Gulung Mozza',
-    category: 'Telur Gulung',
-    basePrice: 14000,
-    description: 'Telur gulung dengan keju mozzarella leleh',
-    placeholderIcon: Icons.kebab_dining,
-    portionLabel: 'Isi 5 tusuk',
-  ),
-  PosMenuItem(
-    id: 'tlg-001',
-    name: 'Telur Gulung Original',
-    category: 'Telur Gulung',
-    basePrice: 10000,
-    description: 'Telur gulung gurih klasik jajanan sore',
-    placeholderIcon: Icons.kebab_dining,
-    portionLabel: 'Isi 5 tusuk',
-  ),
-  PosMenuItem(
-    id: 'bkm-001',
-    name: 'Bakmie Spesial Komplit',
-    category: 'Bakmie',
-    basePrice: 28000,
-    description: 'Ayam cincang manis, jamur, dan pangsit',
-    placeholderIcon: Icons.ramen_dining,
-    statusBadge: 'Chef Pick',
-    requiredVariations: [
-      PosVariationGroup(
-        name: 'Jenis Mie',
-        options: [
-          PosVariationOption(name: 'Mie Karet'),
-          PosVariationOption(name: 'Mie Halus'),
-        ],
-      ),
-      PosVariationGroup(
-        name: 'Level Pedas',
-        options: [
-          PosVariationOption(name: 'Lvl 0 Tidak Pedas'),
-          PosVariationOption(name: 'Lvl 1 Sedang'),
-          PosVariationOption(name: 'Lvl 2 Pedas'),
-          PosVariationOption(name: 'Lvl 3 Ekstra'),
-        ],
-      ),
-    ],
-    optionalToppings: [
-      PosTopping(name: 'Ekstra Saus Mentai Torched', price: 3000),
-      PosTopping(name: 'Taburan Keju Mozzarella Melt', price: 4000),
-      PosTopping(name: 'Chili Oil Khas Lapak Jajan', price: 2500),
-    ],
-  ),
-  PosMenuItem(
-    id: 'bkm-003',
-    name: 'Bakmie Yamin Manis',
-    category: 'Bakmie',
-    basePrice: 26000,
-    description: 'Bakmie yamin manis dengan ayam cincang kecap',
-    placeholderIcon: Icons.ramen_dining,
-    isAvailable: false,
-    requiredVariations: [
-      PosVariationGroup(
-        name: 'Jenis Mie',
-        options: [
-          PosVariationOption(name: 'Mie Karet'),
-          PosVariationOption(name: 'Mie Halus'),
-        ],
-      ),
-    ],
-  ),
-  PosMenuItem(
-    id: 'drk-001',
-    name: 'Es Kopi Susu Aren',
-    category: 'Minuman',
-    basePrice: 18000,
-    description: 'Espresso, susu segar, dan gula aren',
-    placeholderIcon: Icons.local_cafe,
-    statusBadge: 'Signature',
-  ),
-  PosMenuItem(
-    id: 'drk-002',
-    name: 'Es Teh Manis Jasmine',
-    category: 'Minuman',
-    basePrice: 5000,
-    description: 'Teh melati harum dengan manis seimbang',
-    placeholderIcon: Icons.emoji_food_beverage,
-  ),
-];
+PosMenuItem posMenuItemFromSupabase(Map<String, dynamic> row) {
+  final category = row['categories'];
+  final categoryRow = category is Map
+      ? category
+      : (category is List && category.isNotEmpty ? category.first : null);
 
-const kPosCategories = [
-  'Semua Menu',
-  'Dimsum',
-  'Telur Gulung',
-  'Bakmie',
-  'Minuman',
-];
-const kTaxRate = 0.10;
+  final rawToppings = row['menu_toppings'];
+  final toppingRows = rawToppings is List
+      ? rawToppings.whereType<Map>()
+      : const <Map>[];
+
+  final price = row['price'];
+  final basePrice = price is num
+      ? price.round()
+      : int.tryParse('${price ?? ''}') ?? 0;
+
+  final name = (row['name'] ?? 'Menu').toString();
+
+  return PosMenuItem(
+    id: (row['id'] ?? '').toString(),
+    name: name,
+    description: (row['description'] ?? '').toString(),
+    category: (categoryRow?['name'] ?? 'Lainnya').toString(),
+    basePrice: basePrice,
+    isAvailable: row['is_available'] != false,
+    imageUrl: row['image_url']?.toString(),
+    placeholderIcon: Icons.lunch_dining,
+    optionalToppings: [
+      for (final topping in toppingRows)
+        if (topping['is_available'] != false)
+          PosTopping(
+            name: (topping['topping_name'] ?? 'Topping').toString(),
+            price: topping['extra_price'] is num
+                ? (topping['extra_price'] as num).round()
+                : int.tryParse('${topping['extra_price'] ?? ''}') ?? 0,
+          ),
+    ],
+  );
+}

@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
+import 'package:lapak_jajanan/features/admin/data/online_order_repository.dart';
 import 'package:lapak_jajanan/features/admin/models/online_order_model.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 
@@ -30,40 +32,103 @@ class OrdersPage extends StatefulWidget {
 
 class _OrdersPageState extends State<OrdersPage> {
   final TextEditingController _searchController = TextEditingController();
+  final OnlineOrderRepository _repository = const OnlineOrderRepository();
   late List<OnlineOrder> _orders;
   late DateTime _lastRefreshedAt;
   Timer? _refreshTimer;
+  RealtimeChannel? _orderChannel;
+  bool _isLoading = false;
+  String? _loadError;
   OnlineOrderStatus? _statusFilter;
   _OrderTypeFilter _typeFilter = _OrderTypeFilter.all;
   _PaymentFilter _paymentFilter = _PaymentFilter.all;
   String _searchQuery = '';
   bool _soundEnabled = true;
 
+  bool get _isLive => _repository.isEnabled;
+
   @override
   void initState() {
     super.initState();
     _lastRefreshedAt = DateTime.now();
-    _orders = createDemoOnlineOrders(now: _lastRefreshedAt);
-    _refreshTimer = Timer.periodic(
-      const Duration(seconds: 15),
-      (_) => _refreshLocally(),
-    );
+    if (_isLive) {
+      _orders = const [];
+      unawaited(_loadOrders());
+      _subscribeOrders();
+    } else {
+      _orders = const [];
+      _loadError = 'Supabase belum dikonfigurasi.';
+    }
+    if (_isLive) {
+      _refreshTimer = Timer.periodic(
+        const Duration(seconds: 15),
+        (_) => unawaited(_loadOrders()),
+      );
+    }
   }
 
   @override
   void dispose() {
     _refreshTimer?.cancel();
     _searchController.dispose();
+    if (_orderChannel != null) {
+      unawaited(_repository.client.removeChannel(_orderChannel!));
+    }
     super.dispose();
   }
 
-  void _refreshLocally() {
-    if (!mounted) return;
-    setState(() => _lastRefreshedAt = DateTime.now());
+  /// Muat ulang pesanan dari Supabase.
+  Future<void> _loadOrders() async {
+    if (!_isLive || _isLoading) return;
+    setState(() => _isLoading = true);
+    try {
+      final orders = await _repository.fetchOrders();
+      if (!mounted) return;
+      setState(() {
+        _orders = orders;
+        _loadError = null;
+        _lastRefreshedAt = DateTime.now();
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _loadError = error.toString());
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// Dengar perubahan pesanan (pesanan baru / status dari perangkat lain).
+  void _subscribeOrders() {
+    _orderChannel = _repository.client
+        .channel('cashier-online-orders')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'orders',
+          callback: (_) => unawaited(_loadOrders()),
+        )
+        .subscribe();
+  }
+
+  /// Tulis perubahan status ke Supabase lalu segarkan daftar.
+  Future<void> _persistTransition(
+    OnlineOrder order,
+    OnlineOrderStatus nextStatus,
+    String? rejectionReason,
+  ) async {
+    if (!_isLive || order.id == null) return;
+    await _repository.updateStatus(
+      order: order,
+      status: nextStatus,
+      rejectionReason: rejectionReason,
+    );
+    await _loadOrders();
   }
 
   void _refreshNow() {
-    _refreshLocally();
+    if (_isLive) {
+      unawaited(_loadOrders());
+    }
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Daftar pesanan diperbarui.')));
@@ -136,7 +201,11 @@ class _OrdersPageState extends State<OrdersPage> {
       transitionDuration: const Duration(milliseconds: 280),
       pageBuilder: (context, animation, secondaryAnimation) => Align(
         alignment: Alignment.centerRight,
-        child: _OrderDetailDrawer(order: order, onOrderChanged: _updateOrder),
+        child: _OrderDetailDrawer(
+          order: order,
+          onOrderChanged: _updateOrder,
+          onPersistTransition: _persistTransition,
+        ),
       ),
       transitionBuilder: (context, animation, secondaryAnimation, child) {
         final curved = CurvedAnimation(
@@ -167,12 +236,64 @@ class _OrdersPageState extends State<OrdersPage> {
       children: [
         _buildHeader(),
         const SizedBox(height: 18),
+        if (_loadError != null) ...[
+          _buildErrorBanner(),
+          const SizedBox(height: 12),
+        ],
+        if (_isLoading && _orders.isEmpty) ...[
+          const LinearProgressIndicator(),
+          const SizedBox(height: 12),
+        ],
         _buildMetrics(completedToday.length, completedRevenue),
         const SizedBox(height: 8),
         _buildFilters(),
         const SizedBox(height: 8),
         _buildOrdersTable(),
       ],
+    );
+  }
+
+  Widget _buildErrorBanner() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDECEC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFF3B5B5)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.cloud_off, color: Color(0xFFB3261E), size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Pesanan Supabase gagal dimuat',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: const Color(0xFF8C1D18),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _loadError!,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: const Color(0xFF8C1D18)),
+                ),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: () => unawaited(_loadOrders()),
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Coba lagi'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -865,10 +986,22 @@ class _EmptyOrders extends StatelessWidget {
 }
 
 class _OrderDetailDrawer extends StatefulWidget {
-  const _OrderDetailDrawer({required this.order, required this.onOrderChanged});
+  const _OrderDetailDrawer({
+    required this.order,
+    required this.onOrderChanged,
+    this.onPersistTransition,
+  });
 
   final OnlineOrder order;
   final ValueChanged<OnlineOrder> onOrderChanged;
+
+  /// Menyimpan transisi ke Supabase. Null pada mode demo.
+  final Future<void> Function(
+    OnlineOrder order,
+    OnlineOrderStatus nextStatus,
+    String? rejectionReason,
+  )?
+  onPersistTransition;
 
   @override
   State<_OrderDetailDrawer> createState() => _OrderDetailDrawerState();
@@ -922,6 +1055,24 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
       nextStatus,
       rejectionReason: rejectionReason,
     );
+
+    final persist = widget.onPersistTransition;
+    if (persist != null && _order.id != null) {
+      try {
+        await persist(_order, nextStatus, rejectionReason);
+      } catch (error) {
+        if (!mounted) return;
+        _drawerMessengerKey.currentState?.showSnackBar(
+          SnackBar(
+            content: Text('Status gagal disimpan: $error'),
+            backgroundColor: const Color(0xFFB3261E),
+          ),
+        );
+        return;
+      }
+    }
+
+    if (!mounted) return;
     widget.onOrderChanged(updatedOrder);
     setState(() => _order = updatedOrder);
   }

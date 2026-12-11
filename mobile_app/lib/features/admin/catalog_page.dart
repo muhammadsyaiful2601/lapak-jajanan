@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/features/admin/menu_editor_dialog.dart';
 import 'package:lapak_jajanan/features/admin/menu_editor_models.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
-import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/data/services/supabase_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:lapak_jajanan/data/models/menu_model.dart';
 
 class CatalogPage extends StatefulWidget {
   const CatalogPage({super.key});
@@ -15,7 +15,9 @@ class CatalogPage extends StatefulWidget {
 
 class _CatalogPageState extends State<CatalogPage> {
   final _searchController = TextEditingController();
-  final List<MenuEntry> _menus = createPreviewMenus();
+  List<MenuEntry> _menus = const [];
+  bool _isLoading = true;
+  String? _loadError;
 
   String _selectedCategory = 'Semua';
   String _selectedAvailability = 'Semua status';
@@ -23,50 +25,60 @@ class _CatalogPageState extends State<CatalogPage> {
   @override
   void initState() {
     super.initState();
-    _loadAvailability();
+    _loadCatalog();
   }
 
-  Future<void> _loadAvailability() async {
-    if (!AppConfig.isConfigured) return;
+  Future<void> _loadCatalog() async {
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     try {
-      final rows = await Supabase.instance.client
-          .from('menus')
-          .select('name, is_available');
-      final availability = <String, bool>{};
-      for (final row in rows as List) {
-        availability[row['name'] as String] =
-            (row['is_available'] as bool?) ?? true;
-      }
+      final menus = await SupabaseService(Supabase.instance.client)
+          .fetchMenus();
       if (!mounted) return;
-      setState(() {
-        for (final menu in _menus) {
-          if (availability.containsKey(menu.name)) {
-            menu.isAvailable = availability[menu.name]!;
-          }
-        }
-      });
-    } on Object catch (error) {
-      if (mounted) _showMessage('Gagal memuat stok Supabase: $error');
+      setState(() => _menus = menus.map(_menuEntryFromModel).toList());
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _loadError = '$error');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
+
+  MenuEntry _menuEntryFromModel(MenuModel menu) => MenuEntry(
+    id: menu.id,
+    name: menu.name,
+    description: menu.description ?? '',
+    category: menu.categoryName ?? 'Tanpa kategori',
+    price: menu.price.round(),
+    toppings: menu.toppings.map((item) => item.toppingName).join(', '),
+    isAvailable: menu.isAvailable,
+    addons: menu.toppings
+        .map(
+          (item) => MenuAddonSetting(
+            id: item.id,
+            name: item.toppingName,
+            extraPrice: item.extraPrice.round(),
+            isAvailableForMenu: item.isAvailable,
+          ),
+        )
+        .toList(growable: false),
+    variationGroups: const [],
+    choiceGroups: const [],
+  );
 
   Future<void> _changeAvailability(MenuEntry menu, bool value) async {
-    setState(() => menu.isAvailable = value);
-    if (!AppConfig.isConfigured) {
-      _showMessage('Preview lokal: stok belum tersimpan ke Supabase.');
-      return;
-    }
     try {
       final service = SupabaseService(Supabase.instance.client);
-      await service.setMenuAvailabilityByName(menu.name, value);
+      await service.setMenuAvailability(menu.id!, value);
+      if (mounted) setState(() => menu.isAvailable = value);
       _showMessage(
         '${menu.name} sekarang ${value ? "Tersedia" : "Habis"} '
         'dan diperbarui realtime ke website.',
       );
     } on Object catch (error) {
-      if (!mounted) return;
-      setState(() => menu.isAvailable = !value);
-      _showMessage('Gagal memperbarui stok: $error');
+      if (mounted) _showMessage('Gagal memperbarui stok: $error');
     }
   }
 
@@ -109,9 +121,25 @@ class _CatalogPageState extends State<CatalogPage> {
           action: AdminPrimaryButton(
             label: 'Tambah Menu Baru',
             icon: Icons.add,
-            onPressed: () => _editMenu(),
+            onPressed: () {
+              if (!_isLoading) _editMenu();
+            },
           ),
         ),
+        if (_loadError != null)
+          Card(
+            color: Theme.of(context).colorScheme.errorContainer,
+            child: ListTile(
+              leading: const Icon(Icons.cloud_off_outlined),
+              title: const Text('Katalog gagal dimuat dari Supabase'),
+              subtitle: Text(_loadError!),
+              trailing: TextButton(
+                onPressed: _isLoading ? null : _loadCatalog,
+                child: const Text('Coba lagi'),
+              ),
+            ),
+          ),
+        if (_isLoading) const LinearProgressIndicator(),
         LayoutBuilder(
           builder: (context, constraints) {
             const spacing = 12.0;
@@ -237,11 +265,16 @@ class _CatalogPageState extends State<CatalogPage> {
                 ),
               ),
               const SizedBox(height: 12),
-              if (_visibleMenus.isEmpty)
+              if (_isLoading && _menus.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_visibleMenus.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(24),
                   child: Text(
-                    'Menu tidak ditemukan. Coba kata kunci atau filter lain.',
+                    'Belum ada menu yang tersimpan di Supabase.',
                     style: TextStyle(color: AdminColors.muted),
                   ),
                 )
@@ -258,23 +291,6 @@ class _CatalogPageState extends State<CatalogPage> {
           ),
         ),
         const SizedBox(height: 14),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                const Icon(Icons.info_outline, color: AdminColors.primary),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    'Pengaturan menu di halaman ini berjalan dalam preview lokal dan belum disimpan ke database.',
-                    style: TextStyle(color: AdminColors.muted),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ],
     );
   }
@@ -285,19 +301,49 @@ class _CatalogPageState extends State<CatalogPage> {
       builder: (context) => MenuEditorDialog(menu: original),
     );
     if (result == null || !mounted) return;
-    setState(() {
-      if (original == null) {
-        _menus.add(result);
-      } else {
-        final index = _menus.indexOf(original);
-        if (index >= 0) _menus[index] = result;
+    try {
+      final client = Supabase.instance.client;
+      final categories = await client.from('categories').select('id, name');
+      final categoryRows = (categories as List).whereType<Map>().map(
+        (row) => Map<String, dynamic>.from(row),
+      );
+      final matchingCategory = categoryRows.firstWhere(
+        (row) => row['name'] == result.category,
+        orElse: () => <String, dynamic>{},
+      );
+      final payload = <String, dynamic>{
+        'name': result.name,
+        'description': result.description.isEmpty ? null : result.description,
+        'category_id': matchingCategory['id'],
+        'price': result.price,
+        'is_available': result.isAvailable,
+      };
+      final saved = original == null
+          ? await client.from('menus').insert(payload).select('id').single()
+          : await client
+                .from('menus')
+                .update(payload)
+                .eq('id', original.id!)
+                .select('id')
+                .single();
+      final menuId = (saved as Map)['id'].toString();
+      await client.from('menu_toppings').delete().eq('menu_id', menuId);
+      if (result.addons.isNotEmpty) {
+        await client.from('menu_toppings').insert([
+          for (final addon in result.addons)
+            {
+              'menu_id': menuId,
+              'topping_name': addon.name,
+              'extra_price': addon.extraPrice,
+              'is_available': addon.isAvailableForMenu,
+            },
+        ]);
       }
-    });
-    _showMessage(
-      original == null
-          ? 'Menu ditambahkan ke preview lokal.'
-          : 'Perubahan preview menu diperbarui.',
-    );
+      await _loadCatalog();
+      if (mounted) _showMessage('Menu tersimpan di Supabase.');
+    } catch (error) {
+      if (mounted) _showMessage('Gagal menyimpan menu: $error');
+    }
   }
 
   Future<void> _deleteMenu(MenuEntry menu) async {
@@ -305,7 +351,7 @@ class _CatalogPageState extends State<CatalogPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Hapus menu?'),
-        content: Text('Menu "${menu.name}" akan dihapus dari preview lokal.'),
+        content: Text('Menu "${menu.name}" akan dihapus dari Supabase.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -320,8 +366,16 @@ class _CatalogPageState extends State<CatalogPage> {
       ),
     );
     if (confirm == true && mounted) {
-      setState(() => _menus.remove(menu));
-      _showMessage('Menu dihapus dari preview lokal.');
+      try {
+        await Supabase.instance.client
+            .from('menus')
+            .delete()
+            .eq('id', menu.id!);
+        await _loadCatalog();
+        if (mounted) _showMessage('Menu dihapus dari Supabase.');
+      } catch (error) {
+        if (mounted) _showMessage('Gagal menghapus menu: $error');
+      }
     }
   }
 

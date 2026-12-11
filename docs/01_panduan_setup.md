@@ -34,21 +34,17 @@ git push -u origin pbl
 ## 3. Supabase (backend)
 
 1. Buat project baru di https://supabase.com/dashboard (pilih region terdekat, mis. Singapore).
-2. Buka **SQL Editor → New query**, jalankan file ini **berurutan**:
-   1. `database/database_schema.sql` — 8 tabel: `locations`, `categories`, `menus`, `menu_toppings`, `shipping_rates`, `ojek_drivers`, `orders`, `order_items`.
-   2. `database/rls_policies.sql` — kebijakan akses & aktifkan Realtime.
-   3. `database/seed.sql` — data contoh (opsional untuk development).
-   4. `database/rpc_ticket_code.sql` — fungsi `next_ticket_code()` untuk kode tiket `TKT-101`, `TKT-102`, dst. (atomik, aman dari bentrok).
+2. Buka **SQL Editor > New query**, lalu jalankan `database/database_schema.sql`. File tunggal ini memuat delapan tabel, index, trigger, kebijakan RLS, grants, Realtime, status penolakan, kolom QRIS, serta fungsi `next_ticket_code()`.
 3. Buka **Project Settings → API**, salin `Project URL` dan `publishable key` (project lama bisa pakai `anon key`).
 4. Buat Storage bucket `menu-images` (public) lewat **Storage → New bucket** untuk foto menu.
-5. Aktifkan **Authentication → Providers → Email** dan buat akun staf melalui **Authentication → Users**. Tetapkan `app_metadata.role` sebagai `admin` atau `owner` melalui jalur tepercaya (Dashboard/Auth Admin API); jangan izinkan klien mengubah role sendiri.
+5. Aktifkan **Authentication > Providers > Email**. Untuk membuat akun development admin dan owner, jalankan `database/seed_dev_accounts.ps1` dari PowerShell.
 
 Catatan keamanan:
 - Publishable/anon key boleh digunakan di klien; jangan pernah menaruh `service_role key` di aplikasi atau browser.
-- `rls_policies.sql` hanya membuka baca katalog publik. Tabel pesanan dan item pesanan tidak bisa diakses langsung oleh `anon`; endpoint Edge Function untuk checkout, tracking, dan riwayat pelanggan harus dibuat sebelum alur pesanan web diaktifkan dengan Supabase.
+- Kebijakan RLS di `database_schema.sql` hanya membuka baca katalog publik. Tabel pesanan dan item pesanan tidak bisa diakses langsung oleh `anon`; endpoint Edge Function untuk checkout, tracking, dan riwayat pelanggan harus dibuat sebelum alur pesanan web diaktifkan dengan Supabase.
 - Admin/Owner harus login melalui Supabase Auth. Policy memeriksa `app_metadata.role`; halaman pemilih demo di aplikasi Flutter bukan autentikasi dan tidak memberi akses database.
-- RLS dan grants sama-sama membatasi Data API. Skrip policy mengatur grants eksplisit; periksa juga **Integrations → Data API** di Dashboard project.
-- Saat ini halaman pelanggan masih mengakses tabel order langsung dan halaman login Flutter masih demo. Setelah policy aman dijalankan, alur order web dan query admin/owner yang memakai Supabase akan ditolak sampai integrasi Edge Function dan Supabase Auth selesai.
+- RLS dan grants sama-sama membatasi Data API. `database_schema.sql` mengatur grants eksplisit; periksa juga **Integrations → Data API** di Dashboard project.
+- Saat ini halaman pelanggan memakai Edge Function untuk membuat pesanan, melacak status, dan melihat riwayat. Aplikasi Flutter memakai Supabase Auth (email + kata sandi) dan menulis status pesanan langsung ke tabel `orders` sesuai RLS admin.
 
 ## 4. Web QR (`web_qr/`)
 
@@ -77,10 +73,19 @@ cd mobile_app
 flutter pub get
 flutter doctor
 
+# Cara termudah: isi .env lalu jalankan script pembungkus.
+cp .env.example .env
+# isi SUPABASE_URL & SUPABASE_PUBLISHABLE_KEY
+./run.sh            # Linux/macOS
+.\run.ps1           # Windows PowerShell
+
+# Alternatif manual:
 flutter run \
   --dart-define=SUPABASE_URL=https://xxxx.supabase.co \
   --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 ```
+
+Tanpa kredensial (atau tanpa `--dart-define`), aplikasi berjalan dalam mode demo/pratinjau. Dengan kredensial, halaman `/login` menampilkan formulir email + kata sandi Supabase Auth; akun kasir harus memiliki `app_metadata.role = admin` agar dapat membaca dan mengubah pesanan.
 
 Dependency utama yang sudah ditambahkan: `material_ui` (pengganti `flutter/material.dart` di Flutter 3.50), `supabase_flutter`, `go_router`, `flutter_riverpod`, `intl`, `url_launcher`, `shared_preferences`.
 
@@ -111,4 +116,4 @@ mobile_app/lib/
 | Web blank setelah build | Cek `.env` dan console browser, pastikan anon key benar |
 | `SupabaseException: Supabase URL is required` | Tambahkan `--dart-define=SUPABASE_URL=...` saat `flutter run` |
 | Push Git diminta login | Gunakan Personal Access Token sebagai password / siapkan GitHub Credential Manager |
-| Realtime tidak jalan | Pastikan tabel `orders` & `menus` sudah masuk `supabase_realtime` publication (lihat `rls_policies.sql`) |
+| Realtime tidak jalan | Pastikan tabel `orders` & `menus` sudah masuk `supabase_realtime` publication (diatur oleh `database_schema.sql`) |

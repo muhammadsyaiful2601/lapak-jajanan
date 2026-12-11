@@ -5,8 +5,6 @@
 /// riwayat, detail, dan struk memakai bentuk data yang sama.
 library;
 
-import 'pos_models.dart' show rp;
-
 enum PosPaymentMethod {
   tunai,
   qris,
@@ -14,11 +12,11 @@ enum PosPaymentMethod {
   debit;
 
   String get label => switch (this) {
-        PosPaymentMethod.tunai => 'Tunai',
-        PosPaymentMethod.qris => 'QRIS',
-        PosPaymentMethod.transfer => 'Transfer',
-        PosPaymentMethod.debit => 'Debit',
-      };
+    PosPaymentMethod.tunai => 'Tunai',
+    PosPaymentMethod.qris => 'QRIS',
+    PosPaymentMethod.transfer => 'Transfer',
+    PosPaymentMethod.debit => 'Debit',
+  };
 
   static PosPaymentMethod fromCode(String? code) {
     switch ((code ?? '').toUpperCase()) {
@@ -44,11 +42,11 @@ enum PosTransactionStatus {
   refund;
 
   String get label => switch (this) {
-        PosTransactionStatus.lunas => 'Lunas',
-        PosTransactionStatus.tertunda => 'Tertunda',
-        PosTransactionStatus.dibatalkan => 'Dibatalkan',
-        PosTransactionStatus.refund => 'Refund',
-      };
+    PosTransactionStatus.lunas => 'Lunas',
+    PosTransactionStatus.tertunda => 'Tertunda',
+    PosTransactionStatus.dibatalkan => 'Dibatalkan',
+    PosTransactionStatus.refund => 'Refund',
+  };
 
   /// Hanya transaksi lunas yang dihitung sebagai omzet.
   bool get isRevenue => this == PosTransactionStatus.lunas;
@@ -61,11 +59,11 @@ enum PosOrderType {
   pickup;
 
   String get label => switch (this) {
-        PosOrderType.dineIn => 'Dine-in',
-        PosOrderType.takeaway => 'Takeaway',
-        PosOrderType.delivery => 'Delivery',
-        PosOrderType.pickup => 'Pickup',
-      };
+    PosOrderType.dineIn => 'Dine-in',
+    PosOrderType.takeaway => 'Takeaway',
+    PosOrderType.delivery => 'Delivery',
+    PosOrderType.pickup => 'Pickup',
+  };
 
   static PosOrderType fromCode(String? code, {bool posWalkIn = false}) {
     switch ((code ?? '').toUpperCase()) {
@@ -89,9 +87,9 @@ enum PosTransactionSource {
   web;
 
   String get label => switch (this) {
-        PosTransactionSource.pos => 'Kasir POS',
-        PosTransactionSource.web => 'Web QR',
-      };
+    PosTransactionSource.pos => 'Kasir POS',
+    PosTransactionSource.web => 'Web QR',
+  };
 
   static PosTransactionSource fromCode(String? code) {
     return (code ?? '').toUpperCase() == 'WEB_QR'
@@ -108,6 +106,7 @@ class PosTransactionItem {
     required this.qty,
     required this.unitPrice,
     required this.subtotal,
+    this.menuId,
   });
 
   final String name;
@@ -117,14 +116,18 @@ class PosTransactionItem {
   final int unitPrice;
   final int subtotal;
 
+  /// ID `public.menus` bila item berasal dari katalog Supabase.
+  final String? menuId;
+
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'variant': variant,
-        'note': note,
-        'qty': qty,
-        'unitPrice': unitPrice,
-        'subtotal': subtotal,
-      };
+    'name': name,
+    'variant': variant,
+    'note': note,
+    'qty': qty,
+    'unitPrice': unitPrice,
+    'subtotal': subtotal,
+    'menuId': menuId,
+  };
 
   factory PosTransactionItem.fromJson(Map<String, dynamic> json) {
     return PosTransactionItem(
@@ -134,6 +137,7 @@ class PosTransactionItem {
       qty: intValue(json['qty'], fallback: 1),
       unitPrice: intValue(json['unitPrice']),
       subtotal: intValue(json['subtotal']),
+      menuId: json['menuId']?.toString(),
     );
   }
 }
@@ -160,6 +164,7 @@ class PosTransaction {
     this.note = '',
     this.isRemote = false,
     this.locationName = 'Lokasi Utama',
+    this.remoteTicketCode,
   });
 
   final String id;
@@ -185,6 +190,10 @@ class PosTransaction {
   final bool isRemote;
   final String locationName;
 
+  /// Kode tiket Supabase untuk transaksi lokal yang sudah tersinkron.
+  /// Dipakai agar riwayat lokal & remote tidak tampil ganda.
+  final String? remoteTicketCode;
+
   int get itemCount => items.fold(0, (sum, item) => sum + item.qty);
 
   int get computedTotal => subtotal - discount + tax + shippingFee;
@@ -196,6 +205,7 @@ class PosTransaction {
     String? customerName,
     PosTransactionStatus? status,
     String? note,
+    String? remoteTicketCode,
   }) {
     return PosTransaction(
       id: id,
@@ -218,38 +228,41 @@ class PosTransaction {
       note: note ?? this.note,
       isRemote: isRemote,
       locationName: locationName,
+      remoteTicketCode: remoteTicketCode ?? this.remoteTicketCode,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'invoiceNo': invoiceNo,
-        'createdAt': createdAt.toIso8601String(),
-        'cashierName': cashierName,
-        'customerName': customerName,
-        'paymentMethod': paymentMethod.name,
-        'status': status.name,
-        'orderType': orderType.name,
-        'source': source.name,
-        'items': items.map((item) => item.toJson()).toList(),
-        'subtotal': subtotal,
-        'discount': discount,
-        'tax': tax,
-        'shippingFee': shippingFee,
-        'total': total,
-        'cashReceived': cashReceived,
-        'cashChange': cashChange,
-        'note': note,
-        'isRemote': isRemote,
-        'locationName': locationName,
-      };
+    'id': id,
+    'invoiceNo': invoiceNo,
+    'createdAt': createdAt.toIso8601String(),
+    'cashierName': cashierName,
+    'customerName': customerName,
+    'paymentMethod': paymentMethod.name,
+    'status': status.name,
+    'orderType': orderType.name,
+    'source': source.name,
+    'items': items.map((item) => item.toJson()).toList(),
+    'subtotal': subtotal,
+    'discount': discount,
+    'tax': tax,
+    'shippingFee': shippingFee,
+    'total': total,
+    'cashReceived': cashReceived,
+    'cashChange': cashChange,
+    'note': note,
+    'isRemote': isRemote,
+    'locationName': locationName,
+    'remoteTicketCode': remoteTicketCode,
+  };
 
   factory PosTransaction.fromJson(Map<String, dynamic> json) {
     final items = (json['items'] as List<dynamic>? ?? const [])
         .whereType<Map>()
-        .map((item) => PosTransactionItem.fromJson(
-              Map<String, dynamic>.from(item),
-            ))
+        .map(
+          (item) =>
+              PosTransactionItem.fromJson(Map<String, dynamic>.from(item)),
+        )
         .toList();
 
     return PosTransaction(
@@ -257,7 +270,7 @@ class PosTransaction {
       invoiceNo: (json['invoiceNo'] ?? '').toString(),
       createdAt:
           DateTime.tryParse((json['createdAt'] ?? '').toString())?.toLocal() ??
-              DateTime.now(),
+          DateTime.now(),
       cashierName: (json['cashierName'] ?? 'Kasir POS').toString(),
       customerName: (json['customerName'] ?? '').toString(),
       paymentMethod: _enumByName(
@@ -291,6 +304,7 @@ class PosTransaction {
       note: (json['note'] ?? '').toString(),
       isRemote: json['isRemote'] == true,
       locationName: (json['locationName'] ?? 'Lokasi Utama').toString(),
+      remoteTicketCode: json['remoteTicketCode']?.toString(),
     );
   }
 }
@@ -338,262 +352,3 @@ const _monthNames = [
 
 String formatTransactionDateLong(DateTime date) =>
     '${twoDigits(date.day)} ${_monthNames[date.month - 1]} ${date.year}';
-
-/// Data contoh supaya halaman riwayat langsung bisa dicoba tanpa Supabase.
-List<PosTransaction> buildDemoPosTransactions({DateTime? now}) {
-  final today = now ?? DateTime.now();
-  DateTime at(int daysAgo, int hour, int minute) {
-    final day = DateTime(today.year, today.month, today.day)
-        .subtract(Duration(days: daysAgo));
-    return DateTime(day.year, day.month, day.day, hour, minute);
-  }
-
-  PosTransaction demo({
-    required int index,
-    required DateTime createdAt,
-    required String cashier,
-    required String customer,
-    required PosPaymentMethod method,
-    required PosTransactionStatus status,
-    required PosOrderType orderType,
-    required PosTransactionSource source,
-    required List<PosTransactionItem> items,
-    int discount = 0,
-    int shipping = 0,
-    int cashReceived = 0,
-    int cashChange = 0,
-    String note = '',
-  }) {
-    final subtotal = items.fold(0, (sum, item) => sum + item.subtotal);
-    final tax = ((subtotal - discount).clamp(0, 1 << 31) * 0.1).round();
-    final total = subtotal - discount + tax + shipping;
-    return PosTransaction(
-      id: 'demo-$index',
-      invoiceNo: source == PosTransactionSource.web
-          ? '#TKT-${100 + index}'
-          : '#POS-${(40 + index).toString().padLeft(4, '0')}',
-      createdAt: createdAt,
-      cashierName: cashier,
-      customerName: customer,
-      paymentMethod: method,
-      status: status,
-      orderType: orderType,
-      source: source,
-      items: items,
-      subtotal: subtotal,
-      discount: discount,
-      tax: tax,
-      shippingFee: shipping,
-      total: total,
-      cashReceived: cashReceived == 0 ? total : cashReceived,
-      cashChange: cashChange,
-      note: note,
-      isRemote: source == PosTransactionSource.web,
-    );
-  }
-
-  PosTransactionItem item(
-    String name,
-    int qty,
-    int unitPrice, {
-    String variant = '',
-    String note = '',
-  }) {
-    return PosTransactionItem(
-      name: name,
-      variant: variant,
-      note: note,
-      qty: qty,
-      unitPrice: unitPrice,
-      subtotal: qty * unitPrice,
-    );
-  }
-
-  return [
-    demo(
-      index: 1,
-      createdAt: at(0, 11, 42),
-      cashier: 'Bambang Irawan',
-      customer: 'Pelanggan Dine-in',
-      method: PosPaymentMethod.tunai,
-      status: PosTransactionStatus.lunas,
-      orderType: PosOrderType.dineIn,
-      source: PosTransactionSource.pos,
-      items: [
-        item(
-          'Dimsum Mentai',
-          2,
-          23000,
-          variant: 'Ekstra Saus Mentai',
-          note: 'Saus dipisah',
-        ),
-        item('Es Teh Manis Jasmine', 2, 5000),
-      ],
-      cashReceived: 100000,
-      cashChange: 43000,
-    ),
-    demo(
-      index: 2,
-      createdAt: at(0, 12, 15),
-      cashier: 'Bambang Irawan',
-      customer: 'Pelanggan Takeaway',
-      method: PosPaymentMethod.qris,
-      status: PosTransactionStatus.lunas,
-      orderType: PosOrderType.takeaway,
-      source: PosTransactionSource.pos,
-      items: [
-        item('Es Kopi Susu Aren', 2, 18000),
-        item('Keripik Pisang', 1, 10000),
-      ],
-    ),
-    demo(
-      index: 3,
-      createdAt: at(0, 13, 5),
-      cashier: 'Siti Aminah',
-      customer: 'Rizky Ramadhan',
-      method: PosPaymentMethod.transfer,
-      status: PosTransactionStatus.lunas,
-      orderType: PosOrderType.takeaway,
-      source: PosTransactionSource.pos,
-      items: [
-        item(
-          'Bakmie Spesial Komplit',
-          1,
-          32000,
-          variant: 'Taburan Keju Mozzarella',
-        ),
-        item('Telur Gulung Original', 2, 10000),
-      ],
-      discount: 2000,
-      note: 'Transfer BCA, mohon dicek mutasi.',
-    ),
-    demo(
-      index: 4,
-      createdAt: at(0, 14, 20),
-      cashier: 'Siti Aminah',
-      customer: 'Pelanggan Dine-in',
-      method: PosPaymentMethod.debit,
-      status: PosTransactionStatus.lunas,
-      orderType: PosOrderType.dineIn,
-      source: PosTransactionSource.pos,
-      items: [
-        item('Telur Gulung Mozza', 3, 14000, note: 'Tanpa bumbu balado'),
-        item('Dimsum Mentai', 1, 24000, variant: 'Keju Mozzarella'),
-      ],
-      discount: 3000,
-    ),
-    demo(
-      index: 5,
-      createdAt: at(0, 15, 10),
-      cashier: 'Bambang Irawan',
-      customer: 'Pelanggan Takeaway',
-      method: PosPaymentMethod.tunai,
-      status: PosTransactionStatus.dibatalkan,
-      orderType: PosOrderType.takeaway,
-      source: PosTransactionSource.pos,
-      items: [
-        item('Dimsum Mentai', 1, 20000),
-        item('Es Kopi Susu Aren', 1, 18000),
-      ],
-      note: 'Dibatalkan karena pelanggan salah pesan.',
-    ),
-    demo(
-      index: 6,
-      createdAt: at(0, 15, 45),
-      cashier: 'Bambang Irawan',
-      customer: 'Pelanggan Takeaway',
-      method: PosPaymentMethod.qris,
-      status: PosTransactionStatus.refund,
-      orderType: PosOrderType.takeaway,
-      source: PosTransactionSource.pos,
-      items: [item('Es Teh Manis Jasmine', 3, 5000)],
-      note: 'Refund penuh via QRIS.',
-    ),
-    demo(
-      index: 7,
-      createdAt: at(1, 18, 10),
-      cashier: 'Bambang Irawan',
-      customer: 'Pelanggan Dine-in',
-      method: PosPaymentMethod.tunai,
-      status: PosTransactionStatus.lunas,
-      orderType: PosOrderType.dineIn,
-      source: PosTransactionSource.pos,
-      items: [
-        item('Bakmie Spesial Komplit', 2, 28000),
-        item('Es Teh Manis Jasmine', 2, 5000),
-      ],
-      cashReceived: 100000,
-      cashChange: 34000,
-    ),
-    demo(
-      index: 8,
-      createdAt: at(1, 19, 25),
-      cashier: 'Siti Aminah',
-      customer: 'Pelanggan Takeaway',
-      method: PosPaymentMethod.qris,
-      status: PosTransactionStatus.lunas,
-      orderType: PosOrderType.takeaway,
-      source: PosTransactionSource.pos,
-      items: [item('Telur Gulung Original', 4, 10000)],
-    ),
-    demo(
-      index: 9,
-      createdAt: at(2, 20, 0),
-      cashier: 'Siti Aminah',
-      customer: 'Pelanggan Dine-in',
-      method: PosPaymentMethod.transfer,
-      status: PosTransactionStatus.lunas,
-      orderType: PosOrderType.dineIn,
-      source: PosTransactionSource.pos,
-      items: [
-        item('Dimsum Mentai', 3, 20000),
-        item('Es Kopi Susu Aren', 1, 18000),
-      ],
-    ),
-    demo(
-      index: 10,
-      createdAt: at(1, 16, 30),
-      cashier: 'Pesanan Online',
-      customer: 'Rizky Ramadhan',
-      method: PosPaymentMethod.qris,
-      status: PosTransactionStatus.lunas,
-      orderType: PosOrderType.delivery,
-      source: PosTransactionSource.web,
-      items: [
-        item('Dimsum Mentai', 2, 20000),
-        item('Es Kopi Susu Aren', 1, 18000),
-      ],
-      shipping: 10000,
-    ),
-    demo(
-      index: 11,
-      createdAt: at(0, 16, 20),
-      cashier: 'Pesanan Online',
-      customer: 'Sari Wulandari',
-      method: PosPaymentMethod.tunai,
-      status: PosTransactionStatus.tertunda,
-      orderType: PosOrderType.pickup,
-      source: PosTransactionSource.web,
-      items: [
-        item('Telur Gulung Mozza', 2, 14000),
-        item('Es Teh Manis Jasmine', 1, 5000),
-      ],
-      note: 'Belum dibayar, menunggu konfirmasi kasir.',
-    ),
-    demo(
-      index: 12,
-      createdAt: at(2, 12, 5),
-      cashier: 'Pesanan Online',
-      customer: 'Dewi Lestari',
-      method: PosPaymentMethod.qris,
-      status: PosTransactionStatus.dibatalkan,
-      orderType: PosOrderType.delivery,
-      source: PosTransactionSource.web,
-      items: [item('Bakmie Spesial Komplit', 1, 28000)],
-      shipping: 8000,
-      note: 'Dibatalkan karena di luar jangkauan ojek.',
-    ),
-  ];
-}
-
-String transactionTotalLabel(PosTransaction transaction) => rp(transaction.total);

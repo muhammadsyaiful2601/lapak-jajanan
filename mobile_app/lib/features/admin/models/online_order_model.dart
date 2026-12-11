@@ -124,8 +124,22 @@ class OnlineOrder {
     this.distanceKm,
     this.estimatedDeliveryMinutes,
     this.rejectionReason,
+    this.id,
+    this.ticketCode,
+    this.driverName,
+    this.driverPlate,
   }) : assert(subtotalMenu >= 0),
        assert(deliveryFee >= 0);
+
+  /// ID baris `public.orders` (null untuk data pratinjau lokal).
+  final String? id;
+
+  /// `orders.ticket_code` asli, mis. `TKT-101` (null untuk data pratinjau).
+  final String? ticketCode;
+
+  /// Nama & pelat ojek yang ditugaskan, bila ada.
+  final String? driverName;
+  final String? driverPlate;
 
   final String orderNumber;
   final String customerName;
@@ -226,8 +240,116 @@ class OnlineOrder {
       paymentStatus: paymentStatus,
       status: nextStatus,
       timestamps: timestamps.recordTransition(nextStatus, changedAt),
+      id: id,
+      ticketCode: ticketCode,
+      driverName: driverName,
+      driverPlate: driverPlate,
     );
   }
+
+  /// Membangun [OnlineOrder] dari baris Supabase (`orders` + `order_items` +
+  /// `ojek_drivers`). Dipakai halaman kasir agar data yang diproses adalah
+  /// pesanan sungguhan, bukan data pratinjau.
+  factory OnlineOrder.fromSupabase(
+    Map<String, dynamic> row, {
+    List<Map<String, dynamic>> items = const [],
+  }) {
+    final rawItems = row['order_items'];
+    final itemRows = rawItems is List
+        ? rawItems.whereType<Map>()
+        : items.whereType<Map>();
+
+    final ojek = row['ojek_drivers'];
+    final ojekRow = ojek is Map
+        ? ojek
+        : (ojek is List && ojek.isNotEmpty ? ojek.first : null);
+
+    final ticket = (row['ticket_code'] ?? '').toString();
+    final status = _onlineStatusFromDb(row['order_status']);
+
+    return OnlineOrder(
+      id: row['id']?.toString(),
+      ticketCode: ticket.isEmpty ? null : ticket,
+      orderNumber: ticket.isEmpty ? '#-' : '#$ticket',
+      customerName: (row['customer_name'] ?? 'Pelanggan').toString(),
+      whatsappNumber: (row['customer_whatsapp'] ?? '-').toString(),
+      type: (row['order_type'] ?? '').toString() == 'PICKUP'
+          ? OnlineOrderType.pickup
+          : OnlineOrderType.delivery,
+      address: _optionalString(row['delivery_address']),
+      driverNote: null,
+      items: [
+        for (final item in itemRows)
+          OnlineOrderItem(
+            name: (item['menu_name'] ?? 'Menu').toString(),
+            quantity: _asInt(item['quantity'], fallback: 1),
+            unitPrice: _asInt(item['unit_price']),
+            toppings: _toppingNames(item['selected_toppings']),
+            kitchenNote: _optionalString(item['item_note']),
+          ),
+      ],
+      subtotalMenu: _asInt(row['subtotal_amount']),
+      deliveryFee: _asInt(row['shipping_fee']),
+      paymentMethod: (row['payment_method'] ?? '').toString() == 'QRIS'
+          ? OnlinePaymentMethod.qris
+          : OnlinePaymentMethod.cash,
+      paymentStatus: (row['payment_status'] ?? '').toString() == 'PAID'
+          ? OnlinePaymentStatus.lunas
+          : OnlinePaymentStatus.kasir,
+      status: status,
+      timestamps: StatusTimestamp(
+        createdAt: _asDate(row['created_at']) ?? DateTime.now(),
+        confirmedAt: _asDate(row['confirmed_at']),
+        processedAt: _asDate(row['processed_at']),
+        deliveredAt: _asDate(row['delivered_at']),
+        completedAt: _asDate(row['completed_at']),
+        rejectedAt: _asDate(row['rejected_at']),
+      ),
+      rejectionReason: _optionalString(row['rejection_reason']),
+      driverName: ojekRow == null ? null : _optionalString(ojekRow['name']),
+      driverPlate: ojekRow == null
+          ? null
+          : _optionalString(ojekRow['vehicle_plate']),
+    );
+  }
+}
+
+OnlineOrderStatus _onlineStatusFromDb(Object? value) {
+  return switch (value?.toString()) {
+    'DIPROSES' => OnlineOrderStatus.diproses,
+    'DIANTAR' => OnlineOrderStatus.diantar,
+    'SELESAI' => OnlineOrderStatus.selesai,
+    'DITOLAK' => OnlineOrderStatus.ditolak,
+    _ => OnlineOrderStatus.menungguKonfirmasi,
+  };
+}
+
+int _asInt(Object? value, {int fallback = 0}) {
+  if (value is int) return value;
+  if (value is num) return value.round();
+  if (value is String) return int.tryParse(value) ?? fallback;
+  return fallback;
+}
+
+DateTime? _asDate(Object? value) {
+  if (value == null) return null;
+  return DateTime.tryParse(value.toString())?.toLocal();
+}
+
+String? _optionalString(Object? value) {
+  final text = value?.toString().trim() ?? '';
+  return text.isEmpty ? null : text;
+}
+
+List<String> _toppingNames(Object? value) {
+  if (value is! List) return const [];
+  return [
+    for (final entry in value)
+      if (entry is Map)
+        (entry['topping_name'] ?? entry['name'] ?? '').toString()
+      else
+        entry.toString(),
+  ]..removeWhere((name) => name.trim().isEmpty);
 }
 
 String formatWibTime(DateTime dateTime) {
@@ -249,339 +371,4 @@ String formatRelativeDuration(DateTime dateTime, {DateTime? now}) {
     return '${difference.inHours} jam lalu';
   }
   return '${difference.inDays} hari lalu';
-}
-
-List<OnlineOrder> createDemoOnlineOrders({DateTime? now}) {
-  final referenceTime = now ?? DateTime.now();
-  return [
-    _demoOrder(
-      referenceTime: referenceTime,
-      orderNumber: '#KD-5091',
-      customerName: 'Nadia Paramita',
-      whatsappNumber: '0812-3456-7810',
-      type: OnlineOrderType.delivery,
-      address: 'Jl. Tebet Barat Dalam VIII No. 12, Jakarta Selatan',
-      driverNote: 'Rumah pagar hitam, hubungi saat tiba.',
-      distanceKm: 2.4,
-      estimatedDeliveryMinutes: 18,
-      items: const [
-        OnlineOrderItem(
-          name: 'Pentol Kuah Pedas',
-          quantity: 2,
-          unitPrice: 20000,
-          variations: ['Level pedas 2'],
-          toppings: ['Extra pentol'],
-          kitchenNote: 'Sambal dipisah.',
-        ),
-        OnlineOrderItem(
-          name: 'Es Teh Manis',
-          quantity: 1,
-          unitPrice: 7000,
-          variations: ['Less sugar'],
-        ),
-      ],
-      subtotalMenu: 47000,
-      deliveryFee: 10000,
-      paymentMethod: OnlinePaymentMethod.qris,
-      paymentStatus: OnlinePaymentStatus.lunas,
-      status: OnlineOrderStatus.menungguKonfirmasi,
-      ageMinutes: 4,
-    ),
-    _demoOrder(
-      referenceTime: referenceTime,
-      orderNumber: '#KD-5090',
-      customerName: 'Rafi Pratama',
-      whatsappNumber: '0813-8211-4502',
-      type: OnlineOrderType.pickup,
-      items: const [
-        OnlineOrderItem(
-          name: 'Mie Ayam Bakso',
-          quantity: 2,
-          unitPrice: 18000,
-          variations: ['Ukuran large'],
-          toppings: ['Extra bakso'],
-          kitchenNote: 'Satu porsi tanpa daun bawang.',
-        ),
-      ],
-      subtotalMenu: 36000,
-      deliveryFee: 0,
-      paymentMethod: OnlinePaymentMethod.cash,
-      paymentStatus: OnlinePaymentStatus.kasir,
-      status: OnlineOrderStatus.menungguKonfirmasi,
-      ageMinutes: 2,
-    ),
-    _demoOrder(
-      referenceTime: referenceTime,
-      orderNumber: '#KD-5089',
-      customerName: 'Siti Rahmawati',
-      whatsappNumber: '0857-1200-6789',
-      type: OnlineOrderType.delivery,
-      address: 'Apartemen Kalibata City Tower Flamboyan, unit 12-08',
-      driverNote: 'Titip di lobi jika tidak ada jawaban.',
-      distanceKm: 4.1,
-      estimatedDeliveryMinutes: 28,
-      items: const [
-        OnlineOrderItem(
-          name: 'Dimsum Mentai Bakar (4 Pcs)',
-          quantity: 2,
-          unitPrice: 24000,
-          toppings: ['Keju mozzarella'],
-        ),
-        OnlineOrderItem(
-          name: 'Es Kopi Susu Aren',
-          quantity: 1,
-          unitPrice: 18000,
-          variations: ['Less sugar', 'Normal ice'],
-        ),
-      ],
-      subtotalMenu: 66000,
-      deliveryFee: 14000,
-      paymentMethod: OnlinePaymentMethod.qris,
-      paymentStatus: OnlinePaymentStatus.lunas,
-      status: OnlineOrderStatus.diproses,
-      ageMinutes: 14,
-    ),
-    _demoOrder(
-      referenceTime: referenceTime,
-      orderNumber: '#KD-5088',
-      customerName: 'Hendra Gunawan',
-      whatsappNumber: '0819-4400-2201',
-      type: OnlineOrderType.pickup,
-      items: const [
-        OnlineOrderItem(
-          name: 'Keripik Pisang',
-          quantity: 3,
-          unitPrice: 12000,
-          variations: ['Rasa cokelat'],
-        ),
-      ],
-      subtotalMenu: 36000,
-      deliveryFee: 0,
-      paymentMethod: OnlinePaymentMethod.cash,
-      paymentStatus: OnlinePaymentStatus.kasir,
-      status: OnlineOrderStatus.diproses,
-      ageMinutes: 11,
-    ),
-    _demoOrder(
-      referenceTime: referenceTime,
-      orderNumber: '#KD-5087',
-      customerName: 'Dian Puspita',
-      whatsappNumber: '0812-9090-1010',
-      type: OnlineOrderType.delivery,
-      address: 'Jl. Cikoko Barat III No. 4, Pancoran',
-      driverNote: 'Masuk gang di samping minimarket.',
-      distanceKm: 3.2,
-      estimatedDeliveryMinutes: 22,
-      items: const [
-        OnlineOrderItem(
-          name: 'Mie Ayam Bakso',
-          quantity: 1,
-          unitPrice: 18000,
-          variations: ['Level pedas 1'],
-        ),
-        OnlineOrderItem(
-          name: 'Dimsum Mentai Bakar (4 Pcs)',
-          quantity: 1,
-          unitPrice: 24000,
-          kitchenNote: 'Saus mentai sedikit.',
-        ),
-      ],
-      subtotalMenu: 42000,
-      deliveryFee: 12000,
-      paymentMethod: OnlinePaymentMethod.qris,
-      paymentStatus: OnlinePaymentStatus.lunas,
-      status: OnlineOrderStatus.diantar,
-      ageMinutes: 42,
-    ),
-    _demoOrder(
-      referenceTime: referenceTime,
-      orderNumber: '#KD-5086',
-      customerName: 'Fajar Maulana',
-      whatsappNumber: '0856-7001-2299',
-      type: OnlineOrderType.pickup,
-      items: const [
-        OnlineOrderItem(
-          name: 'Telur Gulung Mozzarella',
-          quantity: 2,
-          unitPrice: 15000,
-          toppings: ['Saus sambal'],
-          kitchenNote: 'Saus dipisah.',
-        ),
-      ],
-      subtotalMenu: 30000,
-      deliveryFee: 0,
-      paymentMethod: OnlinePaymentMethod.cash,
-      paymentStatus: OnlinePaymentStatus.kasir,
-      status: OnlineOrderStatus.diantar,
-      ageMinutes: 35,
-    ),
-    _demoOrder(
-      referenceTime: referenceTime,
-      orderNumber: '#KD-5085',
-      customerName: 'Rizky Ramadhan',
-      whatsappNumber: '0812-7733-8456',
-      type: OnlineOrderType.delivery,
-      address: 'Jl. Prof. Dr. Soepomo No. 28, Tebet',
-      driverNote: 'Kirim ke resepsionis kantor.',
-      distanceKm: 1.8,
-      estimatedDeliveryMinutes: 14,
-      items: const [
-        OnlineOrderItem(
-          name: 'Bakmie Spesial Komplit',
-          quantity: 2,
-          unitPrice: 28000,
-          variations: ['Mie karet', 'Level pedas 1'],
-          toppings: ['Ekstra saus mentai'],
-        ),
-      ],
-      subtotalMenu: 56000,
-      deliveryFee: 8000,
-      paymentMethod: OnlinePaymentMethod.qris,
-      paymentStatus: OnlinePaymentStatus.lunas,
-      status: OnlineOrderStatus.selesai,
-      ageMinutes: 95,
-    ),
-    _demoOrder(
-      referenceTime: referenceTime,
-      orderNumber: '#KD-5084',
-      customerName: 'Maya Anindita',
-      whatsappNumber: '0813-9922-1840',
-      type: OnlineOrderType.pickup,
-      items: const [
-        OnlineOrderItem(
-          name: 'Es Kopi Susu Aren',
-          quantity: 2,
-          unitPrice: 18000,
-          variations: ['Less sugar', 'Normal ice'],
-        ),
-      ],
-      subtotalMenu: 36000,
-      deliveryFee: 0,
-      paymentMethod: OnlinePaymentMethod.cash,
-      paymentStatus: OnlinePaymentStatus.kasir,
-      status: OnlineOrderStatus.selesai,
-      ageMinutes: 72,
-    ),
-    _demoOrder(
-      referenceTime: referenceTime,
-      orderNumber: '#KD-5083',
-      customerName: 'Bima Saputra',
-      whatsappNumber: '0878-4550-9011',
-      type: OnlineOrderType.delivery,
-      address: 'Jl. Pengadegan Timur I No. 19, Pancoran',
-      driverNote: 'Alamat tidak ditemukan, pelanggan membatalkan.',
-      rejectionReason: 'Pelanggan meminta pembatalan sebelum pesanan diproses.',
-      distanceKm: 5.6,
-      estimatedDeliveryMinutes: 35,
-      items: const [
-        OnlineOrderItem(
-          name: 'Pentol Kuah Pedas',
-          quantity: 1,
-          unitPrice: 15000,
-          variations: ['Level pedas 3'],
-        ),
-      ],
-      subtotalMenu: 15000,
-      deliveryFee: 16000,
-      paymentMethod: OnlinePaymentMethod.cash,
-      paymentStatus: OnlinePaymentStatus.kasir,
-      status: OnlineOrderStatus.ditolak,
-      ageMinutes: 28,
-    ),
-    _demoOrder(
-      referenceTime: referenceTime,
-      orderNumber: '#KD-5082',
-      customerName: 'Dian Sastrowidjoyo',
-      whatsappNumber: '0811-2200-8940',
-      type: OnlineOrderType.delivery,
-      address: 'Jl. Tebet Raya No. 45, Jakarta Selatan',
-      driverNote: 'Pelanggan meminta pembatalan sebelum dapur memproses.',
-      rejectionReason: 'Pelanggan membatalkan pesanan melalui WhatsApp.',
-      distanceKm: 2.7,
-      estimatedDeliveryMinutes: 20,
-      items: const [
-        OnlineOrderItem(
-          name: 'Dimsum Mentai Bakar (4 Pcs)',
-          quantity: 1,
-          unitPrice: 24000,
-          toppings: ['Saus mentai pedas sedang'],
-          kitchenNote: 'Sendok plastik dan tisu.',
-        ),
-      ],
-      subtotalMenu: 24000,
-      deliveryFee: 10000,
-      paymentMethod: OnlinePaymentMethod.qris,
-      paymentStatus: OnlinePaymentStatus.lunas,
-      status: OnlineOrderStatus.ditolak,
-      ageMinutes: 19,
-    ),
-  ];
-}
-
-OnlineOrder _demoOrder({
-  required DateTime referenceTime,
-  required String orderNumber,
-  required String customerName,
-  required String whatsappNumber,
-  required OnlineOrderType type,
-  required List<OnlineOrderItem> items,
-  required int subtotalMenu,
-  required int deliveryFee,
-  required OnlinePaymentMethod paymentMethod,
-  required OnlinePaymentStatus paymentStatus,
-  required OnlineOrderStatus status,
-  required int ageMinutes,
-  String? address,
-  String? driverNote,
-  double? distanceKm,
-  int? estimatedDeliveryMinutes,
-  String? rejectionReason,
-}) {
-  final createdAt = referenceTime.subtract(Duration(minutes: ageMinutes));
-  final confirmedAt =
-      status == OnlineOrderStatus.menungguKonfirmasi ||
-          status == OnlineOrderStatus.ditolak
-      ? null
-      : createdAt.add(const Duration(minutes: 3));
-  final processedAt = switch (status) {
-    OnlineOrderStatus.diproses ||
-    OnlineOrderStatus.diantar ||
-    OnlineOrderStatus.selesai => createdAt.add(const Duration(minutes: 8)),
-    _ => null,
-  };
-  final deliveredAt = switch (status) {
-    OnlineOrderStatus.diantar ||
-    OnlineOrderStatus.selesai => createdAt.add(const Duration(minutes: 30)),
-    _ => null,
-  };
-
-  return OnlineOrder(
-    orderNumber: orderNumber,
-    customerName: customerName,
-    whatsappNumber: whatsappNumber,
-    type: type,
-    address: address,
-    driverNote: driverNote,
-    distanceKm: distanceKm,
-    estimatedDeliveryMinutes: estimatedDeliveryMinutes,
-    rejectionReason: rejectionReason,
-    items: items,
-    subtotalMenu: subtotalMenu,
-    deliveryFee: deliveryFee,
-    paymentMethod: paymentMethod,
-    paymentStatus: paymentStatus,
-    status: status,
-    timestamps: StatusTimestamp(
-      createdAt: createdAt,
-      confirmedAt: confirmedAt,
-      processedAt: processedAt,
-      deliveredAt: deliveredAt,
-      completedAt: status == OnlineOrderStatus.selesai
-          ? createdAt.add(const Duration(minutes: 38))
-          : null,
-      rejectedAt: status == OnlineOrderStatus.ditolak
-          ? createdAt.add(const Duration(minutes: 5))
-          : null,
-    ),
-  );
 }

@@ -8,7 +8,7 @@ import 'package:lapak_jajanan/data/services/supabase_service.dart';
 //
 // Mode dua jalur, konsisten dengan web_qr:
 // * Tanpa `--dart-define` Supabase → memakai data pratinjau (seed) dan
-//   perubahan hanya hidup di memori (mode demo).
+//   perubahan disimpan ke Supabase.
 // * Dengan Supabase → memuat data asli saat build dan menyimpan setiap
 //   perubahan ke tabel `locations`, `shipping_rates`, `ojek_drivers`.
 // ============================================================================
@@ -22,68 +22,6 @@ class AdminSettingsState {
     this.isLoading = false,
     this.loadError,
   });
-
-  /// Data pratinjau — meniru isi `database/seed.sql` untuk mode demo.
-  factory AdminSettingsState.demo() {
-    return AdminSettingsState(
-      locations: const [
-        LocationSettings(
-          id: 'demo-loc-1',
-          name: 'Lokasi Utama',
-          address: 'Jl. Merdeka No. 12',
-          openTime: '09:00',
-          closeTime: '21:00',
-          isOpen: true,
-        ),
-        LocationSettings(
-          id: 'demo-loc-2',
-          name: 'Pasar Kuliner',
-          address: 'Pasar Kuliner Blok B No. 5',
-          openTime: '10:00',
-          closeTime: '22:00',
-          isOpen: true,
-        ),
-      ],
-      rates: const [
-        ShippingRateSetting(
-          id: 'demo-rate-1',
-          zoneName: 'Zona 1 — Sekitar Lapak (0–1 km)',
-          fee: 5000,
-          isActive: true,
-        ),
-        ShippingRateSetting(
-          id: 'demo-rate-2',
-          zoneName: 'Zona 2 — Within Kelurahan (1–3 km)',
-          fee: 7000,
-          isActive: true,
-        ),
-        ShippingRateSetting(
-          id: 'demo-rate-3',
-          zoneName: 'Zona 3 — Luar Kelurahan (3–5 km)',
-          fee: 10000,
-          isActive: true,
-        ),
-      ],
-      drivers: const [
-        OjekDriverSetting(
-          id: 'demo-ojek-1',
-          name: 'Pak Budi',
-          whatsappNumber: '6281234567890',
-          vehiclePlate: 'AB 1234 CD',
-          isOnline: true,
-          isBusy: false,
-        ),
-        OjekDriverSetting(
-          id: 'demo-ojek-2',
-          name: 'Mas Rian',
-          whatsappNumber: '6289876543210',
-          vehiclePlate: 'AB 5678 EF',
-          isOnline: false,
-          isBusy: false,
-        ),
-      ],
-    );
-  }
 
   final List<LocationSettings> locations;
   final List<ShippingRateSetting> rates;
@@ -120,7 +58,7 @@ final adminSettingsProvider =
 class AdminSettingsController extends Notifier<AdminSettingsState> {
   @override
   AdminSettingsState build() {
-    final initial = AdminSettingsState.demo();
+    const initial = AdminSettingsState();
     if (AppConfig.isConfigured) {
       // Muat data asli dari Supabase tanpa menunda render awal halaman.
       Future.microtask(refresh);
@@ -149,7 +87,7 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
         isLoading: false,
       );
     } catch (error) {
-      // Pertahankan data pratinjau; banner di UI menawarkan mencoba lagi.
+      // Jangan mengganti data Supabase dengan data contoh saat koneksi gagal.
       state = state.copyWith(isLoading: false, loadError: '$error');
     }
   }

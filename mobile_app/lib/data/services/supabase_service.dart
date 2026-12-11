@@ -126,6 +126,40 @@ class SupabaseService {
         .toList(growable: false);
   }
 
+  /// Pesanan terbaru untuk kartu "Transaksi Terkini" di dashboard owner.
+  Future<List<Map<String, dynamic>>> fetchRecentOrders({int limit = 5}) async {
+    final rows = await _client
+        .from('orders')
+        .select('*, locations(name)')
+        .order('created_at', ascending: false)
+        .limit(limit);
+    return (rows as List)
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList(growable: false);
+  }
+
+  /// Menu paling laris pada rentang tanggal (hanya pesanan berbayar).
+  Future<List<Map<String, dynamic>>> fetchTopMenuItems({
+    required DateTime start,
+    required DateTime endExclusive,
+    int limit = 5,
+  }) async {
+    final rows = await _client
+        .from('order_items')
+        .select(
+          'menu_name, quantity, subtotal, '
+          'orders!inner(payment_status, created_at)',
+        )
+        .eq('orders.payment_status', 'PAID')
+        .gte('orders.created_at', start.toUtc().toIso8601String())
+        .lt('orders.created_at', endExclusive.toUtc().toIso8601String());
+    return (rows as List)
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList(growable: false);
+  }
+
   /// Buat pesanan baru beserta itemnya dan kembalikan kode tiketnya.
   ///
   /// Bila [order] tidak membawa kode tiket, generator `TKT-101` dipakai.
@@ -146,15 +180,13 @@ class SupabaseService {
 
     if (items.isNotEmpty) {
       final orderId = inserted['id'] as String;
-      await _client.from('order_items').insert(
-        items
-            .map(
-              (item) => item
-                  .copyWithOrderId(orderId)
-                  .toInsertMap(),
-            )
-            .toList(growable: false),
-      );
+      await _client
+          .from('order_items')
+          .insert(
+            items
+                .map((item) => item.copyWithOrderId(orderId).toInsertMap())
+                .toList(growable: false),
+          );
 
       // Ambil ulang agar model yang dikembalikan sudah memuat item pesanan.
       final refreshed = await _client
@@ -228,9 +260,8 @@ class SupabaseService {
         .stream(primaryKey: ['id'])
         .order('name')
         .map(
-          (rows) => rows
-              .map((row) => MenuModel.fromMap(row))
-              .toList(growable: false),
+          (rows) =>
+              rows.map((row) => MenuModel.fromMap(row)).toList(growable: false),
         );
   }
 
@@ -252,10 +283,7 @@ class SupabaseService {
   }
 
   Future<List<MenuCategoryModel>> fetchCategories() async {
-    final rows = await _client
-        .from('categories')
-        .select()
-        .order('sort_order');
+    final rows = await _client.from('categories').select().order('sort_order');
     return (rows as List)
         .whereType<Map>()
         .map((row) => MenuCategoryModel.fromMap(Map<String, dynamic>.from(row)))
@@ -351,8 +379,11 @@ class SupabaseService {
   }
 
   Future<OjekDriverModel?> fetchOjekDriver(String id) async {
-    final row =
-        await _client.from('ojek_drivers').select().eq('id', id).maybeSingle();
+    final row = await _client
+        .from('ojek_drivers')
+        .select()
+        .eq('id', id)
+        .maybeSingle();
     if (row == null) return null;
     return OjekDriverModel.fromMap(Map<String, dynamic>.from(row));
   }
@@ -364,10 +395,7 @@ class SupabaseService {
   }) async {
     await _client
         .from('ojek_drivers')
-        .update({
-          'is_online': ?isOnline,
-          'is_busy': ?isBusy,
-        })
+        .update({'is_online': ?isOnline, 'is_busy': ?isBusy})
         .eq('id', id);
   }
 
@@ -401,7 +429,12 @@ class SupabaseService {
     String id,
     Map<String, dynamic> values,
   ) async {
-    return _client.from('locations').update(values).eq('id', id).select().single();
+    return _client
+        .from('locations')
+        .update(values)
+        .eq('id', id)
+        .select()
+        .single();
   }
 
   /// Daftar tarif ongkir per zona (FR-A17), termasuk yang nonaktif agar
@@ -444,7 +477,12 @@ class SupabaseService {
     if (id == null) {
       return _client.from('ojek_drivers').insert(values).select().single();
     }
-    return _client.from('ojek_drivers').update(values).eq('id', id).select().single();
+    return _client
+        .from('ojek_drivers')
+        .update(values)
+        .eq('id', id)
+        .select()
+        .single();
   }
 
   /// Hapus ojek langganan dari daftar (pesanan lama tetap tersimpan).

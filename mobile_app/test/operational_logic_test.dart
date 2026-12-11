@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lapak_jajanan/core/logic/operational_logic.dart';
 import 'package:lapak_jajanan/data/models/admin_settings.dart';
-import 'package:lapak_jajanan/features/admin/admin_settings_controller.dart';
 
 // ============================================================================
 // Uji logika murni modul M2: jam operasional lokasi (FR-A16) serta tarif
@@ -302,17 +301,6 @@ void main() {
 
       expect(driver.availability, OjekAvailability.ready);
       expect(driver.waLink.toString(), 'https://wa.me/6281234567890');
-    });
-
-    test('data pratinjau meniru isi seed.sql', () {
-      final demo = AdminSettingsState.demo();
-
-      expect(demo.locations, hasLength(2));
-      expect(demo.rates, hasLength(3));
-      expect(demo.drivers, hasLength(2));
-      expect(demo.rates.first.fee, 5000);
-      expect(demo.drivers.first.whatsappNumber, '6281234567890');
-      expect(demo.drivers.last.isOnline, isFalse);
     });
   });
 }

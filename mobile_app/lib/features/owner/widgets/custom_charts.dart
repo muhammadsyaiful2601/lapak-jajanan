@@ -1,5 +1,7 @@
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+
+import 'package:material_ui/material_ui.dart';
+
 import '../../../core/theme/owner_theme.dart';
 import '../../../data/models/analytics_models.dart';
 
@@ -13,9 +15,7 @@ class SalesTrendAreaChart extends StatelessWidget {
     return SizedBox(
       height: 230,
       width: double.infinity,
-      child: CustomPaint(
-        painter: _SalesAreaPainter(data),
-      ),
+      child: CustomPaint(painter: _SalesAreaPainter(data)),
     );
   }
 }
@@ -44,7 +44,11 @@ class _SalesAreaPainter extends CustomPainter {
     final labels = ['Rp 9 Jt', 'Rp 6 Jt', 'Rp 3 Jt', 'Rp 0'];
     for (int i = 0; i < labels.length; i++) {
       final y = topPad + (chartH / 3) * i;
-      canvas.drawLine(Offset(leftPad, y), Offset(size.width - rightPad, y), gridPaint);
+      canvas.drawLine(
+        Offset(leftPad, y),
+        Offset(size.width - rightPad, y),
+        gridPaint,
+      );
 
       textPainter.text = TextSpan(
         text: labels[i],
@@ -69,13 +73,18 @@ class _SalesAreaPainter extends CustomPainter {
       textPainter.text = TextSpan(
         text: data[i].isPeak ? '${data[i].dayLabel} ★' : data[i].dayLabel,
         style: TextStyle(
-          color: data[i].isPeak ? OwnerColors.primary : OwnerColors.onSurfaceVariant,
+          color: data[i].isPeak
+              ? OwnerColors.primary
+              : OwnerColors.onSurfaceVariant,
           fontSize: 11,
           fontWeight: data[i].isPeak ? FontWeight.bold : FontWeight.w500,
         ),
       );
       textPainter.layout();
-      textPainter.paint(canvas, Offset(x - textPainter.width / 2, topPad + chartH + 8));
+      textPainter.paint(
+        canvas,
+        Offset(x - textPainter.width / 2, topPad + chartH + 8),
+      );
     }
 
     final grossAreaPath = Path()..moveTo(grossPoints.first.dx, topPad + chartH);
@@ -112,7 +121,8 @@ class _SalesAreaPainter extends CustomPainter {
       ..strokeWidth = 3
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
-    final grossPath = Path()..moveTo(grossPoints.first.dx, grossPoints.first.dy);
+    final grossPath = Path()
+      ..moveTo(grossPoints.first.dx, grossPoints.first.dy);
     for (int i = 1; i < grossPoints.length; i++) {
       grossPath.lineTo(grossPoints[i].dx, grossPoints[i].dy);
     }
@@ -121,7 +131,11 @@ class _SalesAreaPainter extends CustomPainter {
     for (int i = 0; i < grossPoints.length; i++) {
       final p = grossPoints[i];
       if (data[i].isPeak) {
-        canvas.drawCircle(p, 11, Paint()..color = OwnerColors.primary.withValues(alpha: 0.18));
+        canvas.drawCircle(
+          p,
+          11,
+          Paint()..color = OwnerColors.primary.withValues(alpha: 0.18),
+        );
         canvas.drawCircle(p, 6, Paint()..color = OwnerColors.primary);
         canvas.drawCircle(p, 2.5, Paint()..color = Colors.white);
       } else {
@@ -217,7 +231,8 @@ class _DonutPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final strokeWidth = size.width * 0.14;
-    final rect = Offset(strokeWidth / 2, strokeWidth / 2) &
+    final rect =
+        Offset(strokeWidth / 2, strokeWidth / 2) &
         Size(size.width - strokeWidth, size.height - strokeWidth);
 
     final bgPaint = Paint()
@@ -232,7 +247,13 @@ class _DonutPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
 
     canvas.drawArc(rect, 0, math.pi * 2, false, bgPaint);
-    canvas.drawArc(rect, -math.pi / 2, math.pi * 2 * primaryRatio, false, fgPaint);
+    canvas.drawArc(
+      rect,
+      -math.pi / 2,
+      math.pi * 2 * primaryRatio,
+      false,
+      fgPaint,
+    );
   }
 
   @override

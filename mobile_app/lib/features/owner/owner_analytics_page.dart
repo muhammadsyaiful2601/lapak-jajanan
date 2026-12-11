@@ -5,7 +5,9 @@ import 'package:lapak_jajanan/features/owner/owner_analytics_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 class OwnerAnalyticsPage extends ConsumerWidget {
-  const OwnerAnalyticsPage({super.key});
+  const OwnerAnalyticsPage({super.key, this.title = 'Analitik Owner'});
+
+  final String title;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -23,7 +25,7 @@ class OwnerAnalyticsPage extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Analitik Owner',
+                  title,
                   style: theme.textTheme.headlineSmall,
                 ),
               ),
@@ -55,10 +57,6 @@ class OwnerAnalyticsPage extends ConsumerWidget {
             ),
           ],
           const SizedBox(height: 12),
-          if (state.isPreview)
-            const _PreviewNotice()
-          else
-            const SizedBox.shrink(),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -237,24 +235,6 @@ class _BestSellingCard extends StatelessWidget {
                   ),
                 ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PreviewNotice extends StatelessWidget {
-  const _PreviewNotice();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Card(
-      child: ListTile(
-        leading: Icon(Icons.info_outline),
-        title: Text('Data pratinjau'),
-        subtitle: Text(
-          'Contoh laporan ditampilkan. Hubungkan Supabase untuk memuat '
-          'transaksi sebenarnya.',
         ),
       ),
     );

@@ -8,12 +8,15 @@ Aplikasi Flutter untuk aktor Admin dan Owner Lapak Jajanan.
 flutter pub get
 flutter test
 flutter analyze
-flutter run \
-  --dart-define=SUPABASE_URL=https://xxxx.supabase.co \
-  --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
+
+# Isi .env (lihat .env.example) lalu:
+./run.sh      # Linux/macOS
+.\run.ps1     # Windows PowerShell
 ```
 
-Aplikasi tetap bisa dibuka tanpa kredensial; halaman admin memakai data preview lokal. Kredensial dibaca lewat `--dart-define`, tidak disimpan di kode.
+Atau manual: `flutter run --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_PUBLISHABLE_KEY=...`.
+
+Kredensial Supabase wajib diisi di `.env` dan aplikasi dijalankan melalui `run.sh` atau `run.ps1`. Tanpa konfigurasi, aplikasi menampilkan pesan konfigurasi dan tidak memuat data demo. Halaman `/login` memakai Supabase Auth; akun staf wajib memiliki `app_metadata.role` = `admin` atau `owner` (lihat `docs/01_panduan_setup.md`).
 
 Persyaratan Dart SDK: `^3.13.0` (termasuk Flutter dengan Dart 3.13 atau lebih baru).
 
@@ -32,4 +35,4 @@ Persyaratan Dart SDK: `^3.13.0` (termasuk Flutter dengan Dart 3.13 atau lebih ba
 | `/pos` | Kasir walk-in | FR-A10–A15 |
 | `/owner` | Laporan & monitoring owner | FR-O01–O10 |
 
-Lima halaman admin mengikuti referensi portal operasional dan memiliki layout responsif untuk ponsel maupun layar lebar. Formulir, filter, toggle, dan aksi CRUD saat ini berjalan pada data preview lokal; perubahan belum disimpan ke Supabase. Halaman pesanan, POS, dan owner masih berupa placeholder.
+Menu, kategori, topping, lokasi, tarif ongkir, ojek, pesanan online, transaksi POS, dan laporan owner mengambil data dari Supabase.

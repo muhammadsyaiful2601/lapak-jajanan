@@ -11,7 +11,7 @@ cp .env.example .env
 npm run dev
 ```
 
-Tanpa `.env`, halaman tetap bisa dibuka dalam **mode preview** memakai data contoh dari `src/data/mockCatalog.ts`.
+Konfigurasi Supabase wajib tersedia di `.env`. Tanpa konfigurasi, aplikasi menampilkan status bahwa data belum dimuat dan tidak memakai katalog contoh.
 
 ### Slicing UI Katalog, Topping & Keranjang (minggu 1)
 - Hero katalog + deteksi lokasi dari QR (`?location=`), pencarian, dan tab kategori.

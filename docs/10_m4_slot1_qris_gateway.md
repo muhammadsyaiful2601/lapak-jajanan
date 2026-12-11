@@ -64,8 +64,7 @@ setelah menyimpan order tanpa memanggil Midtrans.
 
 | File | Perubahan |
 | :--- | :--- |
-| `database/database_schema.sql` | Kolom gateway pada `orders`, perluasan `payment_status`, index gateway |
-| `database/payment_gateway.sql` | Migrasi idempoten untuk project Supabase yang sudah berjalan |
+| `database/database_schema.sql` | Skema lengkap, termasuk kolom gateway pada `orders`, index, RLS, dan fungsi database |
 
 Kolom baru pada `orders`:
 
@@ -138,33 +137,15 @@ validasi server, sedangkan webhook dijaga signature Midtrans.
 
 ## 5. Setup database
 
-Untuk project baru, jalankan berurutan:
+Untuk project baru maupun yang sudah berjalan, jalankan satu file di SQL Editor:
 
 ```text
 database/database_schema.sql
-database/rls_policies.sql
-database/seed.sql
 ```
 
-Untuk project yang **sudah berjalan**, jalankan ulang:
-
-```sql
--- SQL Editor Supabase
--- 1) Skema terbaru (idempoten): memastikan kolom slug, payment gateway, index.
-database/database_schema.sql
-```
-
-Jika skema project sudah mutakhir (mis. kolom `slug` sudah ada) dan hanya perlu
-kolom pembayaran, gunakan migrasi fokus:
-
-```sql
-database/payment_gateway.sql
-```
-
-Kedua file aman dijalankan berulang (`ADD COLUMN IF NOT EXISTS`, `DROP CONSTRAINT
-IF EXISTS`).
-
----
+File tersebut mencakup tabel, kolom QRIS, status penolakan, RLS, Realtime,
+index, dan fungsi kode tiket. Aman dijalankan ulang pada project yang skemanya
+sudah ada.
 
 ## 6. Deploy Edge Functions
 
@@ -364,7 +345,7 @@ berfungsi sebagai kunci akses.
 | Webhook 404 | `gateway_order_id` tidak cocok; pastikan migrasi kolom sudah dijalankan |
 | QR tidak muncul | `qr_string`/`qr_url` kosong; cek respons Midtrans di log function |
 | CORS error | Set `APP_ORIGIN` ke origin frontend, atau biarkan default `*` untuk dev |
-| Pesanan CASH gagal dibuat | Pastikan `create-online-order` sudah dideploy dan `database/payment_gateway.sql` dijalankan |
+| Pesanan CASH gagal dibuat | Pastikan `create-online-order` sudah dideploy dan `database/database_schema.sql` dijalankan |
 | QR kedaluwarsa tapi status masih PENDING | Webhook `expire` belum masuk; klik “Cek Status” atau cek Notification URL |
 
 ---

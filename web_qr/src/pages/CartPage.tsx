@@ -2,15 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { MenuDetailSheet } from '../components/catalog/MenuDetailSheet'
 import { useCart } from '../context/useCart'
-import {
-  mockMenus,
-  mockToppings,
-  toCatalogMenu,
-  type CatalogMenu,
-} from '../data/mockCatalog'
+import { toCatalogMenu, type CatalogMenu } from '../data/catalogMenu'
 import { getLocationLabel } from '../lib/location'
 import { calculatePb1 } from '../lib/pricing'
-import { formatRupiah, isSupabaseConfigured, supabase } from '../lib/supabase'
+import { formatRupiah, supabase } from '../lib/supabase'
 import type { CartItem, CartMenuSnapshot, Menu, Topping } from '../types'
 
 function snapshotOf(menu: CatalogMenu): CartMenuSnapshot {
@@ -141,12 +136,8 @@ function ArrowIcon() {
 export function CartPage() {
   const { items, subtotal, totalQuantity, addItem, removeItem, changeQuantity, clear } = useCart()
   const [editing, setEditing] = useState<CartItem | null>(null)
-  const [toppings, setToppings] = useState<Topping[]>(() =>
-    isSupabaseConfigured ? [] : mockToppings,
-  )
-  const [catalog, setCatalog] = useState<CatalogMenu[]>(() =>
-    isSupabaseConfigured ? [] : mockMenus,
-  )
+  const [toppings, setToppings] = useState<Topping[]>([])
+  const [catalog, setCatalog] = useState<CatalogMenu[]>([])
 
   useEffect(() => {
     if (!supabase) return
