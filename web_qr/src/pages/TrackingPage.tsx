@@ -32,7 +32,7 @@ const STEP_META: Record<
   },
   DIANTAR: {
     title: 'Diantar Kurir',
-    description: 'Kurir: Budi Santoso • Honda Beat B 4120 SNF (1.2 km lagi)',
+    description: 'Pesanan sedang diantar oleh ojek langganan.',
     time: '12:45 WIB',
     icon: 'two_wheeler',
   },
@@ -46,6 +46,8 @@ const STEP_META: Record<
 
 const WA_NUMBER = '+62 813-8899-2345'
 const WA_DIGITS = '6281388992345'
+
+type RealtimeState = 'connecting' | 'live' | 'offline'
 
 const DEMO_ITEMS: TrackingOrderItem[] = [
   {
@@ -85,6 +87,43 @@ function formatWibTime(value: string | null): string {
   return `${hhmm} WIB`
 }
 
+function statusTimestamp(order: TrackingOrder, status: OrderStatus): string {
+  switch (status) {
+    case 'MENUNGGU_KONFIRMASI':
+      return formatWibTime(order.created_at)
+    case 'DIPROSES':
+      return formatWibTime(order.processed_at ?? order.confirmed_at)
+    case 'DIANTAR':
+      return order.order_type === 'PICKUP'
+        ? 'Siap diambil'
+        : formatWibTime(order.delivered_at)
+    case 'SELESAI':
+      return formatWibTime(order.completed_at)
+  }
+}
+
+function statusDescription(
+  order: TrackingOrder,
+  status: OrderStatus,
+): string {
+  if (status === 'DIANTAR') {
+    if (order.order_type === 'PICKUP') {
+      return `Siap diambil di ${order.location_name ?? 'gerai Lapak Jajan'}.`
+    }
+    if (order.ojek) {
+      return `Kurir: ${order.ojek.name}${
+        order.ojek.vehicle_plate ? ` • ${order.ojek.vehicle_plate}` : ''
+      }`
+    }
+    return 'Pesanan akan diantar kurir setelah selesai disiapkan.'
+  }
+  return STEP_META[status].description
+}
+
+function waDigits(value?: string | null): string {
+  return (value ?? '').replace(/\D/g, '')
+}
+
 export function TrackingPage() {
   const { ticketCode = '' } = useParams()
   const navigate = useNavigate()
@@ -95,6 +134,10 @@ export function TrackingPage() {
   const [orderItems, setOrderItems] = useState<TrackingOrderItem[]>([])
   const [loading, setLoading] = useState(!isDemoPreview)
   const [pageError, setPageError] = useState('')
+  const [realtime, setRealtime] = useState<RealtimeState>(
+    isDemoPreview ? 'offline' : 'connecting',
+  )
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
 
   const load = useCallback(
     async (silent = false) => {
@@ -109,6 +152,7 @@ export function TrackingPage() {
         setOrder(result.order)
         setOrderItems(result.items)
         setPageError('')
+        setLastUpdated(new Date())
       } catch (caught) {
         if (!silent) {
           setPageError(
@@ -138,25 +182,63 @@ export function TrackingPage() {
     return () => window.clearInterval(timer)
   }, [isDemoPreview, orderStatus, load])
 
+  // Realtime opsional: pembaruan status langsung tanpa menunggu polling.
+  // Bila RLS/realtime tidak tersedia, polling 8 detik tetap menjadi cadangan.
+  const orderId = order?.id
+  useEffect(() => {
+    if (isDemoPreview || !supabase || !ticketCode) return
+    const client = supabase
+
+    const channel = client
+      .channel(`lapak-order-${ticketCode}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'orders',
+          filter: `ticket_code=eq.${ticketCode}`,
+        },
+        () => {
+          void load(true)
+        },
+      )
+      .on(
+        'postgres_changes',
+        orderId
+          ? {
+              event: '*',
+              schema: 'public',
+              table: 'order_items',
+              filter: `order_id=eq.${orderId}`,
+            }
+          : { event: '*', schema: 'public', table: 'order_items' },
+        () => {
+          void load(true)
+        },
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') setRealtime('live')
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setRealtime('offline')
+        }
+      })
+
+    return () => {
+      void client.removeChannel(channel)
+    }
+  }, [isDemoPreview, ticketCode, orderId, load])
+
   const currentIndex = order ? Math.max(0, STATUS_FLOW.indexOf(order.order_status)) : 0
-  const displayTicket = ticketCode || '#KD-5082'
+  const displayTicket = order?.ticket_code || ticketCode || 'TKT-101'
   const isPaid = order?.payment_status === 'PAID'
   const isExpired = order?.payment_status === 'EXPIRED'
   const isFailed =
     order?.payment_status === 'FAILED' || order?.payment_status === 'REFUNDED'
   const isQrisPending =
     order?.payment_method === 'QRIS' && order?.payment_status === 'PENDING'
-
-  function copyTicket() {
-    void navigator.clipboard
-      ?.writeText(displayTicket)
-      .then(() => show('ID pesanan berhasil disalin.'))
-      .catch(() => show('ID pesanan tidak dapat disalin.'))
-  }
-
-  function openWhatsApp() {
-    window.open(`https://wa.me/${WA_DIGITS}`, '_blank', 'noopener')
-  }
+  const isDelivery = order?.order_type !== 'PICKUP'
+  const ojek = order?.ojek ?? null
 
   const total = order ? Number(order.total_amount) : 68300
   const subtotal = order ? Number(order.subtotal_amount) : 53000
@@ -165,38 +247,41 @@ export function TrackingPage() {
     order?.pb1_amount ?? Math.max(0, total - subtotal - shipping),
   )
 
-  const itemsToDisplay = isDemoPreview ? DEMO_ITEMS : orderItems
+  const itemsToDisplay = isDemoPreview
+    ? DEMO_ITEMS
+    : orderItems.length > 0
+      ? orderItems
+      : []
+
+  const realtimeLabel = isDemoPreview
+    ? 'Preview'
+    : realtime === 'live'
+      ? 'Live'
+      : realtime === 'connecting'
+        ? 'Menghubungkan'
+        : 'Polling 8 detik'
+
+  function copyTicket() {
+    void navigator.clipboard
+      ?.writeText(displayTicket)
+      .then(() => show('ID pesanan berhasil disalin.'))
+      .catch(() => show('ID pesanan tidak dapat disalin.'))
+  }
+
+  function openWhatsApp(phone?: string, message?: string) {
+    const target = waDigits(phone) || WA_DIGITS
+    const text = message ? `?text=${encodeURIComponent(message)}` : ''
+    window.open(`https://wa.me/${target}${text}`, '_blank', 'noopener')
+  }
 
   function stepTime(status: OrderStatus): string {
     if (isDemoPreview || !order) return STEP_META[status].time
-    switch (status) {
-      case 'MENUNGGU_KONFIRMASI':
-        return formatWibTime(order.created_at)
-      case 'DIPROSES':
-        return formatWibTime(order.processed_at ?? order.confirmed_at)
-      case 'DIANTAR':
-        return order.order_type === 'PICKUP'
-          ? 'Siap diambil'
-          : formatWibTime(order.delivered_at)
-      case 'SELESAI':
-        return formatWibTime(order.completed_at)
-    }
+    return statusTimestamp(order, status)
   }
 
   function stepDescription(status: OrderStatus): string {
     if (isDemoPreview || !order) return STEP_META[status].description
-    if (status === 'DIANTAR') {
-      if (order.order_type === 'PICKUP') {
-        return `Siap diambil di ${order.location_name ?? 'gerai Lapak Jajan'}.`
-      }
-      if (order.ojek) {
-        return `Kurir: ${order.ojek.name}${
-          order.ojek.vehicle_plate ? ` • ${order.ojek.vehicle_plate}` : ''
-        }`
-      }
-      return 'Pesanan akan diantar kurir setelah selesai disiapkan.'
-    }
-    return STEP_META[status].description
+    return statusDescription(order, status)
   }
 
   return (
@@ -239,10 +324,10 @@ export function TrackingPage() {
             <button
               type="button"
               className="c-wide-button soft c-mt-8"
-              onClick={() => navigate('/')}
+              onClick={() => navigate('/riwayat')}
             >
-              <Icon name="restaurant_menu" />
-              Kembali ke Katalog
+              <Icon name="history" />
+              Buka Riwayat Pesanan
             </button>
           </section>
         )}
@@ -336,6 +421,13 @@ export function TrackingPage() {
                 </div>
               </div>
 
+              {isDelivery && order?.delivery_address && (
+                <p className="c-detail-line" style={{ marginTop: 10 }}>
+                  <Icon name="location_on" />
+                  <span>{order.delivery_address}</span>
+                </p>
+              )}
+
               <div className="c-eta-box">
                 <Icon name="schedule" />
                 <div>
@@ -343,12 +435,33 @@ export function TrackingPage() {
                   <strong>
                     {order?.order_type === 'PICKUP'
                       ? `${order.location_name ?? 'Gerai Lapak Jajanan'} • ~15-20 Menit`
-                      : '~20-25 Menit'}
+                      : order
+                        ? order.order_status.replaceAll('_', ' ')
+                        : '~20-25 Menit'}
                   </strong>
                 </div>
                 <span className="c-dot" />
               </div>
             </section>
+
+            {isDelivery && (
+              <section className="c-ojek-card">
+                <span className="c-circle-icon lg" style={{ background: '#2e7d32' }}>
+                  <Icon name="two_wheeler" />
+                </span>
+                <div className="c-ojek-main">
+                  <span className="c-ojek-tag">
+                    {ojek ? 'OJEK LANGGANAN BERTUGAS' : 'OJEK LANGGANAN'}
+                  </span>
+                  <h3>{ojek ? ojek.name : 'Menunggu penugasan ojek'}</h3>
+                  <p>
+                    {ojek
+                      ? ojek.vehicle_plate || 'Tanpa plat'
+                      : 'Admin akan menugaskan ojek setelah pesanan dikonfirmasi.'}
+                  </p>
+                </div>
+              </section>
+            )}
 
             <section className="c-wa-card">
               <span className="c-circle-icon lg" style={{ background: '#2e7d32' }}>
@@ -358,7 +471,16 @@ export function TrackingPage() {
                 <span className="c-wa-tag">TERKIRIM OTOMATIS</span>
                 <h3>Struk Resmi Digital via WhatsApp</h3>
                 <p>Struk rincian biaya dan nomor pesanan telah dikirim ke {WA_NUMBER}.</p>
-                <button type="button" className="c-wa-button" onClick={openWhatsApp}>
+                <button
+                  type="button"
+                  className="c-wa-button"
+                  onClick={() =>
+                    openWhatsApp(
+                      WA_DIGITS,
+                      `Halo Lapak Jajan, saya ingin menanyakan pesanan ${displayTicket}.`,
+                    )
+                  }
+                >
                   <Icon name="forum" />
                   Buka Obrolan WhatsApp Gerai
                 </button>
@@ -369,8 +491,19 @@ export function TrackingPage() {
               <h3>
                 <Icon name="timeline" />
                 <span>Pelacakan Pesanan</span>
-                <span className="c-badge green tiny">Live Update</span>
+                <span className="c-badge green tiny">{realtimeLabel}</span>
               </h3>
+
+              <p className="c-live-note">
+                <span className={`c-live-dot ${realtime}`} />
+                {realtimeLabel}
+                {lastUpdated
+                  ? ` • diperbarui ${lastUpdated.toLocaleTimeString('id-ID', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}`
+                  : ' • menunggu data'}
+              </p>
 
               {STATUS_FLOW.map((status, index) => {
                 const state = index < currentIndex ? 'done' : index === currentIndex ? 'active' : 'pending'
@@ -400,7 +533,11 @@ export function TrackingPage() {
             <section className="c-track-card">
               <div className="c-menu-head">
                 <h3>Rincian Menu</h3>
-                <span>{itemsToDisplay.length} Produk</span>
+                <span>
+                  {itemsToDisplay.length > 0
+                    ? `${itemsToDisplay.length} Produk`
+                    : 'Belum ada item'}
+                </span>
               </div>
 
               {itemsToDisplay.map((item, index) => (
@@ -411,6 +548,7 @@ export function TrackingPage() {
                     {item.selected_toppings.length > 0
                       ? ` (${item.selected_toppings.join(', ')})`
                       : ''}
+                    {item.item_note ? ` • ${item.item_note}` : ''}
                   </span>
                   <span className="c-price">{formatRupiah(Number(item.subtotal))}</span>
                 </div>

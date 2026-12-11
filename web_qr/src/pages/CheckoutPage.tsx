@@ -8,6 +8,7 @@ import { getLocationLabel, getLocationSelector } from '../lib/location'
 import { createOnlineOrder } from '../lib/payments'
 import { calculatePb1 } from '../lib/pricing'
 import { formatRupiah, supabase } from '../lib/supabase'
+import { generateTicketCode } from '../lib/ticketCode'
 import type { Location, ShippingRate } from '../types'
 import '../customer.css'
 
@@ -15,8 +16,22 @@ type OrderType = 'DELIVERY' | 'PICKUP'
 type PaymentMethod = 'CASH' | 'QRIS'
 type LocationState = 'initial' | 'loading' | 'found' | 'shared' | 'failed'
 
-function createTicketCode() {
-  return `TKT-${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`
+const CONTACT_KEY = 'lapak-jajanan-customer-contact'
+
+interface SavedContact {
+  name?: string
+  whatsapp?: string
+}
+
+/** Identitas pelanggan dari kunjungan sebelumnya (localStorage). */
+function readSavedContact(): SavedContact {
+  try {
+    const raw = localStorage.getItem(CONTACT_KEY)
+    if (!raw) return {}
+    return JSON.parse(raw) as SavedContact
+  } catch {
+    return {}
+  }
 }
 
 function phoneDigits(value: string) {
@@ -46,8 +61,8 @@ export function CheckoutPage() {
   const [pickupLocationError, setPickupLocationError] = useState('')
   const [orderType, setOrderType] = useState<OrderType>('DELIVERY')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH')
-  const [customerName, setCustomerName] = useState('')
-  const [whatsapp, setWhatsapp] = useState('')
+  const [customerName, setCustomerName] = useState(() => readSavedContact().name ?? '')
+  const [whatsapp, setWhatsapp] = useState(() => readSavedContact().whatsapp ?? '')
   const [deliveryAddress, setDeliveryAddress] = useState('')
   const [locationState, setLocationState] = useState<LocationState>('initial')
   const [coordinates, setCoordinates] = useState<{
@@ -58,9 +73,20 @@ export function CheckoutPage() {
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
-  // Kode tiket dibuat di awal agar bisa ditampilkan pada panel pickup.
-  const [ticketCode] = useState(createTicketCode)
+  // Kode tiket dibuat otomatis (TKT-101, TKT-102, ...) saat halaman dibuka.
+  const [ticketCode, setTicketCode] = useState('')
 
+  useEffect(() => {
+    let cancelled = false
+    void generateTicketCode(supabase).then((code) => {
+      if (!cancelled) setTicketCode(code)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Isi ulang identitas pelanggan dilakukan lewat nilai awal useState di atas.
   useEffect(() => {
     if (!supabase) return
 
@@ -248,6 +274,10 @@ export function CheckoutPage() {
         })),
       })
 
+      localStorage.setItem(
+        CONTACT_KEY,
+        JSON.stringify({ name: customerName.trim(), whatsapp: whatsapp.trim() }),
+      )
       clear()
       if (paymentMethod === 'QRIS') {
         navigate(`/pay/${result.order.ticket_code}`, { replace: true })
@@ -582,7 +612,8 @@ export function CheckoutPage() {
                 </p>
               </div>
               <p className="c-pickup-note">
-                Tunjukkan nomor pesanan {ticketCode} kepada kasir saat mengambil pesanan.
+                Tunjukkan nomor pesanan {ticketCode || 'TKT-...'} kepada kasir saat mengambil
+                pesanan.
               </p>
             </div>
           )}

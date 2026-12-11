@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/data/services/supabase_service.dart';
 import 'package:lapak_jajanan/features/admin/outlet_model.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class OutletConfigurationPage extends StatefulWidget {
   const OutletConfigurationPage({super.key, required this.outlet});
@@ -337,7 +340,7 @@ class _OutletConfigurationPageState extends State<OutletConfigurationPage> {
     _hasChanges = false;
   }
 
-  void _saveOutlet() {
+  Future<void> _saveOutlet() async {
     setState(() {
       _outlet
         ..name = _nameController.text.trim()
@@ -350,6 +353,33 @@ class _OutletConfigurationPageState extends State<OutletConfigurationPage> {
         ..isOpen = _isOpen;
       _hasChanges = false;
     });
+    if (AppConfig.isConfigured) {
+      try {
+        await SupabaseService(Supabase.instance.client).updateLocationOperation(
+          _outlet.name,
+          isOpen: _outlet.isOpen,
+          openTime: '${_outlet.openTime}:00',
+          closeTime: '${_outlet.closeTime}:00',
+          address: _outlet.address,
+        );
+      } on Object catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal menyimpan lokasi ke Supabase: $error')),
+        );
+        return;
+      }
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          AppConfig.isConfigured
+              ? 'Perubahan gerai disimpan dan diperbarui realtime.'
+              : 'Perubahan gerai disimpan sebagai preview lokal.',
+        ),
+      ),
+    );
     context.pop(_outlet);
   }
 

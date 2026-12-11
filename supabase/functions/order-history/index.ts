@@ -30,6 +30,10 @@ interface HistoryOrderRow {
   created_at: string
   paid_at: string | null
   locations: { name: string } | Array<{ name: string }> | null
+  ojek_drivers:
+    | { name: string; vehicle_plate: string | null }
+    | Array<{ name: string; vehicle_plate: string | null }>
+    | null
 }
 
 interface HistoryItemRow {
@@ -117,6 +121,7 @@ Deno.serve(async (req) => {
           'created_at',
           'paid_at',
           'locations(name)',
+          'ojek_drivers(name, vehicle_plate)',
         ].join(', '),
       )
       .in('customer_whatsapp', candidates)
@@ -152,6 +157,7 @@ Deno.serve(async (req) => {
 
     const orders = rows.map((row) => {
       const location = singleRelation(row.locations)
+      const ojek = singleRelation(row.ojek_drivers)
       return {
         id: row.id,
         ticket_code: row.ticket_code,
@@ -170,6 +176,12 @@ Deno.serve(async (req) => {
         created_at: row.created_at,
         paid_at: row.paid_at,
         location_name: location?.name ?? null,
+        ojek: ojek
+          ? {
+              name: ojek.name,
+              vehicle_plate: ojek.vehicle_plate,
+            }
+          : null,
       }
     })
 
