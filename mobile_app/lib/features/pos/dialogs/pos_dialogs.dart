@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
 
 import '../models/pos_models.dart';
+import '../models/pos_transaction.dart';
+import '../services/receipt_pdf_service.dart';
 import '../widgets/pos_shared.dart';
 
 class PosCustomizeDialog extends StatefulWidget {
@@ -609,6 +611,7 @@ class PosReceiptDialog extends StatelessWidget {
   final bool dineIn;
   final String tableNumber;
   final String guestName;
+  final PosTransaction? transaction;
   final VoidCallback onNewTransaction;
 
   const PosReceiptDialog({
@@ -624,8 +627,41 @@ class PosReceiptDialog extends StatelessWidget {
     required this.dineIn,
     required this.tableNumber,
     required this.guestName,
+    this.transaction,
     required this.onNewTransaction,
   });
+
+  Future<void> _print(BuildContext context, ReceiptPaper paper) async {
+    final current = transaction;
+    if (current == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final started = await ReceiptPdfService.printThermal(current, paper);
+      messenger
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              started
+                  ? 'Struk thermal ${paper.label} disiapkan. '
+                      'Lanjutkan dari dialog cetak.'
+                  : 'Cetak struk dibatalkan.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } catch (error) {
+      messenger
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Gagal menyiapkan struk thermal: $error'),
+            backgroundColor: PosAppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -877,6 +913,30 @@ class PosReceiptDialog extends StatelessWidget {
                         },
                         icon: const Icon(Icons.print),
                         label: const Text('Cetak Struk (Thermal 80mm)'),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: transaction == null
+                                  ? null
+                                  : () => _print(context, ReceiptPaper.mm58),
+                              icon: const Icon(Icons.receipt_long, size: 18),
+                              label: const Text('Thermal 58'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: transaction == null
+                                  ? null
+                                  : () => _print(context, ReceiptPaper.mm80),
+                              icon: const Icon(Icons.picture_as_pdf, size: 18),
+                              label: const Text('Thermal 80 / PDF'),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       FilledButton(

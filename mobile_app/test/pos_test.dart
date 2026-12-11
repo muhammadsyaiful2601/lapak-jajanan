@@ -1,11 +1,24 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lapak_jajanan/features/pos/dialogs/pos_dialogs.dart';
 import 'package:lapak_jajanan/features/pos/models/pos_models.dart';
 import 'package:lapak_jajanan/features/pos/pos_page.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  // Riwayat transaksi POS memakai shared_preferences; di widget test plugin
+  // platform tidak tersedia sehingga dipakai penyimpanan in-memory.
+  // Counter disetel agar nomor transaksi POS deterministik (mulai 0045) dan
+  // data demo tidak ikut disemai.
+  setUp(() {
+    SharedPreferences.setMockInitialValues({
+      'pos_transactions_counter_v1': 45,
+      'pos_transactions_seeded_v1': true,
+    });
+  });
+
   test('PosCartItem includes variation and topping prices in totals', () {
     final menu = kPosMenu.firstWhere((item) => item.id == 'bkm-001');
     final cartItem = PosCartItem(
@@ -31,7 +44,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: PosPage()));
+    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
     await tester.pumpAndSettle();
 
     expect(find.text('Terminal POS #01'), findsOneWidget);
@@ -130,7 +143,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: PosPage()));
+    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
     await tester.pumpAndSettle();
 
     Future<void> addMentaiWithSameSelection() async {
@@ -178,7 +191,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: PosPage()));
+    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
     await tester.pumpAndSettle();
@@ -230,7 +243,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: PosPage()));
+    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
@@ -248,7 +261,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: PosPage()));
+    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
     await tester.pumpAndSettle();
@@ -293,7 +306,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: PosPage()));
+    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
     await tester.pumpAndSettle();
@@ -333,7 +346,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: PosPage()));
+    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
     await tester.pumpAndSettle();
@@ -377,7 +390,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: PosPage()));
+    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
     await tester.pumpAndSettle();
