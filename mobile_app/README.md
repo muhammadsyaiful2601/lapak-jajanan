@@ -21,6 +21,7 @@ Persyaratan Dart SDK: `^3.13.0` (termasuk Flutter dengan Dart 3.13 atau lebih ba
 
 | Rute | Halaman | FR |
 | :--- | :--- | :--- |
+| `/login` | Masuk dengan email dan kata sandi Supabase Auth | FR-A01 |
 | `/` | Dashboard operasional admin | FR-A01 |
 | `/admin/menu` | Katalog menu & ketersediaan | FR-A02, FR-A05 |
 | `/admin/categories` | Kategori menu | FR-A03 |

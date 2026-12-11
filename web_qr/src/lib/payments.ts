@@ -105,6 +105,10 @@ export interface HistoryOrderItem {
 
 export interface HistoryOrder extends Order {
   location_name?: string | null
+  ojek?: {
+    name: string
+    vehicle_plate: string | null
+  } | null
 }
 
 export interface OrderHistoryResult {
