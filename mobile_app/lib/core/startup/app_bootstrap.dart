@@ -23,6 +23,11 @@ class _AppBootstrapState extends State<AppBootstrap> {
     super.initState();
     if (AppConfig.isConfigured) {
       unawaited(_initializeSupabase());
+    } else {
+      _initializationError = StateError(
+        'Supabase belum dikonfigurasi. Jalankan aplikasi lewat '
+        '.\\run.ps1 -Device chrome agar nilai dari mobile_app/.env diteruskan.',
+      );
     }
   }
 

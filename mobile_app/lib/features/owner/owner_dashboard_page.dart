@@ -9,12 +9,11 @@ import 'package:lapak_jajanan/data/services/supabase_service.dart';
 
 import '../../core/theme/owner_theme.dart';
 import '../../data/models/analytics_models.dart';
-import 'owner_monitoring_page.dart';
-import 'order_type_page.dart';
 import 'owner_analytics_page.dart';
-import 'payment_method_page.dart';
 import 'sales_report_page.dart';
 import 'transaction_report_page.dart';
+import 'owner_analytics.dart';
+import 'owner_analytics_controller.dart';
 import 'widgets/custom_charts.dart';
 import 'widgets/kpi_card.dart';
 import 'widgets/owner_shell.dart';
@@ -34,10 +33,10 @@ class OwnerDashboardPage extends StatelessWidget {
       ),
       const SalesReportPage(),
       const TransactionReportPage(),
-      const PaymentMethodPage(),
-      const OrderTypePage(),
-      const OwnerMonitoringPage(),
-      const OwnerAnalyticsPage(),
+      const OwnerAnalyticsPage(title: 'Laporan Metode Pembayaran'),
+      const OwnerAnalyticsPage(title: 'Laporan Jenis Pesanan'),
+      const OwnerAnalyticsPage(title: 'Monitoring Operasional'),
+      const OwnerAnalyticsPage(title: 'Analitik Owner'),
     ];
 
     return OwnerShell(
@@ -58,11 +57,14 @@ class _OwnerDashboardContent extends ConsumerStatefulWidget {
       _OwnerDashboardContentState();
 }
 
-class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> {
+class _OwnerDashboardContentState
+    extends ConsumerState<_OwnerDashboardContent> {
   int _selectedPreset = 1;
   bool _isRefreshing = false;
   SalesDateRange _period = SalesDateRange.lastSevenDays();
   OwnerSalesSummary _summary = const OwnerSalesSummary.empty();
+  List<TopMenuItem> _topMenus = const [];
+  List<TransactionRecord> _recentTransactions = const [];
   Object? _loadError;
   int _requestVersion = 0;
 
@@ -77,18 +79,35 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
     final requestVersion = ++_requestVersion;
     setState(() {
       _summary = const OwnerSalesSummary.empty();
+      _topMenus = const [];
+      _recentTransactions = const [];
       _isRefreshing = true;
       _loadError = null;
     });
     try {
-      final orders = await ref.read(supabaseServiceProvider).fetchSalesOrders(
-        start: _period.start,
-        endExclusive: _period.endExclusive,
-      );
+      final service = ref.read(supabaseServiceProvider);
+      final results = await Future.wait([
+        service.fetchSalesOrders(
+          start: _period.start,
+          endExclusive: _period.endExclusive,
+        ),
+        service.fetchTopMenuItems(
+          start: _period.start,
+          endExclusive: _period.endExclusive,
+        ),
+        service.fetchRecentOrders(),
+      ]);
+      final orders = results[0];
+      final topItems = results[1];
+      final recentOrders = results[2];
       final summary = OwnerSalesSummary.fromOrders(orders, period: _period);
       if (!mounted || requestVersion != _requestVersion) return;
       setState(() {
         _summary = summary;
+        _topMenus = _buildTopMenus(topItems);
+        _recentTransactions = recentOrders
+            .map(_transactionFromOrder)
+            .toList(growable: false);
         _isRefreshing = false;
       });
     } catch (error) {
@@ -222,9 +241,7 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                 ),
                 KpiMetricCard(
                   title: 'Jumlah Transaksi',
-                  value: _loadError == null
-                      ? '${_summary.transactions}'
-                      : '—',
+                  value: _loadError == null ? '${_summary.transactions}' : '—',
                   badgeText: _period.label,
                   badgeSubtext: 'transaksi berbayar',
                   footerLeft: 'Rata-rata per nota',
@@ -472,7 +489,10 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                     cells: [
                       DataCell(
                         Text(
-                          formatTanggalIndonesia(day.date, includeWeekday: true),
+                          formatTanggalIndonesia(
+                            day.date,
+                            includeWeekday: true,
+                          ),
                         ),
                       ),
                       DataCell(Text('${day.transactions}')),
@@ -489,6 +509,20 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
   }
 
   Widget _buildLeftPaymentAndOrderColumn() {
+    final analytics = ref.watch(ownerAnalyticsProvider).analytics;
+    final qris = analytics.paymentMethods[OwnerPaymentMethod.qris]!;
+    final cash = analytics.paymentMethods[OwnerPaymentMethod.cash]!;
+    final delivery = analytics.orderTypes[OwnerOrderType.delivery]!;
+    final pickup = analytics.orderTypes[OwnerOrderType.pickup]!;
+    final qrisPercent = analytics.completedOrderCount == 0
+        ? 0
+        : (qris.orderCount * 100 / analytics.completedOrderCount).round();
+    final deliveryPercent = analytics.completedOrderCount == 0
+        ? 0
+        : (delivery.orderCount * 100 / analytics.completedOrderCount).round();
+    final pickupPercent = analytics.completedOrderCount == 0
+        ? 0
+        : (pickup.orderCount * 100 / analytics.completedOrderCount).round();
     return Column(
       children: [
         Container(
@@ -534,8 +568,8 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                       color: OwnerColors.surfaceContainerLow,
                       borderRadius: BorderRadius.circular(999),
                     ),
-                    child: const Text(
-                      '1.428 Transaksi',
+                    child: Text(
+                      '${analytics.completedOrderCount} Transaksi',
                       style: TextStyle(
                         fontSize: 11,
                         color: OwnerColors.onSurfaceVariant,
@@ -558,25 +592,27 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                         _paymentMethodRow(
                           color: OwnerColors.primary,
                           title: 'QRIS Dinamis',
-                          amount: 'Rp 27,20 Jt',
-                          subLeft: '885 transaksi',
-                          subRight: '62,0%',
-                          progress: 0.62,
+                          amount: formatRupiah(qris.revenue.round()),
+                          subLeft: '${qris.orderCount} transaksi',
+                          subRight: '$qrisPercent%',
+                          progress: qrisPercent / 100,
                         ),
                         const SizedBox(height: 10),
                         _paymentMethodRow(
                           color: OwnerColors.secondary,
                           title: 'Tunai / Cash Kasir',
-                          amount: 'Rp 16,67 Jt',
-                          subLeft: '543 transaksi',
-                          subRight: '38,0%',
-                          progress: 0.38,
+                          amount: formatRupiah(cash.revenue.round()),
+                          subLeft: '${cash.orderCount} transaksi',
+                          subRight: '${100 - qrisPercent}%',
+                          progress: cash.orderCount == 0
+                              ? 0
+                              : cash.orderCount / analytics.completedOrderCount,
                         ),
                       ],
                     );
-                    const chart = DonutPaymentChart(
-                      primaryPercent: 62,
-                      centerTitle: '62%',
+                    final chart = DonutPaymentChart(
+                      primaryPercent: qrisPercent.toDouble(),
+                      centerTitle: '$qrisPercent%',
                       centerSubtitle: 'QRIS',
                     );
                     if (constraints.maxWidth < 480) {
@@ -670,8 +706,8 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                       color: OwnerColors.surfaceContainerLow,
                       borderRadius: BorderRadius.circular(999),
                     ),
-                    child: const Text(
-                      'Total 1.428 Pesanan',
+                    child: Text(
+                      'Total ${analytics.completedOrderCount} Pesanan',
                       style: TextStyle(
                         fontSize: 11,
                         color: OwnerColors.onSurfaceVariant,
@@ -681,17 +717,17 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                 ],
               ),
               const SizedBox(height: 12),
-              const Wrap(
+              Wrap(
                 spacing: 12,
                 runSpacing: 4,
                 alignment: WrapAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Delivery Online (58%)',
+                    'Delivery Online ($deliveryPercent%)',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                   ),
                   Text(
-                    'Pickup Mandiri (42%)',
+                    'Pickup Mandiri ($pickupPercent%)',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                   ),
                 ],
@@ -704,12 +740,12 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                   child: Row(
                     children: [
                       Expanded(
-                        flex: 58,
+                        flex: deliveryPercent == 0 ? 1 : deliveryPercent,
                         child: Container(
                           color: OwnerColors.primary,
                           alignment: Alignment.center,
-                          child: const Text(
-                            '58%',
+                          child: Text(
+                            '$deliveryPercent%',
                             style: TextStyle(
                               fontSize: 10,
                               color: Colors.white,
@@ -719,12 +755,12 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                         ),
                       ),
                       Expanded(
-                        flex: 42,
+                        flex: pickupPercent == 0 ? 1 : pickupPercent,
                         child: Container(
                           color: OwnerColors.tertiary,
                           alignment: Alignment.center,
-                          child: const Text(
-                            '42%',
+                          child: Text(
+                            '$pickupPercent%',
                             style: TextStyle(
                               fontSize: 10,
                               color: Colors.white,
@@ -757,7 +793,7 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                             ),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Column(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
@@ -769,7 +805,7 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                               ),
                               SizedBox(height: 2),
                               Text(
-                                'Rp 25.447.500',
+                                formatRupiah(delivery.revenue.round()),
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
@@ -777,7 +813,7 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                                 ),
                               ),
                               Text(
-                                '828 pesanan selesai',
+                                '${delivery.orderCount} pesanan selesai',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: OwnerColors.onSurfaceVariant,
@@ -797,7 +833,7 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                             ),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Column(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
@@ -809,7 +845,7 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                               ),
                               SizedBox(height: 2),
                               Text(
-                                'Rp 18.427.500',
+                                formatRupiah(pickup.revenue.round()),
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
@@ -817,7 +853,7 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                                 ),
                               ),
                               Text(
-                                '600 pesanan diambil',
+                                '${pickup.orderCount} pesanan diambil',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: OwnerColors.onSurfaceVariant,
@@ -923,6 +959,7 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
   }
 
   Widget _buildTop5MenuCard() {
+    final topMenus = _topMenus;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -990,7 +1027,15 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
             ],
           ),
           const SizedBox(height: 14),
-          ...MockAnalyticsRepository.topMenus.map((item) {
+          if (topMenus.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'Belum ada penjualan menu pada periode ini.',
+                style: TextStyle(color: OwnerColors.onSurfaceVariant),
+              ),
+            ),
+          ...topMenus.map((item) {
             final badgeBg = item.rank == 1
                 ? OwnerColors.primary
                 : item.rank == 2
@@ -1129,7 +1174,7 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
             child: LayoutBuilder(
               builder: (context, constraints) {
                 const summary = Text(
-                  '5 Menu ini menyumbang 88.2% omset makanan total',
+                  'Ringkasan menu berdasarkan transaksi lunas pada periode aktif.',
                   style: TextStyle(
                     fontSize: 12,
                     color: OwnerColors.onSurfaceVariant,
@@ -1179,7 +1224,75 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
     );
   }
 
+  List<TopMenuItem> _buildTopMenus(List<Map<String, dynamic>> rows) {
+    final totals = <String, _MenuTotals>{};
+    for (final row in rows) {
+      final name = (row['menu_name'] ?? 'Menu').toString();
+      final quantity = _asNumber(row['quantity']);
+      final subtotal = _asNumber(row['subtotal']);
+      final entry = totals.putIfAbsent(name, _MenuTotals.new);
+      entry.quantity += quantity;
+      entry.revenue += subtotal;
+    }
+    final sorted = totals.entries.toList()
+      ..sort((a, b) => b.value.quantity.compareTo(a.value.quantity));
+    return [
+      for (var index = 0; index < sorted.length && index < 5; index++)
+        TopMenuItem(
+          rank: index + 1,
+          name: sorted[index].key,
+          subtitle: '${sorted[index].value.quantity} porsi terjual',
+          revenue: formatRupiah(sorted[index].value.revenue),
+          growth: '${sorted[index].value.quantity} porsi',
+        ),
+    ];
+  }
+
+  TransactionRecord _transactionFromOrder(Map<String, dynamic> order) {
+    final createdAt =
+        DateTime.tryParse((order['created_at'] ?? '').toString())?.toLocal() ??
+        DateTime.now();
+    final location = order['locations'];
+    final locationName = location is Map
+        ? (location['name'] ?? 'Gerai').toString()
+        : 'Gerai';
+    final status = switch ((order['order_status'] ?? '').toString()) {
+      'SELESAI' => 'Selesai',
+      'DITOLAK' => 'Ditolak',
+      'DIANTAR' => 'Diantar',
+      'DIPROSES' => 'Diproses',
+      _ => 'Menunggu',
+    };
+    final time =
+        '${createdAt.hour.toString().padLeft(2, '0')}:'
+        '${createdAt.minute.toString().padLeft(2, '0')} WIB';
+
+    return TransactionRecord(
+      id: (order['ticket_code'] ?? '-').toString(),
+      terminalInfo: locationName,
+      time: time,
+      outlet: locationName,
+      customer: (order['customer_name'] ?? 'Pelanggan').toString(),
+      subCustomer: (order['customer_whatsapp'] ?? '').toString(),
+      orderType: (order['order_type'] ?? '').toString() == 'PICKUP'
+          ? 'Pickup'
+          : 'Delivery',
+      paymentMethod: (order['payment_method'] ?? '').toString() == 'QRIS'
+          ? 'QRIS'
+          : 'Cash',
+      total: formatRupiah(_asNumber(order['total_amount'])),
+      status: status,
+      cashier: '-',
+    );
+  }
+
+  double _asNumber(Object? value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
   Widget _buildRecentTransactionsCard() {
+    final transactions = _recentTransactions;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -1274,7 +1387,7 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
                 DataColumn(label: Text('Total Pembayaran'), numeric: true),
                 DataColumn(label: Text('Status')),
               ],
-              rows: MockAnalyticsRepository.transactions.map((trx) {
+              rows: transactions.map((trx) {
                 return DataRow(
                   cells: [
                     DataCell(
@@ -1410,4 +1523,9 @@ class _OwnerDashboardContentState extends ConsumerState<_OwnerDashboardContent> 
       ),
     );
   }
+}
+
+class _MenuTotals {
+  double quantity = 0;
+  double revenue = 0;
 }

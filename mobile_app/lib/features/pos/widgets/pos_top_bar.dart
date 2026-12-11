@@ -32,6 +32,15 @@ class PosTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final categories = <String>[
+      'Semua Menu',
+      ...menuItems
+          .map((item) => item.category)
+          .where((name) => name.isNotEmpty)
+          .toSet()
+          .toList()
+        ..sort(),
+    ];
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
       decoration: BoxDecoration(
@@ -154,10 +163,10 @@ class PosTopBar extends StatelessWidget {
             height: 34,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              itemCount: kPosCategories.length,
+              itemCount: categories.length,
               separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
-                final category = kPosCategories[index];
+                final category = categories[index];
                 final count = category == 'Semua Menu'
                     ? menuItems.length
                     : menuItems

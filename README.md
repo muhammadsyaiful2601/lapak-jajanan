@@ -13,11 +13,10 @@ Lapak jajanan/
 │   ├── 01_panduan_setup.md        # Panduan instalasi & konfigurasi
 │   ├── 02_checklist_minggu1.md    # Deliverable minggu 1
 │   └── 03_catatan_pekerjaan.md    # Catatan slicing UI web (belum di-push)
-├── database/
-│   ├── database_schema.sql        # Skema Supabase (8 tabel + kolom QRIS)
-│   ├── rls_policies.sql           # Row Level Security + Realtime
-│   ├── payment_gateway.sql        # Migrasi kolom Payment Gateway QRIS
-│   └── seed.sql                   # Data contoh untuk development
++-- database/
+|   +-- README.md                  # Panduan setup database
+|   +-- database_schema.sql        # Tabel, RLS, Realtime & fungsi database
+|   +-- seed_dev_accounts.ps1      # Seeder akun admin & owner
 ├── supabase/
 │   ├── config.toml                # Konfigurasi Edge Function (verify_jwt)
 │   └── functions/                 # create-online-order, qris-webhook, dll.
@@ -37,12 +36,13 @@ Pemetaan aktor ke modul:
 
 ### 1. Backend (Supabase)
 1. Buat project di https://supabase.com/dashboard.
-2. Jalankan berurutan di **SQL Editor**: `database/database_schema.sql`, `database/rls_policies.sql`, `database/seed.sql`.
-   Untuk project yang sudah berjalan, jalankan ulang `database/database_schema.sql`
-   (idempoten) agar kolom `slug` & Payment Gateway terpasang. Jika skema sudah
-   mutakhir dan hanya butuh kolom pembayaran, jalankan `database/payment_gateway.sql`.
-3. Salin `Project URL` dan `publishable key` (project lama bisa memakai `anon key`).
-4. Deploy Edge Function checkout & webhook QRIS — lihat
+2. Jalankan `database/database_schema.sql` di **SQL Editor**. File ini mencakup
+   tabel, kebijakan akses, Realtime, dan fungsi kode tiket; dapat dijalankan
+   ulang untuk menerapkan skema pada project yang sudah ada.
+3. Untuk akun development admin dan owner, ikuti `database/README.md` dan jalankan
+   `database/seed_dev_accounts.ps1` dari PowerShell.
+4. Salin `Project URL` dan `publishable key` (project lama bisa memakai `anon key`).
+5. Deploy Edge Function checkout & webhook QRIS — lihat
    [`docs/10_m4_slot1_qris_gateway.md`](docs/10_m4_slot1_qris_gateway.md):
    ```bash
    npx supabase link --project-ref <project-ref>

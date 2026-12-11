@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../../../core/theme/owner_theme.dart';
 
 class KpiMetricCard extends StatelessWidget {
@@ -94,7 +95,11 @@ class KpiMetricCard extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.arrow_upward_rounded, size: 13, color: OwnerColors.tertiary),
+                    const Icon(
+                      Icons.arrow_upward_rounded,
+                      size: 13,
+                      color: OwnerColors.tertiary,
+                    ),
                     const SizedBox(width: 2),
                     Text(
                       badgeText,
@@ -111,7 +116,10 @@ class KpiMetricCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   badgeSubtext,
-                  style: const TextStyle(fontSize: 12, color: OwnerColors.onSurfaceVariant),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: OwnerColors.onSurfaceVariant,
+                  ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/core/utils/ticket_code_generator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -23,7 +24,7 @@ final posTransactionRepositoryProvider = Provider<PosTransactionRepository>(
 
 class PosTransactionRepository {
   static const _storageKey = 'pos_transactions_v1';
-  static const _seedKey = 'pos_transactions_seeded_v1';
+  static const _demoCleanupKey = 'pos_demo_transactions_cleaned_v1';
   static const _counterKey = 'pos_transactions_counter_v1';
   static const _remoteLimit = 300;
 
@@ -90,15 +91,118 @@ class PosTransactionRepository {
       }
     }
 
+    // Simpan juga ke Supabase agar laporan owner & riwayat semua perangkat
+    // memakai sumber data yang sama. Kegagalan remote tidak membatalkan
+    // transaksi lokal yang sudah berhasil.
+    Object? writeError;
+    if (AppConfig.isConfigured && transaction.remoteTicketCode == null) {
+      final remoteTicketCode = await _pushRemote(transaction);
+      writeError = _lastRemoteError;
+      if (remoteTicketCode != null) {
+        final syncedLocal = _readLocal(preferences);
+        final index = syncedLocal.indexWhere(
+          (item) => item.id == transaction.id,
+        );
+        if (index >= 0) {
+          syncedLocal[index] = transaction.copyWith(
+            remoteTicketCode: remoteTicketCode,
+          );
+          await _writeLocal(preferences, syncedLocal);
+        }
+      }
+    }
+
     await refresh();
+    // A successful follow-up read must not hide a failed write from the UI.
+    if (writeError != null) _lastRemoteError = writeError;
+  }
+
+  /// Tulis transaksi POS sebagai pesanan `POS_WALKIN` di Supabase.
+  Future<String?> _pushRemote(PosTransaction transaction) async {
+    _lastRemoteError = null;
+    try {
+      final client = Supabase.instance.client;
+      // Hanya bisa menulis bila kasir sudah login (RLS admin).
+      if (client.auth.currentSession == null) {
+        _lastRemoteError = StateError(
+          'Kasir belum login; transaksi hanya tersimpan di perangkat ini.',
+        );
+        return null;
+      }
+
+      final ticket = await TicketCodeGenerator.generateWithRetry(client);
+      final createdAt = transaction.createdAt.toUtc().toIso8601String();
+      final isQris = transaction.paymentMethod == PosPaymentMethod.qris;
+      final isPaid = transaction.status == PosTransactionStatus.lunas;
+
+      final inserted = await client
+          .from('orders')
+          .insert({
+            'ticket_code': ticket,
+            'order_source': 'POS_WALKIN',
+            'order_type': 'PICKUP',
+            'customer_name': transaction.customerName.isEmpty
+                ? 'Pelanggan POS'
+                : transaction.customerName,
+            'shipping_fee': 0,
+            'payment_method': isQris ? 'QRIS' : 'CASH',
+            'payment_status': isPaid ? 'PAID' : 'PENDING',
+            'paid_at': isPaid ? createdAt : null,
+            'order_status': isPaid ? 'SELESAI' : 'MENUNGGU_KONFIRMASI',
+            'subtotal_amount': transaction.subtotal,
+            'pb1_amount': transaction.tax,
+            'total_amount': transaction.total,
+            'cash_received': transaction.cashReceived,
+            'cash_change': transaction.cashChange,
+            'created_at': createdAt,
+            'completed_at': isPaid ? createdAt : null,
+          })
+          .select('id')
+          .single();
+
+      final orderId = (inserted as Map)['id']?.toString();
+      if (orderId == null || orderId.isEmpty) {
+        throw StateError('Supabase tidak mengembalikan ID pesanan POS.');
+      }
+
+      if (transaction.items.isNotEmpty) {
+        await client.from('order_items').insert([
+          for (final item in transaction.items)
+            {
+              'order_id': orderId,
+              'menu_id': _asUuid(item.menuId),
+              'menu_name': item.name,
+              'selected_toppings': item.variant.isEmpty
+                  ? <String>[]
+                  : [item.variant],
+              'quantity': item.qty,
+              'unit_price': item.unitPrice,
+              'subtotal': item.subtotal,
+              'item_note': item.note.isEmpty ? null : item.note,
+            },
+        ]);
+      }
+      return ticket;
+    } catch (error) {
+      _lastRemoteError = error;
+      debugPrint('Gagal menyimpan transaksi POS ke Supabase: $error');
+      return null;
+    }
+  }
+
+  static final _uuidPattern = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    caseSensitive: false,
+  );
+
+  String? _asUuid(String? value) {
+    if (value == null || !_uuidPattern.hasMatch(value)) return null;
+    return value;
   }
 
   /// Mengubah status transaksi lokal. Pesanan dari Supabase tidak diubah dari
   /// aplikasi ini agar tidak menimpa status pesanan pelanggan.
-  Future<bool> updateStatus(
-    String id,
-    PosTransactionStatus status,
-  ) async {
+  Future<bool> updateStatus(String id, PosTransactionStatus status) async {
     final preferences = await SharedPreferences.getInstance();
     final local = _readLocal(preferences);
     final index = local.indexWhere((item) => item.id == id);
@@ -108,19 +212,6 @@ class PosTransactionRepository {
     await _writeLocal(preferences, local);
     await refresh();
     return true;
-  }
-
-  /// Menambahkan data contoh untuk demo saat riwayat lokal masih kosong.
-  Future<void> addDemoTransactions() async {
-    final preferences = await SharedPreferences.getInstance();
-    final local = _readLocal(preferences);
-    final existingIds = local.map((item) => item.id).toSet();
-    final demo = buildDemoPosTransactions()
-        .where((item) => !existingIds.contains(item.id))
-        .toList();
-    local.addAll(demo);
-    await _writeLocal(preferences, local);
-    await refresh();
   }
 
   void _ensureInitialized() {
@@ -140,9 +231,11 @@ class PosTransactionRepository {
     // Transaksi lokal diprioritaskan bila nomor nota sama.
     final merged = <String, PosTransaction>{};
     for (final transaction in [...remote, ...local]) {
-      final key = transaction.invoiceNo.isNotEmpty
-          ? transaction.invoiceNo
-          : transaction.id;
+      final key =
+          transaction.remoteTicketCode ??
+          (transaction.invoiceNo.isNotEmpty
+              ? transaction.invoiceNo
+              : transaction.id);
       merged[key] = transaction;
     }
 
@@ -154,14 +247,16 @@ class PosTransactionRepository {
   }
 
   Future<void> _seedIfNeeded(SharedPreferences preferences) async {
-    if (preferences.getBool(_seedKey) == true) return;
-    if (preferences.getString(_storageKey) != null) {
-      await preferences.setBool(_seedKey, true);
-      return;
+    if (preferences.getBool(_demoCleanupKey) == true) return;
+    // Hapus transaksi contoh yang mungkin tersimpan dari versi preview lama.
+    final local = _readLocal(preferences);
+    final realTransactions = local
+        .where((transaction) => !transaction.id.startsWith('demo-'))
+        .toList(growable: false);
+    if (realTransactions.length != local.length) {
+      await _writeLocal(preferences, realTransactions);
     }
-
-    await _writeLocal(preferences, buildDemoPosTransactions());
-    await preferences.setBool(_seedKey, true);
+    await preferences.setBool(_demoCleanupKey, true);
   }
 
   List<PosTransaction> _readLocal(SharedPreferences preferences) {
@@ -173,9 +268,9 @@ class PosTransactionRepository {
       if (decoded is! List) return [];
       return decoded
           .whereType<Map>()
-          .map((item) => PosTransaction.fromJson(
-                Map<String, dynamic>.from(item),
-              ))
+          .map(
+            (item) => PosTransaction.fromJson(Map<String, dynamic>.from(item)),
+          )
           .toList();
     } catch (error, stackTrace) {
       debugPrint('Gagal membaca riwayat POS lokal: $error\n$stackTrace');
@@ -201,38 +296,27 @@ class PosTransactionRepository {
       final client = Supabase.instance.client;
       final rawOrders = await client
           .from('orders')
-          .select()
+          .select('*, order_items(*)')
           .order('created_at', ascending: false)
           .limit(_remoteLimit);
-      final rawItems = await client.from('order_items').select();
-
       final orders = _asRows(rawOrders);
-      final items = _asRows(rawItems);
-
-      final itemsByOrder = <String, List<PosTransactionItem>>{};
-      for (final row in items) {
-        final orderId = (row['order_id'] ?? '').toString();
-        if (orderId.isEmpty) continue;
-        itemsByOrder.putIfAbsent(orderId, () => []).add(
-              PosTransactionItem(
-                name: (row['menu_name'] ?? 'Item').toString(),
-                variant: _toppingLabel(row['selected_toppings']),
-                note: (row['item_note'] ?? '').toString(),
-                qty: intValue(row['quantity'], fallback: 1),
-                unitPrice: intValue(row['unit_price']),
-                subtotal: intValue(row['subtotal']),
-              ),
-            );
-      }
-
       return orders
-          .map(
-            (row) => _mapOrder(
-              row,
-              itemsByOrder[(row['id'] ?? '').toString()] ?? const [],
-            ),
-          )
-          .toList();
+          .map((row) {
+            final items = _asRows(row['order_items'])
+                .map(
+                  (item) => PosTransactionItem(
+                    name: (item['menu_name'] ?? 'Item').toString(),
+                    variant: _toppingLabel(item['selected_toppings']),
+                    note: (item['item_note'] ?? '').toString(),
+                    qty: intValue(item['quantity'], fallback: 1),
+                    unitPrice: intValue(item['unit_price']),
+                    subtotal: intValue(item['subtotal']),
+                  ),
+                )
+                .toList(growable: false);
+            return _mapOrder(row, items);
+          })
+          .toList(growable: false);
     } catch (error) {
       _lastRemoteError = error;
       debugPrint('Gagal memuat pesanan Supabase: $error');
@@ -258,16 +342,15 @@ class PosTransactionRepository {
       invoiceNo: (row['ticket_code'] ?? '').toString(),
       createdAt:
           DateTime.tryParse((row['created_at'] ?? '').toString())?.toLocal() ??
-              DateTime.now(),
-      cashierName:
-          source == PosTransactionSource.pos ? 'Kasir POS' : 'Pesanan Online',
+          DateTime.now(),
+      cashierName: source == PosTransactionSource.pos
+          ? 'Kasir POS'
+          : 'Pesanan Online',
       customerName: (row['customer_name'] ?? '').toString(),
       paymentMethod: PosPaymentMethod.fromCode(
         (row['payment_method'] ?? '').toString(),
       ),
-      status: paid
-          ? PosTransactionStatus.lunas
-          : PosTransactionStatus.tertunda,
+      status: paid ? PosTransactionStatus.lunas : PosTransactionStatus.tertunda,
       orderType: PosOrderType.fromCode(
         (row['order_type'] ?? '').toString(),
         posWalkIn: source == PosTransactionSource.pos,

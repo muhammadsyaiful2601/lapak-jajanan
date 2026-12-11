@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { CatalogMenu } from '../../data/mockCatalog'
+import type { CatalogMenu } from '../../data/catalogMenu'
 import { formatRupiah } from '../../lib/supabase'
 import type { CartItem, Topping } from '../../types'
 

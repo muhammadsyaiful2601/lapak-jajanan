@@ -4,12 +4,9 @@ import { MenuCard } from '../components/catalog/MenuCard'
 import { MenuDetailSheet } from '../components/catalog/MenuDetailSheet'
 import { useCart } from '../context/useCart'
 import {
-  mockCategories,
-  mockMenus,
-  mockToppings,
   toCatalogMenu,
   type CatalogMenu,
-} from '../data/mockCatalog'
+} from '../data/catalogMenu'
 import { fetchActiveLocation, getLocationLabel, subscribeActiveLocation } from '../lib/location'
 import { formatRupiah, isSupabaseConfigured, supabase } from '../lib/supabase'
 import type { CartItem, Category, Menu, Topping } from '../types'
@@ -34,20 +31,15 @@ function SearchIcon() {
 }
 
 export function MenuPage() {
-  const [menus, setMenus] = useState<CatalogMenu[]>(() =>
-    isSupabaseConfigured ? [] : mockMenus,
-  )
-  const [categories, setCategories] = useState<Category[]>(() =>
-    isSupabaseConfigured ? [] : mockCategories,
-  )
-  const [toppings, setToppings] = useState<Topping[]>(() =>
-    isSupabaseConfigured ? [] : mockToppings,
-  )
+  const [menus, setMenus] = useState<CatalogMenu[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
+  const [toppings, setToppings] = useState<Topping[]>([])
   const [search, setSearch] = useState('')
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [sortMode, setSortMode] = useState<SortMode>('populer')
   const [selected, setSelected] = useState<CatalogMenu | null>(null)
   const [loading, setLoading] = useState(isSupabaseConfigured)
+  const [loadError, setLoadError] = useState('')
   const [activeLocation, setActiveLocation] = useState<Location | null>(null)
   const { addItem, totalQuantity, subtotal } = useCart()
 
@@ -62,10 +54,18 @@ export function MenuPage() {
     ]).then(([menuResult, categoryResult, toppingResult]) => {
       if (!active) return
       if (menuResult.error || categoryResult.error || toppingResult.error) {
-        setMenus(mockMenus)
-        setCategories(mockCategories)
-        setToppings(mockToppings)
+        // Jangan tampilkan menu contoh: ID palsu akan gagal saat checkout.
+        setLoadError(
+          menuResult.error?.message ||
+            categoryResult.error?.message ||
+            toppingResult.error?.message ||
+            'Katalog gagal dimuat.',
+        )
+        setMenus([])
+        setCategories([])
+        setToppings([])
       } else {
+        setLoadError('')
         setMenus(((menuResult.data ?? []) as Menu[]).map(toCatalogMenu))
         setCategories((categoryResult.data ?? []) as Category[])
         setToppings((toppingResult.data ?? []) as Topping[])
@@ -228,6 +228,17 @@ export function MenuPage() {
           </button>
         ))}
       </div>
+
+      {loadError && (
+        <div className="empty-state">
+          <span aria-hidden="true">📡</span>
+          <strong>Katalog gagal dimuat</strong>
+          <p>{loadError}</p>
+          <button type="button" className="text-button" onClick={() => window.location.reload()}>
+            Muat ulang halaman
+          </button>
+        </div>
+      )}
 
       {loading && (
         <div className="menu-list">

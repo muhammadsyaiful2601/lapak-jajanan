@@ -1,5 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:lapak_jajanan/core/auth/auth_service.dart';
+import 'package:lapak_jajanan/core/config/app_config.dart';
 
 class LoginPage extends StatelessWidget {
   const LoginPage({super.key});
@@ -7,10 +9,12 @@ class LoginPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final pageChooser = _PageChooser(
-      onAdminTap: () => context.go('/'),
-      onOwnerTap: () => context.go('/owner'),
-    );
+    final pageChooser = AppConfig.isConfigured
+        ? const _LoginForm()
+        : _PageChooser(
+            onAdminTap: () => context.go('/'),
+            onOwnerTap: () => context.go('/owner'),
+          );
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F4F0),
@@ -98,6 +102,210 @@ class LoginPage extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _LoginForm extends StatefulWidget {
+  const _LoginForm();
+
+  @override
+  State<_LoginForm> createState() => _LoginFormState();
+}
+
+class _LoginFormState extends State<_LoginForm> {
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+  bool _obscure = true;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await AuthService.signIn(
+        email: _emailController.text,
+        password: _passwordController.text,
+      );
+      if (!mounted) return;
+      context.go('/');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = _readableError(error);
+      });
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  String _readableError(Object error) {
+    final message = error.toString();
+    if (message.contains('Invalid login credentials')) {
+      return 'Email atau kata sandi salah.';
+    }
+    if (message.contains('Email not confirmed')) {
+      return 'Email belum dikonfirmasi. Hubungi admin untuk konfirmasi akun.';
+    }
+    if (message.contains('SocketException') ||
+        message.contains('Failed host lookup')) {
+      return 'Tidak dapat terhubung ke server. Periksa koneksi internet.';
+    }
+    return message;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: const BorderSide(color: Color(0xFFE7DFD7)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.storefront_outlined,
+                size: 40,
+                color: Color(0xFF8A4A2A),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Masuk ke Portal',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Gunakan akun kasir/admin yang dibuat di Supabase Auth.',
+                style: TextStyle(color: Color(0xFF81766D)),
+              ),
+              const SizedBox(height: 22),
+              TextFormField(
+                key: const Key('login-email-field'),
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                autofillHints: const [AutofillHints.email],
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'Email',
+                  prefixIcon: Icon(Icons.mail_outline),
+                ),
+                validator: (value) {
+                  final text = value?.trim() ?? '';
+                  if (!text.contains('@') || text.length < 5) {
+                    return 'Masukkan email yang valid.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                key: const Key('login-password-field'),
+                controller: _passwordController,
+                obscureText: _obscure,
+                autofillHints: const [AutofillHints.password],
+                onFieldSubmitted: (_) => _loading ? null : _submit(),
+                decoration: InputDecoration(
+                  labelText: 'Kata Sandi',
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  suffixIcon: IconButton(
+                    tooltip: _obscure
+                        ? 'Tampilkan kata sandi'
+                        : 'Sembunyikan kata sandi',
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                    icon: Icon(
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
+                ),
+                validator: (value) => (value ?? '').length < 6
+                    ? 'Kata sandi minimal 6 karakter.'
+                    : null,
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFDECEC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFF3B5B5)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        size: 18,
+                        color: Color(0xFFB3261E),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(color: Color(0xFF8C1D18)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                key: const Key('login-submit-button'),
+                onPressed: _loading ? null : _submit,
+                icon: _loading
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.login),
+                label: Text(_loading ? 'Memproses...' : 'Masuk'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                  backgroundColor: const Color(0xFF8A4A2A),
+                  foregroundColor: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Belum punya akun? Minta admin membuatkan akun kasir melalui '
+                'Supabase Dashboard → Authentication → Users.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Color(0xFF81766D), fontSize: 12),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -355,7 +355,7 @@ diabaikan saat menghitung nomor berikutnya.
 | :--- | :--- | :--- |
 | Flutter | `mobile_app/lib/core/utils/ticket_code_generator.dart` | `nextFrom()`, `generate()`, `generateWithRetry()` |
 | Web | `web_qr/src/lib/ticketCode.ts` | `nextTicketCodeFrom()`, `generateTicketCode()`, `isTicketCodeConflict()` |
-| Database | `database/rpc_ticket_code.sql` | `next_ticket_code()` berbasis sequence atomik |
+| Database | `database/database_schema.sql` | `next_ticket_code()` berbasis sequence atomik |
 
 Urutan strategi yang dipakai kedua klien:
 
@@ -450,7 +450,7 @@ didaftarkan di publikasi (`rls_policies.sql`): `orders`, `order_items`,
 
 ## 3.8 Keamanan & Row Level Security
 
-`database/rls_policies.sql` mengaktifkan RLS pada seluruh tabel:
+`database/database_schema.sql` mengaktifkan RLS pada seluruh tabel:
 
 | Kebijakan | Kondisi | Tujuan |
 | :--- | :--- | :--- |

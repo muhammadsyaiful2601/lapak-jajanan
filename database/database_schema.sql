@@ -1,6 +1,8 @@
 -- ============================================================================
 -- Lapak Jajanan — Skema Database Supabase (PostgreSQL)
--- Sumber: PRD bagian 4. Jalankan file ini lebih dulu di SQL Editor Supabase.
+-- Jalankan satu kali pada project baru, atau ulangi untuk menerapkan skema
+-- terbaru pada project yang sudah ada. File ini mencakup tabel, index, RLS,
+-- Realtime, dan fungsi kode tiket. Tidak memasukkan data katalog contoh.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -116,7 +118,7 @@ CREATE TABLE IF NOT EXISTS orders (
   paid_at TIMESTAMPTZ,
   gateway_payload JSONB,
   order_status VARCHAR(30) DEFAULT 'MENUNGGU_KONFIRMASI'
-    CHECK (order_status IN ('MENUNGGU_KONFIRMASI', 'DIPROSES', 'DIANTAR', 'SELESAI')),
+    CHECK (order_status IN ('MENUNGGU_KONFIRMASI', 'DIPROSES', 'DIANTAR', 'SELESAI', 'DITOLAK')),
   subtotal_amount NUMERIC(12, 2) NOT NULL CHECK (subtotal_amount >= 0), -- Pendapatan bersih produk & topping
   pb1_amount NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (pb1_amount >= 0),
   total_amount NUMERIC(12, 2) NOT NULL CHECK (total_amount >= 0),      -- subtotal + PB1 + shipping_fee
@@ -128,6 +130,8 @@ CREATE TABLE IF NOT EXISTS orders (
   processed_at TIMESTAMPTZ,
   delivered_at TIMESTAMPTZ,
   completed_at TIMESTAMPTZ,
+  rejected_at TIMESTAMPTZ,
+  rejection_reason TEXT,
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -152,6 +156,18 @@ ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_status_check;
 ALTER TABLE orders
   ADD CONSTRAINT orders_payment_status_check
   CHECK (payment_status IN ('PENDING', 'PAID', 'EXPIRED', 'FAILED', 'REFUNDED'));
+
+-- Status penolakan pesanan oleh kasir (dipakai aplikasi mobile).
+ALTER TABLE orders
+  ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
+
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_order_status_check;
+ALTER TABLE orders
+  ADD CONSTRAINT orders_order_status_check
+  CHECK (order_status IN (
+    'MENUNGGU_KONFIRMASI', 'DIPROSES', 'DIANTAR', 'SELESAI', 'DITOLAK'
+  ));
 
 -- 8. Detail Item Pesanan & Topping
 CREATE TABLE IF NOT EXISTS order_items (
@@ -196,3 +212,196 @@ DROP TRIGGER IF EXISTS orders_set_updated_at ON orders;
 CREATE TRIGGER orders_set_updated_at
   BEFORE UPDATE ON orders
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 9. RLS, grants, and Realtime policies
+-- Role admin/owner dibaca dari app_metadata.role pada JWT.
+-- Order pelanggan anonim dibuat/dibaca melalui Edge Functions.
+
+ALTER TABLE locations      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE categories     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE menus          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE menu_toppings  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE shipping_rates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ojek_drivers   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE orders         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE order_items    ENABLE ROW LEVEL SECURITY;
+
+-- Grants mengatur akses ke tabel; RLS di bawah membatasi baris/operasi.
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+REVOKE ALL ON TABLE
+  locations, categories, menus, menu_toppings, shipping_rates, ojek_drivers,
+  orders, order_items
+FROM anon, authenticated;
+
+GRANT SELECT ON TABLE
+  locations, categories, menus, menu_toppings, shipping_rates
+TO anon;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  locations, categories, menus, menu_toppings, shipping_rates, ojek_drivers,
+  orders, order_items
+TO authenticated, service_role;
+
+-- Bersihkan kebijakan prototype lama sebelum memasang policy yang ketat.
+DROP POLICY IF EXISTS "public_read_locations" ON locations;
+DROP POLICY IF EXISTS "public_read_categories" ON categories;
+DROP POLICY IF EXISTS "public_read_menus" ON menus;
+DROP POLICY IF EXISTS "public_read_toppings" ON menu_toppings;
+DROP POLICY IF EXISTS "public_read_shipping_rates" ON shipping_rates;
+DROP POLICY IF EXISTS "public_read_ojek" ON ojek_drivers;
+DROP POLICY IF EXISTS "public_read_orders" ON orders;
+DROP POLICY IF EXISTS "public_read_order_items" ON order_items;
+DROP POLICY IF EXISTS "admin_write_locations" ON locations;
+DROP POLICY IF EXISTS "admin_write_categories" ON categories;
+DROP POLICY IF EXISTS "admin_write_menus" ON menus;
+DROP POLICY IF EXISTS "admin_write_toppings" ON menu_toppings;
+DROP POLICY IF EXISTS "admin_write_shipping_rates" ON shipping_rates;
+DROP POLICY IF EXISTS "admin_write_ojek" ON ojek_drivers;
+DROP POLICY IF EXISTS "write_orders" ON orders;
+DROP POLICY IF EXISTS "write_order_items" ON order_items;
+DROP POLICY IF EXISTS "admin_manage_locations" ON locations;
+DROP POLICY IF EXISTS "admin_manage_categories" ON categories;
+DROP POLICY IF EXISTS "admin_manage_menus" ON menus;
+DROP POLICY IF EXISTS "admin_manage_toppings" ON menu_toppings;
+DROP POLICY IF EXISTS "admin_manage_shipping_rates" ON shipping_rates;
+DROP POLICY IF EXISTS "admin_manage_ojek" ON ojek_drivers;
+DROP POLICY IF EXISTS "admin_manage_orders" ON orders;
+DROP POLICY IF EXISTS "admin_manage_order_items" ON order_items;
+DROP POLICY IF EXISTS "owner_read_orders" ON orders;
+DROP POLICY IF EXISTS "owner_read_order_items" ON order_items;
+
+-- Data yang memang diperlukan untuk menampilkan katalog publik.
+CREATE POLICY "public_read_locations"
+  ON locations FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "public_read_categories"
+  ON categories FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "public_read_available_menus"
+  ON menus FOR SELECT TO anon, authenticated USING (is_available = true);
+CREATE POLICY "public_read_available_toppings"
+  ON menu_toppings FOR SELECT TO anon, authenticated USING (is_available = true);
+CREATE POLICY "public_read_active_shipping_rates"
+  ON shipping_rates FOR SELECT TO anon, authenticated USING (is_active = true);
+
+-- Admin dapat mengelola seluruh data operasional.
+CREATE POLICY "admin_manage_locations"
+  ON locations FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+CREATE POLICY "admin_manage_categories"
+  ON categories FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+CREATE POLICY "admin_manage_menus"
+  ON menus FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+CREATE POLICY "admin_manage_toppings"
+  ON menu_toppings FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+CREATE POLICY "admin_manage_shipping_rates"
+  ON shipping_rates FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+CREATE POLICY "admin_manage_ojek"
+  ON ojek_drivers FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+CREATE POLICY "admin_manage_orders"
+  ON orders FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+CREATE POLICY "admin_manage_order_items"
+  ON order_items FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+
+-- Owner hanya dapat membaca data yang dibutuhkan untuk laporan.
+CREATE POLICY "owner_read_orders"
+  ON orders FOR SELECT TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
+CREATE POLICY "owner_read_order_items"
+  ON order_items FOR SELECT TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
+
+-- Realtime untuk aplikasi internal. RLS tetap membatasi baris yang diterima.
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE orders;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE order_items;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE menus;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE locations;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE ojek_drivers;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- 10. Atomic ticket code generator (TKT-101, TKT-102, ...)
+create sequence if not exists public.ticket_code_seq start with 101;
+
+-- Selaraskan sequence dengan data yang sudah ada agar tidak terjadi bentrok
+-- ketika fungsi dipasang pada database yang sudah berisi pesanan.
+do $$
+declare
+  max_sequence integer;
+begin
+  select coalesce(
+           max((regexp_match(ticket_code, '^TKT-([0-9]+)$'))[1]::integer),
+           100
+         )
+    into max_sequence
+    from public.orders
+   where ticket_code ~ '^TKT-[0-9]+$';
+
+  -- Argumen `false` berarti nilai berikutnya dari nextval() adalah
+  -- max_sequence + 1.
+  perform setval('public.ticket_code_seq', greatest(max_sequence, 100) + 1, false);
+end;
+$$;
+
+create or replace function public.next_ticket_code()
+returns text
+language sql
+security definer
+set search_path = public
+as $$
+  select 'TKT-' || nextval('public.ticket_code_seq')::text;
+$$;
+
+comment on function public.next_ticket_code() is
+  'Menghasilkan kode tiket berikutnya secara atomik, mis. TKT-101.';
+
+grant usage, select on sequence public.ticket_code_seq to anon, authenticated;
+grant execute on function public.next_ticket_code() to anon, authenticated;
+
+-- Contoh pemakaian:
+--   select public.next_ticket_code();  -- TKT-101, lalu TKT-102, dst.
+--
+-- Verifikasi:
+--   select ticket_code from public.orders order by created_at desc limit 5;
+
+-- Metadata kolom pembayaran untuk integrasi gateway QRIS.
+COMMENT ON COLUMN orders.payment_gateway IS 'Penyedia pembayaran: MIDTRANS atau MOCK (mode demo).';
+COMMENT ON COLUMN orders.gateway_order_id IS 'order_id yang dikirim ke gateway; dipakai untuk mencocokkan webhook.';
+COMMENT ON COLUMN orders.gateway_status IS 'Status mentah gateway pembayaran.';
+COMMENT ON COLUMN orders.qr_string IS 'Payload QRIS (EMVCo) untuk dirender menjadi QR.';
+COMMENT ON COLUMN orders.qr_url IS 'URL gambar QR dari gateway bila tersedia.';

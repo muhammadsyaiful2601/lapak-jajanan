@@ -20,7 +20,7 @@ Seluruh deliverable minggu 1 (sesuai `docs/02_checklist_minggu1.md`) telah seles
 | 1 | PRD lengkap & final | Muhammad Syaiful | `pbl` / `syaiful` | `202d041` (first commit) + `875d201` | `product_requirements_document_prd_lengkap_lapak_jajanan.md` |
 | 2 | Repository GitHub + branch `pbl` | Muhammad Syaiful | `pbl` | `202d041` | — |
 | 3 | README utama + panduan setup | Muhammad Syaiful | `pbl` / `syaiful` | `202d041`, `875d201` | `README.md`, `docs/01_panduan_setup.md` |
-| 4 | Skema database Supabase (8 tabel + RLS + seed) | Muhammad Syaiful | `pbl` / `syaiful` | `875d201` | `database/database_schema.sql`, `database/rls_policies.sql`, `database/seed.sql` |
+| 4 | Skema database Supabase (8 tabel + RLS + seed) | Muhammad Syaiful | `pbl` / `syaiful` | `875d201` | `database/database_schema.sql` (skema, RLS, dan fungsi database) |
 | 5 | Scaffold Flutter `mobile_app/` (Android + iOS) | Muhammad Syaiful | `pbl` / `syaiful` | `875d201` | `mobile_app/lib/main.dart`, `mobile_app/lib/app.dart`, `mobile_app/lib/core/**` |
 | 6 | Scaffold web `web_qr/` (React + TS + Vite) | Muhammad Syaiful | `pbl` / `syaiful` | `875d201` | `web_qr/src/main.tsx`, `web_qr/src/App.tsx`, `web_qr/vite.config.ts`, `web_qr/package.json` |
 | 7 | Slicing UI web pelanggan: katalog, pencarian/filter, detail menu & topping, keranjang | Muhammad Syaiful | `pbl` / `syaiful` | `875d201` | `web_qr/src/pages/MenuPage.tsx`, `CartPage.tsx`, `web_qr/src/components/catalog/*`, `web_qr/src/data/mockCatalog.ts`, `web_qr/src/lib/pricing.ts` |

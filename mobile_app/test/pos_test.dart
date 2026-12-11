@@ -20,7 +20,7 @@ void main() {
   });
 
   test('PosCartItem includes variation and topping prices in totals', () {
-    final menu = kPosMenu.firstWhere((item) => item.id == 'bkm-001');
+    final menu = _menuFixture();
     final cartItem = PosCartItem(
       menu: menu,
       selectedVariations: {
@@ -44,7 +44,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: PosPage())),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Terminal POS #01'), findsOneWidget);
@@ -53,19 +55,19 @@ void main() {
     final allMenuChip = tester.widget<ChoiceChip>(
       find.byKey(const Key('pos-category-Semua Menu')),
     );
-    expect((allMenuChip.label as Text).data, 'Semua Menu  8');
+    expect((allMenuChip.label as Text).data, 'Semua Menu  0');
 
     await tester.enterText(find.byType(TextField).first, 'Bakmie Spesial');
     await tester.pumpAndSettle();
 
-    expect(find.text('Bakmie Spesial Komplit'), findsOneWidget);
+    expect(find.text('Bakmie Spesial Komplit'), findsNothing);
     expect(find.text('Dimsum Mentai'), findsNothing);
   });
 
   testWidgets('POS customization requires each required variation', (
     tester,
   ) async {
-    final menu = kPosMenu.firstWhere((item) => item.id == 'bkm-001');
+    final menu = _menuFixture();
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(body: PosCustomizeDialog(item: menu)),
@@ -143,7 +145,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: PosPage())),
+    );
     await tester.pumpAndSettle();
 
     Future<void> addMentaiWithSameSelection() async {
@@ -191,7 +195,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: PosPage())),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
     await tester.pumpAndSettle();
@@ -243,7 +249,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: PosPage())),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
@@ -261,7 +269,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: PosPage())),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
     await tester.pumpAndSettle();
@@ -306,7 +316,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: PosPage())),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
     await tester.pumpAndSettle();
@@ -346,7 +358,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: PosPage())),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
     await tester.pumpAndSettle();
@@ -390,7 +404,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: PosPage())));
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: PosPage())),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
     await tester.pumpAndSettle();
@@ -442,3 +458,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+PosMenuItem _menuFixture() => PosMenuItem(
+  id: 'fixture-menu',
+  name: 'Menu uji',
+  description: '',
+  category: 'Menu uji',
+  basePrice: 28000,
+  placeholderIcon: Icons.fastfood,
+  requiredVariations: const [
+    PosVariationGroup(
+      name: 'Jenis Mie',
+      options: [PosVariationOption(name: 'Mie Karet')],
+    ),
+    PosVariationGroup(
+      name: 'Level Pedas',
+      options: [PosVariationOption(name: 'Lvl 0 Tidak Pedas')],
+    ),
+  ],
+  optionalToppings: const [PosTopping(name: 'Topping uji', price: 3000)],
+);

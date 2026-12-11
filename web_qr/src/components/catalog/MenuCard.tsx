@@ -1,4 +1,4 @@
-import type { CatalogMenu } from '../../data/mockCatalog'
+import type { CatalogMenu } from '../../data/catalogMenu'
 import { formatRupiah } from '../../lib/supabase'
 
 interface MenuCardProps {

@@ -321,11 +321,6 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
       );
   }
 
-  Future<void> _addDemo() async {
-    await ref.read(posTransactionRepositoryProvider).addDemoTransactions();
-    if (mounted) await _refresh();
-  }
-
   @override
   Widget build(BuildContext context) {
     final filtered = _filtered;
@@ -629,8 +624,8 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
           const SizedBox(height: 12),
           _InfoBanner(
             message:
-                'Sebagian data pesanan online belum dapat dimuat. '
-                'Transaksi lokal tetap tersedia. '
+                'Sinkronisasi pesanan dengan Supabase belum berhasil. '
+                'Transaksi lokal tetap tersimpan. '
                 '${remoteError.toString().split('\n').first}',
           ),
         ],
@@ -653,8 +648,6 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
       return _ResultCard(
         child: _EmptyState(
           onReset: _resetFilters,
-          onAddDemo: _addDemo,
-          showAddDemo: (_transactions ?? const []).isEmpty,
         ),
       );
     }
@@ -1436,13 +1429,9 @@ class _ErrorState extends StatelessWidget {
 class _EmptyState extends StatelessWidget {
   const _EmptyState({
     required this.onReset,
-    required this.onAddDemo,
-    required this.showAddDemo,
   });
 
   final VoidCallback onReset;
-  final VoidCallback onAddDemo;
-  final bool showAddDemo;
 
   @override
   Widget build(BuildContext context) {
@@ -1478,12 +1467,6 @@ class _EmptyState extends StatelessWidget {
                   icon: const Icon(Icons.restart_alt),
                   label: const Text('Reset filter'),
                 ),
-                if (showAddDemo)
-                  FilledButton.icon(
-                    onPressed: onAddDemo,
-                    icon: const Icon(Icons.auto_awesome),
-                    label: const Text('Muat data contoh'),
-                  ),
               ],
             ),
           ],

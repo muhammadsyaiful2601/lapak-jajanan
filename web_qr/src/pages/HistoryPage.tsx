@@ -35,72 +35,6 @@ function readSavedWhatsapp(): string {
   }
 }
 
-const DEMO_ACTIVE: HistoryOrder = {
-  id: 'demo',
-  ticket_code: '#KD-5082',
-  order_type: 'DELIVERY',
-  order_source: 'WEB_QR',
-  customer_name: 'Rizky Ramadhan',
-  customer_whatsapp: '+62 813-8899-2345',
-  delivery_address: 'Titik lokasi: -6.2241, 106.8095',
-  shipping_fee: 10000,
-  payment_method: 'QRIS',
-  payment_status: 'PAID',
-  order_status: 'DIANTAR',
-  subtotal_amount: 53000,
-  pb1_amount: 5300,
-  total_amount: 68300,
-  created_at: new Date().toISOString(),
-  location_name: 'Lokasi Utama',
-}
-
-const DEMO_ITEMS: HistoryOrderItem[] = [
-  { menu_name: 'Bakmi Spesial', quantity: 1, subtotal: 28000 },
-  { menu_name: 'Dimsum Mentai', quantity: 1, subtotal: 20000 },
-  { menu_name: 'Es Teh Manis', quantity: 1, subtotal: 5000 },
-]
-
-const DEMO_COMPLETED: Array<HistoryOrder & { date: string; type: string }> = [
-  {
-    id: 'demo-4912',
-    ticket_code: '#KD-4912',
-    order_type: 'PICKUP',
-    order_source: 'WEB_QR',
-    customer_name: 'Rizky Ramadhan',
-    customer_whatsapp: '+62 813-8899-2345',
-    delivery_address: null,
-    shipping_fee: 0,
-    payment_method: 'QRIS',
-    payment_status: 'PAID',
-    order_status: 'SELESAI',
-    subtotal_amount: 32000,
-    pb1_amount: 0,
-    total_amount: 32000,
-    created_at: new Date(Date.now() - 86400000).toISOString(),
-    date: 'Kemarin, 18:20 WIB',
-    type: 'Pickup',
-  },
-  {
-    id: 'demo-4200',
-    ticket_code: '#KD-4200',
-    order_type: 'DELIVERY',
-    order_source: 'WEB_QR',
-    customer_name: 'Rizky Ramadhan',
-    customer_whatsapp: '+62 813-8899-2345',
-    delivery_address: 'Jl. Senopati No. 45',
-    shipping_fee: 10000,
-    payment_method: 'QRIS',
-    payment_status: 'PAID',
-    order_status: 'SELESAI',
-    subtotal_amount: 25000,
-    pb1_amount: 0,
-    total_amount: 35000,
-    created_at: '2026-11-20T12:15:00+07:00',
-    date: '20 Nov 2026, 12:15 WIB',
-    type: 'Delivery',
-  },
-]
-
 const STATUS_LABEL: Record<Order['order_status'], string> = {
   MENUNGGU_KONFIRMASI: 'Menunggu Konfirmasi',
   DIPROSES: 'Diproses',
@@ -238,28 +172,19 @@ export function HistoryPage() {
     }
   }, [activeWhatsapp, searched, loadOrders])
 
-  // Data tampil: hasil pencarian bila ada, else contoh (mode preview).
-  const activeOrders = searched
-    ? orders.filter((order) => order.order_status !== 'SELESAI')
-    : [DEMO_ACTIVE]
-  const completedOrders: Array<HistoryOrder & { date?: string; type?: string }> = searched
-    ? orders.filter((order) => order.order_status === 'SELESAI')
-    : DEMO_COMPLETED
+  const activeOrders = orders.filter((order) => order.order_status !== 'SELESAI')
+  const completedOrders = orders.filter((order) => order.order_status === 'SELESAI')
 
-  const activeCount = searched ? activeOrders.length : 1
-  const completedCount = searched ? completedOrders.length : 2
+  const activeCount = activeOrders.length
+  const completedCount = completedOrders.length
 
   const activeOrder = activeOrders[0]
   const activeOjek = activeOrder?.ojek ?? null
 
-  const items = activeOrder
-    ? searched
-      ? (itemsByOrder[activeOrder.id] ?? [])
-      : DEMO_ITEMS
-    : []
-  const subtotal = activeOrder ? Number(activeOrder.subtotal_amount) : 53000
-  const shipping = activeOrder ? Number(activeOrder.shipping_fee) : 10000
-  const total = activeOrder ? Number(activeOrder.total_amount) : 68300
+  const items = activeOrder ? (itemsByOrder[activeOrder.id] ?? []) : []
+  const subtotal = activeOrder ? Number(activeOrder.subtotal_amount) : 0
+  const shipping = activeOrder ? Number(activeOrder.shipping_fee) : 0
+  const total = activeOrder ? Number(activeOrder.total_amount) : 0
   const pb1 = Number(
     activeOrder?.pb1_amount ?? Math.max(0, total - subtotal - shipping),
   )
@@ -392,9 +317,7 @@ export function HistoryPage() {
                     type="button"
                     className="c-outline-button"
                     onClick={() =>
-                      entry.id === 'demo'
-                        ? show(`Struk ${ticket} siap dilihat.`)
-                        : navigate(`/track/${ticket}`)
+                      navigate(`/track/${ticket}`)
                     }
                   >
                     <Icon name="receipt_long" />
@@ -440,9 +363,7 @@ export function HistoryPage() {
                     type="button"
                     className="c-track-button"
                     onClick={() =>
-                      activeOrder.id === 'demo'
-                        ? navigate('/track/KD-5082')
-                        : navigate(`/track/${activeOrder.ticket_code}`)
+                      navigate(`/track/${activeOrder.ticket_code}`)
                     }
                   >
                     <Icon name="near_me" />

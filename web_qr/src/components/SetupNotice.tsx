@@ -1,14 +1,14 @@
 import { isSupabaseConfigured } from '../lib/supabase'
 
-/** Muncul saat env Supabase belum diisi — katalog memakai data contoh. */
+/** Muncul saat konfigurasi Supabase belum tersedia. */
 export function SetupNotice() {
   if (isSupabaseConfigured) return null
 
   return (
     <div className="notice">
-      <strong>Mode preview</strong>
+        <strong>Supabase belum dikonfigurasi</strong>
       <p>
-        Menampilkan data contoh. Isi <code>.env</code> dari <code>.env.example</code> untuk memakai data Supabase.
+        Katalog dan pesanan tidak dimuat. Isi <code>.env</code> dari <code>.env.example</code> untuk menyambungkan aplikasi ke Supabase.
       </p>
     </div>
   )

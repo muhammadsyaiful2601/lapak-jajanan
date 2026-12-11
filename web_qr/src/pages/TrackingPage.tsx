@@ -49,33 +49,6 @@ const WA_DIGITS = '6281388992345'
 
 type RealtimeState = 'connecting' | 'live' | 'offline'
 
-const DEMO_ITEMS: TrackingOrderItem[] = [
-  {
-    menu_name: 'Bakmi Spesial Komplit',
-    selected_toppings: [],
-    quantity: 1,
-    unit_price: 28000,
-    subtotal: 28000,
-    item_note: null,
-  },
-  {
-    menu_name: 'Dimsum Mentai',
-    selected_toppings: [],
-    quantity: 1,
-    unit_price: 20000,
-    subtotal: 20000,
-    item_note: null,
-  },
-  {
-    menu_name: 'Es Teh Manis',
-    selected_toppings: [],
-    quantity: 1,
-    unit_price: 5000,
-    subtotal: 5000,
-    item_note: null,
-  },
-]
-
 function formatWibTime(value: string | null): string {
   if (!value) return 'Menunggu'
   const date = new Date(value)
@@ -129,21 +102,25 @@ export function TrackingPage() {
   const navigate = useNavigate()
   const { show, node: toast } = useToast()
 
-  const isDemoPreview = !supabase || !ticketCode || ticketCode === 'KD-5082'
+  const canLoadOrder = Boolean(supabase && ticketCode)
   const [order, setOrder] = useState<TrackingOrder | null>(null)
   const [orderItems, setOrderItems] = useState<TrackingOrderItem[]>([])
-  const [loading, setLoading] = useState(!isDemoPreview)
+  const [loading, setLoading] = useState(canLoadOrder)
   const [pageError, setPageError] = useState('')
   const [realtime, setRealtime] = useState<RealtimeState>(
-    isDemoPreview ? 'offline' : 'connecting',
+    canLoadOrder ? 'connecting' : 'offline',
   )
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
 
   const load = useCallback(
     async (silent = false) => {
-      if (isDemoPreview) {
+      if (!supabase || !ticketCode) {
         setLoading(false)
-        setPageError('')
+        setPageError(
+          supabase
+            ? 'Kode pesanan tidak ditemukan pada tautan.'
+            : 'Supabase belum dikonfigurasi. Status pesanan tidak dapat dimuat.',
+        )
         return
       }
       if (!silent) setLoading(true)
@@ -165,7 +142,7 @@ export function TrackingPage() {
         if (!silent) setLoading(false)
       }
     },
-    [isDemoPreview, ticketCode],
+    [ticketCode],
   )
 
   useEffect(() => {
@@ -175,18 +152,18 @@ export function TrackingPage() {
 
   const orderStatus = order?.order_status
   useEffect(() => {
-    if (isDemoPreview || orderStatus === 'SELESAI') return
+    if (!canLoadOrder || orderStatus === 'SELESAI') return
     const timer = window.setInterval(() => {
       void load(true)
     }, 8000)
     return () => window.clearInterval(timer)
-  }, [isDemoPreview, orderStatus, load])
+  }, [canLoadOrder, orderStatus, load])
 
   // Realtime opsional: pembaruan status langsung tanpa menunggu polling.
   // Bila RLS/realtime tidak tersedia, polling 8 detik tetap menjadi cadangan.
   const orderId = order?.id
   useEffect(() => {
-    if (isDemoPreview || !supabase || !ticketCode) return
+    if (!canLoadOrder || !supabase || !ticketCode) return
     const client = supabase
 
     const channel = client
@@ -227,10 +204,10 @@ export function TrackingPage() {
     return () => {
       void client.removeChannel(channel)
     }
-  }, [isDemoPreview, ticketCode, orderId, load])
+  }, [canLoadOrder, ticketCode, orderId, load])
 
   const currentIndex = order ? Math.max(0, STATUS_FLOW.indexOf(order.order_status)) : 0
-  const displayTicket = order?.ticket_code || ticketCode || 'TKT-101'
+  const displayTicket = order?.ticket_code || ticketCode || '-'
   const isPaid = order?.payment_status === 'PAID'
   const isExpired = order?.payment_status === 'EXPIRED'
   const isFailed =
@@ -240,22 +217,16 @@ export function TrackingPage() {
   const isDelivery = order?.order_type !== 'PICKUP'
   const ojek = order?.ojek ?? null
 
-  const total = order ? Number(order.total_amount) : 68300
-  const subtotal = order ? Number(order.subtotal_amount) : 53000
-  const shipping = order ? Number(order.shipping_fee) : 10000
+  const total = order ? Number(order.total_amount) : 0
+  const subtotal = order ? Number(order.subtotal_amount) : 0
+  const shipping = order ? Number(order.shipping_fee) : 0
   const pb1 = Number(
     order?.pb1_amount ?? Math.max(0, total - subtotal - shipping),
   )
 
-  const itemsToDisplay = isDemoPreview
-    ? DEMO_ITEMS
-    : orderItems.length > 0
-      ? orderItems
-      : []
+  const itemsToDisplay = orderItems
 
-  const realtimeLabel = isDemoPreview
-    ? 'Preview'
-    : realtime === 'live'
+  const realtimeLabel = realtime === 'live'
       ? 'Live'
       : realtime === 'connecting'
         ? 'Menghubungkan'
@@ -275,12 +246,12 @@ export function TrackingPage() {
   }
 
   function stepTime(status: OrderStatus): string {
-    if (isDemoPreview || !order) return STEP_META[status].time
+    if (!order) return '-'
     return statusTimestamp(order, status)
   }
 
   function stepDescription(status: OrderStatus): string {
-    if (isDemoPreview || !order) return STEP_META[status].description
+    if (!order) return 'Informasi pesanan belum tersedia.'
     return statusDescription(order, status)
   }
 
@@ -304,14 +275,14 @@ export function TrackingPage() {
       <main className="c-body">
         <SetupNotice />
 
-        {!isDemoPreview && loading && !order && (
+        {canLoadOrder && loading && !order && (
           <section className="c-track-card c-pay-loading" role="status">
             <div className="c-spin" />
             <p>Memuat status pesanan...</p>
           </section>
         )}
 
-        {!isDemoPreview && pageError && !order && (
+        {pageError && !order && (
           <section className="c-track-card">
             <div className="c-error-box" role="alert">
               <Icon name="error_outline" />
@@ -332,7 +303,7 @@ export function TrackingPage() {
           </section>
         )}
 
-        {(isDemoPreview || order) && (
+        {order && (
           <>
             <div className={`c-banner-success${isExpired || isFailed ? ' danger' : ''}`}>
               <span className="c-circle-icon">

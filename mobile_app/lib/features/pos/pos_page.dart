@@ -1,10 +1,14 @@
 import 'package:flutter/services.dart';
+
 import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/core/auth/auth_service.dart';
+import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'data/pos_transaction_repository.dart';
 import 'dialogs/pos_dialogs.dart';
@@ -37,12 +41,45 @@ class _PosPageState extends ConsumerState<PosPage> {
   int _received = 0;
   String _note = '';
   final List<PosCartItem> _cart = [];
+  List<PosMenuItem> _menus = const [];
+  bool _menusLoading = false;
+  String? _menusError;
   StateSetter? _sheetSet;
 
   @override
   void initState() {
     super.initState();
     _loadNextOrderNumber();
+    _loadMenus();
+  }
+
+  /// Muat katalog menu dari Supabase agar POS memakai data nyata.
+  Future<void> _loadMenus() async {
+    if (!AppConfig.isConfigured) return;
+    setState(() => _menusLoading = true);
+    try {
+      final rows = await Supabase.instance.client
+          .from('menus')
+          .select(
+            'id, name, description, price, image_url, is_available, '
+            'categories(name), menu_toppings(topping_name, extra_price, is_available)',
+          )
+          .order('name');
+      if (!mounted) return;
+      final menus = (rows as List)
+          .whereType<Map>()
+          .map((row) => posMenuItemFromSupabase(Map<String, dynamic>.from(row)))
+          .toList(growable: false);
+      setState(() {
+        _menus = menus;
+        _menusError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _menusError = error.toString());
+    } finally {
+      if (mounted) setState(() => _menusLoading = false);
+    }
   }
 
   Future<void> _loadNextOrderNumber() async {
@@ -248,6 +285,7 @@ class _PosPageState extends ConsumerState<PosPage> {
             qty: line.quantity,
             unitPrice: line.unitPrice,
             subtotal: line.total,
+            menuId: line.menu.id,
           ),
       ],
       subtotal: subtotal,
@@ -373,7 +411,7 @@ class _PosPageState extends ConsumerState<PosPage> {
                           selectedCategory: _category,
                           onCategorySelected: (value) =>
                               setState(() => _category = value),
-                          menuItems: kPosMenu,
+                          menuItems: _menus,
                         ),
                         Expanded(
                           child: wide
@@ -423,7 +461,7 @@ class _PosPageState extends ConsumerState<PosPage> {
 
   // ---------------------------------------------------------------- MENU SIDE
   Widget _menuSection(bool wide) {
-    final items = kPosMenu.where((m) {
+    final items = _menus.where((m) {
       final okCat = _category == 'Semua Menu' || m.category == _category;
       final q = _query.toLowerCase();
       final okQ =
@@ -441,11 +479,39 @@ class _PosPageState extends ConsumerState<PosPage> {
         children: [
           Expanded(
             child: items.isEmpty
-                ? const Center(
-                    child: Text(
-                      'Menu tidak ditemukan',
-                      style: TextStyle(color: PosAppColors.outline),
-                    ),
+                ? Center(
+                    child: _menusLoading
+                        ? const CircularProgressIndicator()
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _menusError == null
+                                    ? 'Menu tidak ditemukan'
+                                    : 'Menu gagal dimuat dari Supabase',
+                                style: const TextStyle(
+                                  color: PosAppColors.outline,
+                                ),
+                              ),
+                              if (_menusError != null) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  _menusError!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: PosAppColors.outline,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                TextButton.icon(
+                                  onPressed: _loadMenus,
+                                  icon: const Icon(Icons.refresh),
+                                  label: const Text('Coba lagi'),
+                                ),
+                              ],
+                            ],
+                          ),
                   )
                 : LayoutBuilder(
                     builder: (context, constraints) {

@@ -96,18 +96,6 @@ void main() {
     );
   });
 
-  test('demo orders cover each status and pickup status has a clear label', () {
-    final orders = createDemoOnlineOrders(now: DateTime.utc(2026, 12, 8, 10));
-
-    expect(orders, hasLength(10));
-    expect(
-      orders.map((order) => order.status).toSet(),
-      OnlineOrderStatus.values.toSet(),
-    );
-    expect(orders.first.paymentLabel, 'QRIS • Lunas');
-    expect(orders[5].currentStatusLabel, 'Siap Diambil');
-  });
-
   test('time helpers format WIB and relative durations', () {
     final now = DateTime.utc(2026, 12, 8, 10);
 

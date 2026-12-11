@@ -20,10 +20,10 @@ Halaman admin baru **Lokasi & Pengantaran** (`/admin/locations`) dengan tiga tab
 | **Ongkir** | CRUD zona/tarif ongkir + saklar **Aktif** (zonanya ditawarkan ke pelanggan di checkout web) | FR-A17 |
 | **Ojek** | CRUD kontak ojek langganan (Nama, WA `628...`, Plat) + saklar **Online/Offline**, chip ketersediaan, tombol chat `wa.me` | FR-A17 |
 
-Data memakai **mode dua jalur** (konsisten dengan web_qr):
+Data operasional halaman ini dibaca dan ditulis melalui Supabase; jika koneksi gagal, halaman menampilkan pesan error dan tombol coba lagi tanpa data pratinjau.
 
-- **Tanpa `--dart-define` Supabase** → data pratinjau meniru `database/seed.sql`, perubahan hidup di memori (mode demo, aman dijalankan tanpa backend).
-- **Dengan Supabase** → memuat data asli dari tabel `locations`, `shipping_rates`, `ojek_drivers` saat halaman dibuka dan menyimpan setiap perubahan ke database. Gagal muat menampilkan banner "Coba lagi" tanpa menghilangkan data pratinjau.
+- Tanpa konfigurasi `--dart-define` Supabase, aplikasi menampilkan pesan konfigurasi dan tidak menggunakan data preview lokal.
+- Dengan Supabase, halaman memuat data dari `locations`, `shipping_rates`, dan `ojek_drivers` serta menyimpan perubahan ke database.
 
 ---
 
