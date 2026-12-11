@@ -22,19 +22,26 @@ class PosSidebar extends StatelessWidget {
         ),
       ),
     );
-    Widget nav(IconData i, String label, {bool active = false}) => Padding(
+    Widget nav(
+      IconData i,
+      String label, {
+      bool active = false,
+      String? path,
+    }) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Material(
         color: active ? PosAppColors.primaryContainer : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: () => active
+          onTap: active
               ? null
-              : onNav(
-                  'Modul "$label" masih dalam pengembangan. '
-                  'Estimasi pengerjaan minggu ke-2–5 sesuai roadmap PBL.',
-                ),
+              : path != null
+                  ? () => context.go(path)
+                  : () => onNav(
+                      'Modul "$label" masih dalam pengembangan. '
+                      'Estimasi pengerjaan minggu ke-2–5 sesuai roadmap PBL.',
+                    ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
@@ -179,18 +186,47 @@ class PosSidebar extends StatelessWidget {
                     ),
                   ),
                   section('Manajemen Menu & Toko'),
-                  nav(Icons.grid_view, 'Dashboard'),
-                  nav(Icons.restaurant_menu, 'Katalog Menu'),
-                  nav(Icons.category, 'Kategori Menu'),
-                  nav(Icons.tune, 'Variasi & Topping'),
+                  nav(Icons.grid_view, 'Dashboard', path: '/'),
+                  nav(
+                    Icons.restaurant_menu,
+                    'Katalog Menu',
+                    path: '/admin/menu',
+                  ),
+                  nav(
+                    Icons.category,
+                    'Kategori Menu',
+                    path: '/admin/categories',
+                  ),
+                  nav(Icons.tune, 'Variasi & Topping', path: '/admin/toppings'),
                   nav(Icons.inventory_2, 'Ketersediaan Menu'),
                   section('Operasional & Kasir'),
-                  nav(Icons.point_of_sale, 'Kasir / POS', active: true),
-                  nav(Icons.receipt_long, 'Pesanan Pelanggan'),
-                  nav(Icons.history, 'Riwayat Transaksi'),
-                  nav(Icons.payments, 'Riwayat Kasir POS'),
+                  nav(
+                    Icons.point_of_sale,
+                    'Kasir / POS',
+                    active: true,
+                    path: '/pos',
+                  ),
+                  nav(
+                    Icons.receipt_long,
+                    'Pesanan Pelanggan',
+                    path: '/admin/orders',
+                  ),
+                  nav(
+                    Icons.history,
+                    'Riwayat Transaksi',
+                    path: '/admin/transactions',
+                  ),
+                  nav(
+                    Icons.payments,
+                    'Riwayat Kasir POS',
+                    path: '/admin/pos-history',
+                  ),
                   section('Pengaturan Outlet'),
-                  nav(Icons.schedule, 'Lokasi & Jam Buka'),
+                  nav(
+                    Icons.schedule,
+                    'Lokasi & Jam Buka',
+                    path: '/admin/locations',
+                  ),
                 ],
               ),
             ),

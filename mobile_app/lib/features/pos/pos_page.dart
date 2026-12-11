@@ -1,24 +1,27 @@
 import 'package:flutter/services.dart';
 import 'dart:async';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/core/auth/auth_service.dart';
 import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
 
+import 'data/pos_transaction_repository.dart';
 import 'dialogs/pos_dialogs.dart';
 import 'models/pos_models.dart';
+import 'models/pos_transaction.dart';
 import 'widgets/menu_card.dart';
 import 'widgets/pos_shared.dart';
 import 'widgets/pos_sidebar.dart';
 import 'widgets/pos_top_bar.dart';
 
-class PosPage extends StatefulWidget {
+class PosPage extends ConsumerStatefulWidget {
   const PosPage({super.key});
   @override
-  State<PosPage> createState() => _PosPageState();
+  ConsumerState<PosPage> createState() => _PosPageState();
 }
 
-class _PosPageState extends State<PosPage> {
+class _PosPageState extends ConsumerState<PosPage> {
   final _searchFocus = FocusNode();
   final _searchCtrl = TextEditingController();
   final _cashCtrl = TextEditingController();
@@ -32,8 +35,27 @@ class _PosPageState extends State<PosPage> {
   bool _dineIn = true;
   int _orderNo = 45;
   int _received = 0;
+  String _note = '';
   final List<PosCartItem> _cart = [];
   StateSetter? _sheetSet;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNextOrderNumber();
+  }
+
+  Future<void> _loadNextOrderNumber() async {
+    try {
+      final next = await ref
+          .read(posTransactionRepositoryProvider)
+          .nextOrderNumber();
+      if (!mounted) return;
+      setState(() => _orderNo = next);
+    } catch (_) {
+      // Penyimpanan lokal belum siap (mis. widget test) — pakai nomor default.
+    }
+  }
 
   @override
   void dispose() {
@@ -116,6 +138,7 @@ class _PosPageState extends State<PosPage> {
     _mutate(() {
       _cart.clear();
       _received = 0;
+      _note = '';
       _cashCtrl.clear();
       _tableCtrl.clear();
       _guestCtrl.clear();
@@ -127,6 +150,7 @@ class _PosPageState extends State<PosPage> {
     _mutate(() {
       _cart.clear();
       _received = 0;
+      _note = '';
       _cashCtrl.clear();
       _tableCtrl.clear();
       _guestCtrl.clear();
@@ -195,6 +219,56 @@ class _PosPageState extends State<PosPage> {
 
     if (!mounted) return;
     final change = isQris ? 0 : received - total;
+    final now = DateTime.now();
+    final transaction = PosTransaction(
+      id: 'pos-${now.microsecondsSinceEpoch}',
+      invoiceNo: '#TRX-POS-${orderNo.toString().padLeft(4, '0')}',
+      createdAt: now,
+      cashierName: 'Bambang Irawan',
+      customerName: guestName.trim().isNotEmpty
+          ? guestName.trim()
+          : dineIn
+          ? 'Pelanggan Dine-in'
+          : 'Pelanggan Takeaway',
+      paymentMethod: isQris ? PosPaymentMethod.qris : PosPaymentMethod.tunai,
+      status: PosTransactionStatus.lunas,
+      orderType: dineIn ? PosOrderType.dineIn : PosOrderType.takeaway,
+      source: PosTransactionSource.pos,
+      items: [
+        for (final line in lines)
+          PosTransactionItem(
+            name: line.menu.name,
+            variant: [
+              ...line.selectedVariations.entries.map(
+                (entry) => '${entry.key}: ${entry.value.name}',
+              ),
+              ...line.toppings.map((topping) => '+${topping.name}'),
+            ].join(', '),
+            note: line.kitchenNote,
+            qty: line.quantity,
+            unitPrice: line.unitPrice,
+            subtotal: line.total,
+          ),
+      ],
+      subtotal: subtotal,
+      tax: tax,
+      total: total,
+      cashReceived: isQris ? total : received,
+      cashChange: change,
+      note: _note.trim(),
+      locationName: 'Lokasi Utama',
+    );
+
+    try {
+      await ref.read(posTransactionRepositoryProvider).save(transaction);
+    } catch (error) {
+      _toast(
+        'Transaksi berhasil, tetapi riwayat gagal disimpan: $error',
+        error: true,
+      );
+    }
+    if (!mounted) return;
+
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -210,6 +284,7 @@ class _PosPageState extends State<PosPage> {
         dineIn: dineIn,
         tableNumber: tableNumber,
         guestName: guestName,
+        transaction: transaction,
         onNewTransaction: () {
           _startNewTransaction();
           Navigator.of(dialogContext).pop();
@@ -543,6 +618,39 @@ class _PosPageState extends State<PosPage> {
               },
             ),
           ),
+        if (_note.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: PosAppColors.secondaryContainer.withValues(alpha: .5),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.note_alt_outlined,
+                    size: 16,
+                    color: PosAppColors.onSecondaryContainer,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _note,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: PosAppColors.onSecondaryContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         // lines
         if (scrollable)
           _cartLinesScrollable()
@@ -743,8 +851,13 @@ class _PosPageState extends State<PosPage> {
         ],
       ),
     );
-    if (note != null && note.trim().isNotEmpty) {
-      _toast('Catatan disimpan: $note');
+    if (note != null && mounted) {
+      _mutate(() => _note = note.trim());
+      _toast(
+        note.trim().isEmpty
+            ? 'Catatan transaksi dihapus'
+            : 'Catatan disimpan: $note',
+      );
     }
   }
 

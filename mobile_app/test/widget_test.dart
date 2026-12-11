@@ -4,8 +4,16 @@ import 'package:lapak_jajanan/app.dart';
 import 'package:lapak_jajanan/core/router/app_router.dart';
 import 'package:lapak_jajanan/core/startup/app_bootstrap.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  // Riwayat transaksi POS memakai shared_preferences. Di lingkungan widget test
+  // plugin platform tidak tersedia, jadi pakai penyimpanan in-memory agar data
+  // riwayat selesai dimuat dan indikator loading tidak berputar terus.
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('aplikasi dibuka pada halaman pemilihan demo', (tester) async {
     tester.view.physicalSize = const Size(800, 1400);
     tester.view.devicePixelRatio = 1.0;
@@ -20,13 +28,19 @@ void main() {
   });
 
   testWidgets('Scaffold aplikasi admin menampilkan dashboard', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    appRouter.go('/');
     await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
 
     expect(find.text('Lapak Jajanan'), findsWidgets);
-    expect(find.text('Dashboard Operasional Gerai'), findsOneWidget);
-    expect(find.text('Total Pembayaran QRIS'), findsOneWidget);
-    expect(find.text('Rp254.000'), findsOneWidget);
-    expect(find.text('Saldo laci kasir'), findsOneWidget);
+    expect(find.text('Dashboard Admin'), findsOneWidget);
+    expect(find.text('Ringkasan operasional hari ini (FR-A01)'), findsOneWidget);
+    expect(find.text('Lokasi Buka'), findsOneWidget);
+    expect(find.text('Ojek Online'), findsOneWidget);
     expect(find.byIcon(Icons.point_of_sale_outlined), findsWidgets);
   });
 
@@ -42,8 +56,7 @@ void main() {
       '/admin/menu': 'Katalog & Pengelolaan Menu',
       '/admin/categories': 'Pengelolaan Kategori Menu',
       '/admin/toppings': 'Variasi & Topping Menu',
-      '/admin/locations': 'Pengelolaan Lokasi & Jam Operasional',
-      '/admin/locations/configure': 'Konfigurasi & Penyesuaian Gerai',
+      '/admin/locations': 'Lokasi & Pengantaran',
       '/admin/transactions': 'Riwayat Transaksi',
       '/admin/pos-history': 'Riwayat Kasir POS',
     };
@@ -58,7 +71,9 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('Konfigurasi gerai ada di halaman terpisah', (tester) async {
+  testWidgets('Halaman lokasi menampilkan tab lokasi, ongkir, dan ojek', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1440, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -67,26 +82,16 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
     await tester.pumpAndSettle();
 
-    expect(find.text('Form konfigurasi gerai'), findsNothing);
-    await tester.tap(find.byKey(const Key('configure-selected-outlet')));
-    await tester.pumpAndSettle();
-    expect(find.text('Konfigurasi & Penyesuaian Gerai'), findsOneWidget);
-    expect(find.text('Form konfigurasi gerai'), findsOneWidget);
+    expect(find.text('Lokasi & Pengantaran'), findsOneWidget);
+    expect(find.text('Status Buka/Tutup dihitung otomatis'), findsOneWidget);
 
-    await tester.enterText(find.byKey(const Key('outlet-name')), 'Lokasi Uji');
-    await _hideKeyboard(tester);
-    await tester.ensureVisible(
-      find.byKey(const Key('save-outlet-configuration')),
-    );
-    await tester.tap(find.byKey(const Key('save-outlet-configuration')));
+    await tester.tap(find.text('Ongkir'));
     await tester.pumpAndSettle();
+    expect(find.text('Zona & Tarif Ongkir'), findsOneWidget);
 
-    expect(find.text('Pengelolaan Lokasi & Jam Operasional'), findsOneWidget);
-    expect(find.text('Lokasi Uji'), findsWidgets);
-    expect(
-      find.text('Pengaturan gerai disimpan di preview lokal.'),
-      findsOneWidget,
-    );
+    await tester.tap(find.text('Ojek'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ojek Langganan'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -100,26 +105,11 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
     await tester.pumpAndSettle();
 
-    expect(find.text('Dashboard Operasional Gerai'), findsOneWidget);
+    expect(find.text('Dashboard Admin'), findsOneWidget);
     expect(find.text('Portal Admin'), findsOneWidget);
     expect(find.text('Dashboard Owner'), findsNothing);
     expect(find.text('Lokasi Utama'), findsOneWidget);
     expect(find.text('Super Admin & Kasir'), findsOneWidget);
-    expect(
-      tester
-          .getSize(find.byKey(const Key('dashboard-metric-confirmation')))
-          .width,
-      greaterThan(250),
-    );
-    final orderCodeLeft = tester
-        .getTopLeft(find.byKey(const Key('order-code-#KS-104')))
-        .dx;
-    for (final code in ['#KS-103', '#KS-102', '#KS-101']) {
-      expect(
-        tester.getTopLeft(find.byKey(Key('order-code-$code'))).dx,
-        closeTo(orderCodeLeft, 0.1),
-      );
-    }
     final sidebarLabels = [
       'Kasir / POS',
       'Pesanan Pelanggan',
