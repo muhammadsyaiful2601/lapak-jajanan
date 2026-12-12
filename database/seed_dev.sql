@@ -202,4 +202,143 @@ ON CONFLICT (id) DO UPDATE SET
   is_online       = EXCLUDED.is_online,
   is_busy         = EXCLUDED.is_busy;
 
+-- 7. Akun Development Admin & Owner (Supabase Auth: auth.users & auth.identities)
+--    Email   : admin@lapakjajanan.dev (role: admin)
+--              owner@lapakjajanan.dev (role: owner)
+--    Password: LapakDev2026!  (KHUSUS DEV/UAT — jangan pakai di produksi!)
+DO $$
+DECLARE
+  v_account RECORD;
+  v_user_id UUID;
+  v_now TIMESTAMPTZ := NOW();
+  v_default_password CONSTANT TEXT := 'LapakDev2026!';
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'extensions') THEN
+    PERFORM set_config('search_path', 'public, extensions', TRUE);
+  END IF;
+
+  IF to_regclass('auth.users') IS NULL OR to_regclass('auth.identities') IS NULL THEN
+    RAISE NOTICE 'Schema auth Supabase tidak ditemukan; lewati seed akun admin/owner.';
+    RETURN;
+  END IF;
+
+  FOR v_account IN
+    SELECT *
+    FROM (
+      VALUES
+        (
+          '70000000-0000-4000-8000-000000000001'::UUID,
+          'admin@lapakjajanan.dev',
+          'admin',
+          'Admin Lapak Jajanan'
+        ),
+        (
+          '70000000-0000-4000-8000-000000000002'::UUID,
+          'owner@lapakjajanan.dev',
+          'owner',
+          'Owner Lapak Jajanan'
+        )
+    ) AS accounts(default_id, email, role, full_name)
+  LOOP
+    SELECT id
+    INTO v_user_id
+    FROM auth.users
+    WHERE lower(email) = lower(v_account.email)
+    LIMIT 1;
+
+    IF v_user_id IS NULL THEN
+      v_user_id := v_account.default_id;
+
+      INSERT INTO auth.users (
+        instance_id,
+        id,
+        aud,
+        role,
+        email,
+        encrypted_password,
+        email_confirmed_at,
+        confirmation_token,
+        recovery_token,
+        email_change_token_new,
+        email_change,
+        raw_app_meta_data,
+        raw_user_meta_data,
+        created_at,
+        updated_at,
+        confirmation_sent_at
+      )
+      VALUES (
+        '00000000-0000-0000-0000-000000000000',
+        v_user_id,
+        'authenticated',
+        'authenticated',
+        v_account.email,
+        crypt(v_default_password, gen_salt('bf')),
+        v_now,
+        '',
+        '',
+        '',
+        '',
+        jsonb_build_object(
+          'provider', 'email',
+          'providers', jsonb_build_array('email'),
+          'role', v_account.role
+        ),
+        jsonb_build_object('full_name', v_account.full_name),
+        v_now,
+        v_now,
+        v_now
+      );
+    ELSE
+      UPDATE auth.users
+      SET
+        email_confirmed_at = COALESCE(email_confirmed_at, v_now),
+        raw_app_meta_data = COALESCE(raw_app_meta_data, '{}'::JSONB) || jsonb_build_object(
+          'provider', 'email',
+          'providers', jsonb_build_array('email'),
+          'role', v_account.role
+        ),
+        raw_user_meta_data = COALESCE(raw_user_meta_data, '{}'::JSONB) || jsonb_build_object(
+          'full_name', v_account.full_name
+        ),
+        updated_at = v_now
+      WHERE id = v_user_id;
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1
+      FROM auth.identities
+      WHERE user_id = v_user_id
+        AND provider = 'email'
+    ) THEN
+      INSERT INTO auth.identities (
+        id,
+        user_id,
+        provider_id,
+        identity_data,
+        provider,
+        last_sign_in_at,
+        created_at,
+        updated_at
+      )
+      VALUES (
+        gen_random_uuid(),
+        v_user_id,
+        v_user_id::TEXT,
+        jsonb_build_object(
+          'sub', v_user_id::TEXT,
+          'email', v_account.email,
+          'email_verified', TRUE,
+          'phone_verified', FALSE
+        ),
+        'email',
+        v_now,
+        v_now,
+        v_now
+      );
+    END IF;
+  END LOOP;
+END;
+$$;
+
 COMMIT;

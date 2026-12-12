@@ -6,8 +6,8 @@ Folder ini berisi script skema, seed development, dan panduan setup database:
 |---|---|
 | `README.md` | Panduan setup database dan urutan langkah |
 | `database_schema.sql` | Delapan tabel, index, trigger, kebijakan RLS, grants, Realtime, dan generator kode tiket (tanpa data contoh) |
-| `seed_dev.sql` | Seed katalog, lokasi, tarif ongkir, dan ojek idempoten khusus development/UAT |
-| `seed_dev_accounts.ps1` | Membuat akun development admin dan owner melalui Supabase Auth Admin API |
+| `seed_dev.sql` | Seed katalog, lokasi, tarif ongkir, ojek, serta akun dev admin & owner (idempoten, khusus development/UAT) |
+| `seed_dev_accounts.ps1` | Membuat/memperbarui akun development admin dan owner dengan password custom melalui Supabase Auth Admin API |
 
 ## Database dan tabel
 
@@ -16,8 +16,8 @@ Folder ini berisi script skema, seed development, dan panduan setup database:
 3. Terapkan migrasi tambahan di `supabase/migrations/` sesuai urutan versi (jika menggunakan Supabase CLI, gunakan `supabase db push` pada project dev).
    - `20261212000001_security_hardening.sql`: menambah `tracking_token`, `rate_limits`, RPC `check_rate_limit`, RPC `create_online_order`, dan `payment_audit_logs`.
    - `20261212000002_payment_expiry_cron.sql`: menjadwalkan `pg_cron` tiap menit untuk mengubah `payment_status = 'EXPIRED'` pada pesanan QRIS `PENDING` yang melewati `payment_expires_at`. **Catatan keputusan:** `order_status` sengaja tidak diubah secara otomatis agar jejak audit tetap membedakan pesanan yang kedaluwarsa otomatis vs ditolak manual oleh kasir.
-4. **(Khusus development / UAT)** Jalankan `seed_dev.sql` setelah `database_schema.sql` untuk mengisi 2 lokasi, 4 kategori, 10 menu, topping, 5 zona ongkir, dan 3 driver ojek. File ini aman dijalankan ulang.
-   > **PERINGATAN PRODUKSI:** `seed_dev.sql` **TIDAK BOLEH** dijalankan di database produksi. Di produksi, tambahkan kategori, menu, lokasi, tarif, dan driver langsung dari aplikasi admin setelah akun admin tersedia.
+4. **(Khusus development / UAT)** Jalankan `seed_dev.sql` di **SQL Editor** setelah `database_schema.sql` untuk mengisi 2 lokasi, 4 kategori, 10 menu, topping, 5 zona ongkir, 3 driver ojek, serta akun dev `admin@lapakjajanan.dev` dan `owner@lapakjajanan.dev` (password awal dev: `LapakDev2026!`). File ini aman dijalankan ulang.
+   > **PERINGATAN PRODUKSI:** `seed_dev.sql` **TIDAK BOLEH** dijalankan di database produksi. Di produksi, buat akun staf dari Supabase Dashboard (`app_metadata.role`) dan tambahkan katalog langsung dari aplikasi admin.
 5. Deploy Supabase Edge Functions yang dipakai aplikasi dari folder `supabase/functions/` secara terpisah.
 
 ## Akun development
