@@ -1090,9 +1090,9 @@
 .c-tab.active { background: var(--c-lowest); color: var(--c-primary); }
 .c-tab.active .msym { font-size: 8px; }
 
-.c-search-row { display: flex; gap: 8px; margin-top: 14px; }
+.c-search-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .c-search-row input {
-  flex: 1;
+  flex: 1 1 180px;
   min-width: 0;
   margin: 0;
   padding: 12px 14px;
@@ -1101,6 +1101,10 @@
   background: var(--c-lowest);
   font: inherit;
   font-size: 13px;
+}
+.c-search-row input.c-search-ticket {
+  flex: 0 1 140px;
+  text-transform: uppercase;
 }
 .c-search-row button {
   flex: none;

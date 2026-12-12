@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import { Icon } from '../components/customer-ui'
 import { SetupNotice } from '../components/SetupNotice'
@@ -10,6 +10,11 @@ import {
   type PaymentOrderStatus,
 } from '../lib/payments'
 import { formatRupiah } from '../lib/supabase'
+import {
+  buildTrackingPath,
+  getTrackingTokenForTicket,
+  saveTrackingTokenForTicket,
+} from '../lib/ticketCode'
 import '../customer.css'
 
 const STATUS_COPY: Record<
@@ -65,8 +70,18 @@ function formatDateTime(value: string | null): string {
 
 export function PaymentPage() {
   const { ticketCode = '' } = useParams()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const { show, node: toast } = useToast()
+
+  const queryToken = searchParams.get('token')?.trim() ?? ''
+  const trackingToken = queryToken || getTrackingTokenForTicket(ticketCode)
+
+  useEffect(() => {
+    if (ticketCode && queryToken) {
+      saveTrackingTokenForTicket(ticketCode, queryToken)
+    }
+  }, [ticketCode, queryToken])
 
   const [order, setOrder] = useState<PaymentOrderStatus | null>(null)
   const [loading, setLoading] = useState(true)
@@ -108,12 +123,12 @@ export function PaymentPage() {
 
   const paymentStatus = order?.payment_status
 
-  // Polling otomatis setiap 5 detik selama masih PENDING.
+  // Polling otomatis setiap 10 detik selama masih PENDING (di bawah batas rate limit).
   useEffect(() => {
     if (paymentStatus !== 'PENDING') return
     const timer = window.setInterval(() => {
       void load(true)
-    }, 5000)
+    }, 10000)
     return () => window.clearInterval(timer)
   }, [paymentStatus, load])
 
@@ -382,7 +397,11 @@ export function PaymentPage() {
                 <button
                   type="button"
                   className="c-primary-button c-mt-12"
-                  onClick={() => navigate(`/track/${order.ticket_code}`)}
+                  onClick={() =>
+                    navigate(
+                      trackingToken ? buildTrackingPath(trackingToken) : '/riwayat',
+                    )
+                  }
                 >
                   <Icon name="timeline" />
                   Lihat Status Pesanan
@@ -416,7 +435,11 @@ export function PaymentPage() {
                 <button
                   type="button"
                   className="c-primary-button c-mt-12"
-                  onClick={() => navigate(`/track/${order.ticket_code}`)}
+                  onClick={() =>
+                    navigate(
+                      trackingToken ? buildTrackingPath(trackingToken) : '/riwayat',
+                    )
+                  }
                 >
                   <Icon name="timeline" />
                   Lihat Status Pesanan

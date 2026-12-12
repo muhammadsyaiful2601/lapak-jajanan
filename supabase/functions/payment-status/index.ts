@@ -1,12 +1,12 @@
 import { adminClient } from '../_shared/supabase.ts'
 import { errorMessage, json, preflight } from '../_shared/http.ts'
+import { enforceRateLimit } from '../_shared/rateLimit.ts'
 
 /**
  * GET/POST /functions/v1/payment-status?ticket_code=TKT-...
  *
  * Dipakai halaman /pay/:ticketCode untuk polling status pembayaran.
- * Hanya mengembalikan data pembayaran yang tidak sensitif; kode tiket
- * berfungsi sebagai kunci akses.
+ * Hanya mengembalikan data pembayaran yang tidak sensitif (tanpa PII/tracking_token).
  */
 
 interface StatusPayload {
@@ -32,16 +32,24 @@ interface OrderPaymentRow {
   created_at: string
 }
 
-const TICKET_RE = /^[A-Za-z0-9-]{6,30}$/
+const TICKET_RE = /^[A-Za-z0-9-]{6,20}$/
 
 Deno.serve(async (req) => {
   const options = preflight(req)
   if (options) return options
   if (req.method !== 'GET' && req.method !== 'POST') {
-    return json({ error: 'Gunakan metode GET atau POST.' }, 405)
+    return json({ error: 'Gunakan metode GET atau POST.' }, 405, req)
   }
 
   try {
+    const db = adminClient()
+    const rateLimited = await enforceRateLimit(db, req, {
+      endpoint: 'payment-status',
+      maxRequests: 10,
+      windowSeconds: 60,
+    })
+    if (rateLimited) return rateLimited
+
     let ticketCode = ''
     if (req.method === 'GET') {
       ticketCode = (new URL(req.url).searchParams.get('ticket_code') ?? '').trim()
@@ -52,10 +60,9 @@ Deno.serve(async (req) => {
     }
 
     if (!TICKET_RE.test(ticketCode)) {
-      return json({ error: 'ticket_code tidak valid.' }, 400)
+      return json({ error: 'ticket_code tidak valid.' }, 400, req)
     }
 
-    const db = adminClient()
     const { data, error } = await db
       .from('orders')
       .select(
@@ -82,31 +89,35 @@ Deno.serve(async (req) => {
       .maybeSingle()
 
     if (error) throw error
-    if (!data) return json({ error: 'Pesanan tidak ditemukan.' }, 404)
+    if (!data) return json({ error: 'Pesanan tidak ditemukan.' }, 404, req)
 
     const order = data as unknown as OrderPaymentRow
-    return json({
-      order: {
-        ticket_code: order.ticket_code,
-        order_type: order.order_type,
-        payment_method: order.payment_method,
-        payment_status: order.payment_status,
-        gateway_status: order.gateway_status,
-        gateway_transaction_id: order.gateway_transaction_id,
-        qr_string: order.qr_string,
-        qr_url: order.qr_url,
-        expires_at: order.payment_expires_at,
-        paid_at: order.paid_at,
-        subtotal_amount: Number(order.subtotal_amount),
-        pb1_amount: Number(order.pb1_amount),
-        shipping_fee: Number(order.shipping_fee),
-        total_amount: Number(order.total_amount),
-        created_at: order.created_at,
-        mock: order.payment_gateway === 'MOCK',
+    return json(
+      {
+        order: {
+          ticket_code: order.ticket_code,
+          order_type: order.order_type,
+          payment_method: order.payment_method,
+          payment_status: order.payment_status,
+          gateway_status: order.gateway_status,
+          gateway_transaction_id: order.gateway_transaction_id,
+          qr_string: order.qr_string,
+          qr_url: order.qr_url,
+          expires_at: order.payment_expires_at,
+          paid_at: order.paid_at,
+          subtotal_amount: Number(order.subtotal_amount),
+          pb1_amount: Number(order.pb1_amount),
+          shipping_fee: Number(order.shipping_fee),
+          total_amount: Number(order.total_amount),
+          created_at: order.created_at,
+          mock: order.payment_gateway === 'MOCK',
+        },
       },
-    })
+      200,
+      req,
+    )
   } catch (caught) {
     console.error('payment-status error', errorMessage(caught))
-    return json({ error: 'Gagal mengambil status pembayaran.' }, 500)
+    return json({ error: 'Gagal mengambil status pembayaran.' }, 500, req)
   }
 })

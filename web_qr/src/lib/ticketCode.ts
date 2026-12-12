@@ -4,6 +4,7 @@ export const TICKET_PREFIX = 'TKT'
 export const FIRST_TICKET_NUMBER = 101
 
 const TICKET_PATTERN = /^TKT-(\d+)$/i
+const TOKEN_MAP_KEY = 'lapak-jajanan-tracking-tokens'
 
 /** `101` → `TKT-101`. */
 export function formatTicketCode(sequence: number): string {
@@ -29,43 +30,73 @@ export function nextTicketCodeFrom(codes: Array<string | null | undefined>): str
 }
 
 /**
- * Buat kode tiket berikutnya dari Supabase.
- *
- * Memakai RPC `next_ticket_code()` bila sudah dipasang
- * (`database/rpc_ticket_code.sql`); jika belum, fallback membaca tabel
- * `orders`. Tanpa Supabase (mode preview) hasilnya `TKT-101`.
+ * Buat kode tiket berikutnya dari Supabase melalui RPC `next_ticket_code()`.
+ * Tanpa fallback query anon ke tabel `orders`. Mode tanpa Supabase (preview)
+ * tetap mengembalikan `TKT-101`.
  */
 export async function generateTicketCode(
   client: SupabaseClient | null,
 ): Promise<string> {
   if (!client) return nextTicketCodeFrom([])
 
-  try {
-    const { data, error } = await client.rpc('next_ticket_code')
-    if (!error && typeof data === 'string' && parseTicketSequence(data) !== null) {
-      return data
-    }
-  } catch {
-    // RPC belum tersedia — lanjut ke fallback.
+  const { data, error } = await client.rpc('next_ticket_code')
+  if (error) {
+    throw new Error(
+      error.message || 'Gagal menghasilkan kode tiket dari server.',
+    )
   }
-
-  const { data, error } = await client
-    .from('orders')
-    .select('ticket_code')
-    .like('ticket_code', `${TICKET_PREFIX}-%`)
-    .order('created_at', { ascending: false })
-    .limit(500)
-
-  if (error) return nextTicketCodeFrom([])
-  return nextTicketCodeFrom((data ?? []).map((row) => row.ticket_code as string | null))
+  if (typeof data !== 'string' || parseTicketSequence(data) === null) {
+    throw new Error('Format kode tiket dari server tidak valid.')
+  }
+  return data
 }
 
-/** Deteksi bentrok `ticket_code UNIQUE` dari PostgreSQL/Supabase. */
+/** Deteksi bentrok `ticket_code UNIQUE` (PostgreSQL 23505 / HTTP 409). */
 export function isTicketCodeConflict(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
-  const candidate = error as { code?: string; message?: string }
+  const candidate = error as {
+    code?: string
+    status?: number
+    message?: string
+  }
+  const msg = (candidate.message ?? '').toLowerCase()
   return (
     candidate.code === '23505' ||
-    (candidate.message ?? '').toLowerCase().includes('ticket_code')
+    (candidate.status === 409 && msg.includes('kode pesanan')) ||
+    msg.includes('ticket_code') ||
+    msg.includes('kode pesanan sudah dipakai')
   )
+}
+
+export function buildTrackingPath(trackingToken: string): string {
+  return `/track/${encodeURIComponent(trackingToken)}`
+}
+
+export function saveTrackingTokenForTicket(
+  ticketCode: string,
+  trackingToken: string,
+): void {
+  if (typeof sessionStorage === 'undefined' || !ticketCode || !trackingToken) {
+    return
+  }
+  try {
+    const raw = sessionStorage.getItem(TOKEN_MAP_KEY)
+    const map = raw ? (JSON.parse(raw) as Record<string, string>) : {}
+    map[ticketCode] = trackingToken
+    sessionStorage.setItem(TOKEN_MAP_KEY, JSON.stringify(map))
+  } catch {
+    // Abaikan error penyimpanan sesi
+  }
+}
+
+export function getTrackingTokenForTicket(ticketCode: string): string {
+  if (typeof sessionStorage === 'undefined' || !ticketCode) return ''
+  try {
+    const raw = sessionStorage.getItem(TOKEN_MAP_KEY)
+    if (!raw) return ''
+    const map = JSON.parse(raw) as Record<string, string>
+    return map[ticketCode] ?? ''
+  } catch {
+    return ''
+  }
 }

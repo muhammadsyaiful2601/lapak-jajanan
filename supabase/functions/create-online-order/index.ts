@@ -6,22 +6,22 @@ import {
   type MidtransItemDetail,
 } from '../_shared/midtrans.ts'
 import { errorMessage, json, preflight } from '../_shared/http.ts'
+import { enforceRateLimit } from '../_shared/rateLimit.ts'
 
 /**
  * POST /functions/v1/create-online-order
  *
  * Membuat pesanan web pelanggan secara server-side (CASH maupun QRIS):
- *   1. Validasi payload & hitung ulang harga dari tabel menus/menu_toppings.
- *   2. Simpan orders + order_items (service role, bypass RLS).
+ *   1. Rate limit per IP + validasi payload & hitung ulang harga dari tabel menus/menu_toppings.
+ *   2. Simpan orders + order_items secara atomik lewat RPC `create_online_order`.
  *   3. Khusus QRIS: minta QR ke Midtrans (atau mode demo), simpan qr_string.
  *
- * Body: lihat `interface CreateOrderPayload` di bawah.
- * Response: { order, payment: QrisPayment | null }.
+ * Response: { order: { ..., tracking_token }, payment: QrisPayment | null }.
  */
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const TICKET_RE = /^[A-Za-z0-9-]{6,30}$/
+const TICKET_RE = /^[A-Za-z0-9-]{6,20}$/
 const VARIANTS: Record<string, number> = { reguler: 0, jumbo: 5000 }
 
 interface RawItem {
@@ -68,12 +68,20 @@ interface ShippingRateRow {
   is_active: boolean
 }
 
+interface CreatedOrderRpcRow {
+  id: string
+  ticket_code: string
+  tracking_token: string
+}
+
 class BadRequest extends Error {
   status: number
+  code?: string
 
-  constructor(message: string, status = 400) {
+  constructor(message: string, status = 400, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
@@ -101,15 +109,26 @@ function toInt(value: unknown, field: string): number {
 Deno.serve(async (req) => {
   const options = preflight(req)
   if (options) return options
-  if (req.method !== 'POST') return json({ error: 'Gunakan metode POST.' }, 405)
+  if (req.method !== 'POST') {
+    return json({ error: 'Gunakan metode POST.' }, 405, req)
+  }
 
   try {
+    const db = adminClient()
+    const rateLimited = await enforceRateLimit(db, req, {
+      endpoint: 'create-online-order',
+      maxRequests: 10,
+      windowSeconds: 60,
+    })
+    if (rateLimited) return rateLimited
+
     const payload = (await req.json().catch(() => ({}))) as CreateOrderPayload
 
-    // ---------- Validasi dasar ----------
-    const ticketCode = text(payload.ticket_code, 30)
+    // ---------- Validasi dasar (tanpa memotong ticket_code sebelum dicek) ----------
+    const ticketCode =
+      typeof payload.ticket_code === 'string' ? payload.ticket_code.trim() : ''
     if (!TICKET_RE.test(ticketCode)) {
-      throw new BadRequest('ticket_code tidak valid.')
+      throw new BadRequest('ticket_code tidak valid (6–20 karakter alfanumerik/tanda hubung).')
     }
 
     const locationSelector = text(payload.location_id, 80)
@@ -144,8 +163,6 @@ Deno.serve(async (req) => {
     const rawItems = Array.isArray(payload.items) ? (payload.items as RawItem[]) : []
     if (rawItems.length === 0) throw new BadRequest('Keranjang tidak boleh kosong.')
     if (rawItems.length > 50) throw new BadRequest('Maksimal 50 item per pesanan.')
-
-    const db = adminClient()
 
     // ---------- Validasi lokasi (terima UUID atau slug QR) ----------
     let locationQuery = db.from('locations').select('id')
@@ -313,71 +330,80 @@ Deno.serve(async (req) => {
     const total = subtotal + pb1 + shippingFee
     if (total < 1) throw new BadRequest('Total pembayaran tidak valid.')
 
-    // ---------- Simpan order + item ----------
+    // ---------- Simpan order + item secara atomik via RPC ----------
     const isQris = paymentMethod === 'QRIS'
     const gatewayOrderId = isQris
       ? `LJ-${ticketCode.replace(/[^A-Za-z0-9]/g, '')}-${Date.now()}`.slice(0, 50)
       : null
 
-    const { data: createdOrder, error: orderError } = await db
-      .from('orders')
-      .insert({
-        ticket_code: ticketCode,
-        location_id: locationId,
-        order_source: 'WEB_QR',
-        order_type: orderType,
-        customer_name: customerName,
-        customer_whatsapp: customerWhatsapp,
-        delivery_address: orderType === 'DELIVERY' ? deliveryAddress : null,
-        delivery_lat: orderType === 'DELIVERY' ? deliveryLat : null,
-        delivery_lng: orderType === 'DELIVERY' ? deliveryLng : null,
-        shipping_fee: shippingFee,
-        payment_method: paymentMethod,
-        payment_status: 'PENDING',
-        order_status: 'MENUNGGU_KONFIRMASI',
-        subtotal_amount: subtotal,
-        pb1_amount: pb1,
-        total_amount: total,
-        payment_gateway: isQris ? (isMockMode() ? 'MOCK' : 'MIDTRANS') : null,
-        gateway_order_id: gatewayOrderId,
-        gateway_status: isQris ? 'creating' : null,
-      })
-      .select('id, ticket_code')
-      .single()
+    const { data: createdOrderRaw, error: orderError } = await db.rpc(
+      'create_online_order',
+      {
+        payload: {
+          ticket_code: ticketCode,
+          location_id: locationId,
+          order_source: 'WEB_QR',
+          order_type: orderType,
+          customer_name: customerName,
+          customer_whatsapp: customerWhatsapp,
+          delivery_address: orderType === 'DELIVERY' ? deliveryAddress : null,
+          delivery_lat: orderType === 'DELIVERY' ? deliveryLat : null,
+          delivery_lng: orderType === 'DELIVERY' ? deliveryLng : null,
+          shipping_fee: shippingFee,
+          payment_method: paymentMethod,
+          payment_status: 'PENDING',
+          order_status: 'MENUNGGU_KONFIRMASI',
+          subtotal_amount: subtotal,
+          pb1_amount: pb1,
+          total_amount: total,
+          payment_gateway: isQris ? (isMockMode() ? 'MOCK' : 'MIDTRANS') : null,
+          gateway_order_id: gatewayOrderId,
+          gateway_status: isQris ? 'creating' : null,
+          items: orderItems,
+        },
+      },
+    )
 
-    if (orderError || !createdOrder) {
+    if (orderError || !createdOrderRaw) {
       if (orderError?.code === '23505') {
         throw new BadRequest(
-          'Kode pesanan sudah dipakai. Muat ulang halaman checkout lalu coba lagi.',
+          'Kode pesanan sudah dipakai. Memuat kode baru dan coba lagi.',
           409,
+          '23505',
+        )
+      }
+      if (orderError?.code === '22001') {
+        throw new BadRequest(
+          'Data pesanan melebihi batas panjang karakter yang diizinkan.',
+          400,
+          '22001',
         )
       }
       throw orderError ?? new Error('Gagal menyimpan pesanan.')
     }
 
-    const { error: itemsError } = await db.from('order_items').insert(
-      orderItems.map((item) => ({ ...item, order_id: createdOrder.id })),
-    )
-    if (itemsError) {
-      await db.from('orders').delete().eq('id', createdOrder.id)
-      throw itemsError
-    }
+    const createdOrder = createdOrderRaw as CreatedOrderRpcRow
 
     // Pesanan tunai selesai di sini; pembayaran dilakukan di gerai.
     if (!isQris) {
-      return json({
-        order: {
-          id: createdOrder.id,
-          ticket_code: createdOrder.ticket_code,
-          payment_method: paymentMethod,
-          payment_status: 'PENDING',
-          subtotal_amount: subtotal,
-          pb1_amount: pb1,
-          shipping_fee: shippingFee,
-          total_amount: total,
+      return json(
+        {
+          order: {
+            id: createdOrder.id,
+            ticket_code: createdOrder.ticket_code,
+            tracking_token: createdOrder.tracking_token,
+            payment_method: paymentMethod,
+            payment_status: 'PENDING',
+            subtotal_amount: subtotal,
+            pb1_amount: pb1,
+            shipping_fee: shippingFee,
+            total_amount: total,
+          },
+          payment: null,
         },
-        payment: null,
-      })
+        200,
+        req,
+      )
     }
 
     // ---------- Buat QRIS ----------
@@ -424,6 +450,7 @@ Deno.serve(async (req) => {
           detail: message,
         },
         502,
+        req,
       )
     }
 
@@ -445,33 +472,51 @@ Deno.serve(async (req) => {
       throw updateError
     }
 
-    return json({
-      order: {
-        id: createdOrder.id,
-        ticket_code: createdOrder.ticket_code,
-        payment_method: 'QRIS',
-        payment_status: 'PENDING',
-        subtotal_amount: subtotal,
-        pb1_amount: pb1,
-        shipping_fee: shippingFee,
-        total_amount: total,
+    return json(
+      {
+        order: {
+          id: createdOrder.id,
+          ticket_code: createdOrder.ticket_code,
+          tracking_token: createdOrder.tracking_token,
+          payment_method: 'QRIS',
+          payment_status: 'PENDING',
+          subtotal_amount: subtotal,
+          pb1_amount: pb1,
+          shipping_fee: shippingFee,
+          total_amount: total,
+        },
+        payment: {
+          provider: charge.provider,
+          qr_string: charge.qrString,
+          qr_url: charge.qrUrl,
+          expires_at: charge.expiresAt,
+          mock: charge.provider === 'MOCK',
+        },
       },
-      payment: {
-        provider: charge.provider,
-        qr_string: charge.qrString,
-        qr_url: charge.qrUrl,
-        expires_at: charge.expiresAt,
-        mock: charge.provider === 'MOCK',
-      },
-    })
+      200,
+      req,
+    )
   } catch (caught) {
     if (caught instanceof BadRequest) {
-      return json({ error: caught.message }, caught.status)
+      return json(
+        { error: caught.message, ...(caught.code ? { code: caught.code } : {}) },
+        caught.status,
+        req,
+      )
+    }
+    const pgError = caught as { code?: string } | null
+    if (pgError?.code === '22001') {
+      return json(
+        { error: 'Data melebihi batas panjang karakter yang diizinkan.', code: '22001' },
+        400,
+        req,
+      )
     }
     console.error('create-online-order error', errorMessage(caught))
     return json(
       { error: 'Terjadi kesalahan saat membuat pesanan.' },
       500,
+      req,
     )
   }
 })
