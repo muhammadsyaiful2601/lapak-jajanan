@@ -1,19 +1,22 @@
 # Setup database Supabase
 
-Folder ini dipangkas menjadi tiga file:
+Folder ini berisi script skema, seed development, dan panduan setup database:
 
 | File | Fungsi |
 |---|---|
 | `README.md` | Panduan setup database dan urutan langkah |
-| `database_schema.sql` | Delapan tabel, index, trigger, kebijakan RLS, grants, Realtime, dan generator kode tiket |
+| `database_schema.sql` | Delapan tabel, index, trigger, kebijakan RLS, grants, Realtime, dan generator kode tiket (tanpa data contoh) |
+| `seed_dev.sql` | Seed katalog, lokasi, tarif ongkir, dan ojek idempoten khusus development/UAT |
 | `seed_dev_accounts.ps1` | Membuat akun development admin dan owner melalui Supabase Auth Admin API |
 
 ## Database dan tabel
 
 1. Buat project di [Supabase Dashboard](https://supabase.com/dashboard).
 2. Buka **SQL Editor → New query**, salin seluruh isi `database_schema.sql`, lalu jalankan sekali. Script ini idempoten untuk project yang sudah memiliki skema sebelumnya.
-3. Tidak ada data katalog contoh yang dimasukkan. Tambahkan kategori, menu, lokasi, tarif, dan driver dari aplikasi admin setelah akun admin tersedia.
-4. Deploy Supabase Edge Functions yang dipakai aplikasi dari folder `supabase/functions/` secara terpisah.
+3. Terapkan migrasi tambahan di `supabase/migrations/` sesuai urutan versi (jika menggunakan Supabase CLI, gunakan `supabase db push` pada project dev).
+4. **(Khusus development / UAT)** Jalankan `seed_dev.sql` setelah `database_schema.sql` untuk mengisi 2 lokasi, 4 kategori, 10 menu, topping, 5 zona ongkir, dan 3 driver ojek. File ini aman dijalankan ulang.
+   > **PERINGATAN PRODUKSI:** `seed_dev.sql` **TIDAK BOLEH** dijalankan di database produksi. Di produksi, tambahkan kategori, menu, lokasi, tarif, dan driver langsung dari aplikasi admin setelah akun admin tersedia.
+5. Deploy Supabase Edge Functions yang dipakai aplikasi dari folder `supabase/functions/` secara terpisah.
 
 ## Akun development
 
