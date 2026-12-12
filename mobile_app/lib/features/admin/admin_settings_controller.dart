@@ -7,9 +7,8 @@ import 'package:lapak_jajanan/data/services/supabase_service.dart';
 // Lapak Jajanan — State modul M2: Admin Lokasi & Ojek (FR-A16, FR-A17)
 //
 // Mode dua jalur, konsisten dengan web_qr:
-// * Tanpa `--dart-define` Supabase → memakai data pratinjau (seed) dan
-//   perubahan disimpan ke Supabase.
-// * Dengan Supabase → memuat data asli saat build dan menyimpan setiap
+// * Tanpa kredensial Supabase → mode lokal; perubahan tidak dikirim ke server.
+// * Dengan `.env` atau `--dart-define` → memuat data asli dan menyimpan setiap
 //   perubahan ke tabel `locations`, `shipping_rates`, `ojek_drivers`.
 // ============================================================================
 
@@ -52,8 +51,8 @@ class AdminSettingsState {
 /// Provider state admin lokasi, tarif ongkir, dan ojek langganan.
 final adminSettingsProvider =
     NotifierProvider<AdminSettingsController, AdminSettingsState>(
-  AdminSettingsController.new,
-);
+      AdminSettingsController.new,
+    );
 
 class AdminSettingsController extends Notifier<AdminSettingsState> {
   @override
@@ -69,7 +68,8 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
   /// `true` bila aplikasi berjalan dengan kredensial Supabase.
   bool get _remote => AppConfig.isConfigured;
 
-  SupabaseService get _service => SupabaseService(ref.read(supabaseClientProvider));
+  SupabaseService get _service =>
+      SupabaseService(ref.read(supabaseClientProvider));
 
   /// Muat ulang seluruh data dari Supabase (dipanggil saat build terkonfigurasi
   /// dan oleh tombol "Coba lagi" saat gagal muat).
@@ -101,13 +101,15 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
     required String closeTime,
   }) async {
     if (_remote) {
-      final row = await _service.updateLocation(
-        id,
-        {'open_time': openTime, 'close_time': closeTime},
-      );
+      final row = await _service.updateLocation(id, {
+        'open_time': openTime,
+        'close_time': closeTime,
+      });
       _replaceLocation(LocationSettings.fromMap(row));
     } else {
-      _replaceLocation(_location(id).copyWith(openTime: openTime, closeTime: closeTime));
+      _replaceLocation(
+        _location(id).copyWith(openTime: openTime, closeTime: closeTime),
+      );
     }
   }
 
@@ -170,7 +172,9 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
   /// Hapus zona tarif ongkir.
   Future<void> deleteRate(String id) async {
     if (_remote) await _service.deleteShippingRate(id);
-    state = state.copyWith(rates: state.rates.where((rate) => rate.id != id).toList());
+    state = state.copyWith(
+      rates: state.rates.where((rate) => rate.id != id).toList(),
+    );
   }
 
   // ---------- FR-A17: Ojek langganan ----------
@@ -190,7 +194,9 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
       'is_online': isOnline,
     };
     final saved = _remote
-        ? OjekDriverSetting.fromMap(await _service.upsertOjekDriver(values, id: id))
+        ? OjekDriverSetting.fromMap(
+            await _service.upsertOjekDriver(values, id: id),
+          )
         : OjekDriverSetting(
             id: id ?? _localId(),
             name: name,
@@ -199,8 +205,9 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
             isOnline: isOnline,
             isBusy: id == null ? false : _driver(id).isBusy,
           );
-    final updated = state.drivers.where((driver) => driver.id != saved.id).toList()
-      ..add(saved);
+    final updated =
+        state.drivers.where((driver) => driver.id != saved.id).toList()
+          ..add(saved);
     state = state.copyWith(drivers: updated);
   }
 
@@ -221,7 +228,9 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
   /// karena `orders.ojek_id` memakai `ON DELETE SET NULL`).
   Future<void> deleteDriver(String id) async {
     if (_remote) await _service.deleteOjekDriver(id);
-    state = state.copyWith(drivers: state.drivers.where((driver) => driver.id != id).toList());
+    state = state.copyWith(
+      drivers: state.drivers.where((driver) => driver.id != id).toList(),
+    );
   }
 
   // ---------- Util internal ----------
@@ -229,19 +238,19 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
   String _localId() => 'local-${DateTime.now().microsecondsSinceEpoch}';
 
   LocationSettings _location(String id) => state.locations.firstWhere(
-        (location) => location.id == id,
-        orElse: () => throw StateError('Lokasi $id tidak ditemukan'),
-      );
+    (location) => location.id == id,
+    orElse: () => throw StateError('Lokasi $id tidak ditemukan'),
+  );
 
   ShippingRateSetting _rate(String id) => state.rates.firstWhere(
-        (rate) => rate.id == id,
-        orElse: () => throw StateError('Zona $id tidak ditemukan'),
-      );
+    (rate) => rate.id == id,
+    orElse: () => throw StateError('Zona $id tidak ditemukan'),
+  );
 
   OjekDriverSetting _driver(String id) => state.drivers.firstWhere(
-        (driver) => driver.id == id,
-        orElse: () => throw StateError('Ojek $id tidak ditemukan'),
-      );
+    (driver) => driver.id == id,
+    orElse: () => throw StateError('Ojek $id tidak ditemukan'),
+  );
 
   void _replaceLocation(LocationSettings updated) {
     state = state.copyWith(

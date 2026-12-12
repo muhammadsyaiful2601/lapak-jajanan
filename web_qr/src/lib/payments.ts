@@ -43,7 +43,7 @@ export interface CreateOnlineOrderResult {
   order: {
     id: string
     ticket_code: string
-    tracking_token: string
+    tracking_token?: string
     payment_method: 'CASH' | 'QRIS'
     payment_status: 'PENDING'
     subtotal_amount: number
@@ -201,11 +201,15 @@ export async function createOnlineOrder(
       payload?.code,
     )
   }
-  if (!payload.order?.ticket_code || !payload.order?.tracking_token) {
-    throw new Error('Respons pembuatan pesanan tidak lengkap.')
+  if (!payload.order?.ticket_code) {
+    throw new Error(
+      'Server tidak mengembalikan nomor tiket. Periksa halaman admin sebelum mencoba lagi agar tidak membuat pesanan ganda.',
+    )
   }
   if (input.payment_method === 'QRIS' && !payload.payment) {
-    throw new Error('Respons QRIS tidak lengkap.')
+    throw new Error(
+      'Pesanan tidak menerima detail QRIS. Periksa halaman admin sebelum mencoba lagi agar tidak membuat pesanan ganda.',
+    )
   }
 
   return payload

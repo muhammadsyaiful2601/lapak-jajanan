@@ -25,8 +25,9 @@ class _AppBootstrapState extends State<AppBootstrap> {
       unawaited(_initializeSupabase());
     } else {
       _initializationError = StateError(
-        'Supabase belum dikonfigurasi. Jalankan aplikasi lewat '
-        '.\\run.ps1 -Device chrome agar nilai dari mobile_app/.env diteruskan.',
+        'Supabase belum dikonfigurasi. Isi mobile_app/.env dengan '
+        'SUPABASE_URL dan SUPABASE_PUBLISHABLE_KEY (atau awalan VITE_), '
+        'lalu jalankan ulang aplikasi.',
       );
     }
   }
@@ -126,7 +127,8 @@ class _StartupErrorApp extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        'Periksa SUPABASE_URL dan SUPABASE_PUBLISHABLE_KEY, '
+                        'Periksa SUPABASE_URL dan '
+                        'SUPABASE_PUBLISHABLE_KEY (atau awalan VITE_), '
                         'koneksi internet, lalu jalankan ulang aplikasi.',
                       ),
                       const SizedBox(height: 16),

@@ -24,7 +24,10 @@ enum _OrderTypeFilter { all, delivery, pickup }
 enum _PaymentFilter { all, qris, cash }
 
 class OrdersPage extends StatefulWidget {
-  const OrdersPage({super.key});
+  const OrdersPage({super.key, @visibleForTesting this.initialOrders});
+
+  @visibleForTesting
+  final List<OnlineOrder>? initialOrders;
 
   @override
   State<OrdersPage> createState() => _OrdersPageState();
@@ -32,6 +35,7 @@ class OrdersPage extends StatefulWidget {
 
 class _OrdersPageState extends State<OrdersPage> {
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _ordersTableScrollController = ScrollController();
   final OnlineOrderRepository _repository = const OnlineOrderRepository();
   late List<OnlineOrder> _orders;
   late DateTime _lastRefreshedAt;
@@ -51,7 +55,9 @@ class _OrdersPageState extends State<OrdersPage> {
   void initState() {
     super.initState();
     _lastRefreshedAt = DateTime.now();
-    if (_isLive) {
+    if (widget.initialOrders case final initialOrders?) {
+      _orders = initialOrders;
+    } else if (_isLive) {
       _orders = const [];
       unawaited(_loadOrders());
       _subscribeOrders();
@@ -59,7 +65,7 @@ class _OrdersPageState extends State<OrdersPage> {
       _orders = const [];
       _loadError = 'Supabase belum dikonfigurasi.';
     }
-    if (_isLive) {
+    if (_isLive && widget.initialOrders == null) {
       _refreshTimer = Timer.periodic(
         const Duration(seconds: 15),
         (_) => unawaited(_loadOrders()),
@@ -71,6 +77,7 @@ class _OrdersPageState extends State<OrdersPage> {
   void dispose() {
     _refreshTimer?.cancel();
     _searchController.dispose();
+    _ordersTableScrollController.dispose();
     if (_orderChannel != null) {
       unawaited(_repository.client.removeChannel(_orderChannel!));
     }
@@ -614,68 +621,79 @@ class _OrdersPageState extends State<OrdersPage> {
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
       child: orders.isEmpty
           ? const _EmptyOrders()
-          : SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                headingRowHeight: 46,
-                dataRowMinHeight: 68,
-                dataRowMaxHeight: 84,
-                horizontalMargin: 12,
-                columnSpacing: 20,
-                headingTextStyle: const TextStyle(
-                  color: AdminColors.muted,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-                columns: const [
-                  DataColumn(label: Text('No. Pesanan')),
-                  DataColumn(label: Text('Waktu Masuk')),
-                  DataColumn(label: Text('Pelanggan & Kontak')),
-                  DataColumn(label: Text('Jenis Pesanan')),
-                  DataColumn(label: Text('Total Bayar'), numeric: true),
-                  DataColumn(label: Text('Metode & Status Bayar')),
-                  DataColumn(label: Text('Status Pesanan')),
-                  DataColumn(label: Text('')),
-                ],
-                rows: [
-                  for (final order in orders)
-                    DataRow(
-                      color: WidgetStateProperty.resolveWith(
-                        (states) =>
-                            order.status == OnlineOrderStatus.menungguKonfirmasi
-                            ? PosAppColors.primaryFixed.withValues(alpha: 0.2)
-                            : null,
-                      ),
-                      cells: [
-                        DataCell(_orderNumberCell(order)),
-                        DataCell(_orderTimeCell(order)),
-                        DataCell(_customerCell(order)),
-                        DataCell(_OrderTypeBadge(type: order.type)),
-                        DataCell(
-                          Text(
-                            _formatRupiah(order.totalPayment),
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
+          : Scrollbar(
+              key: const Key('orders-table-scrollbar'),
+              controller: _ordersTableScrollController,
+              thumbVisibility: true,
+              trackVisibility: true,
+              child: SingleChildScrollView(
+                key: const Key('orders-table-horizontal-scroll'),
+                controller: _ordersTableScrollController,
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  headingRowHeight: 46,
+                  dataRowMinHeight: 68,
+                  dataRowMaxHeight: 84,
+                  horizontalMargin: 12,
+                  columnSpacing: 20,
+                  headingTextStyle: const TextStyle(
+                    color: AdminColors.muted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  columns: const [
+                    DataColumn(label: Text('No. Pesanan')),
+                    DataColumn(label: Text('Waktu Masuk')),
+                    DataColumn(label: Text('Pelanggan & Kontak')),
+                    DataColumn(label: Text('Jenis Pesanan')),
+                    DataColumn(label: Text('Total Bayar'), numeric: true),
+                    DataColumn(label: Text('Metode & Status Bayar')),
+                    DataColumn(label: Text('Status Pesanan')),
+                    DataColumn(label: Text('')),
+                  ],
+                  rows: [
+                    for (final order in orders)
+                      DataRow(
+                        color: WidgetStateProperty.resolveWith(
+                          (states) =>
+                              order.status ==
+                                  OnlineOrderStatus.menungguKonfirmasi
+                              ? PosAppColors.primaryFixed.withValues(alpha: 0.2)
+                              : null,
                         ),
-                        DataCell(Text(order.paymentLabel)),
-                        DataCell(_OrderStatusBadge(order: order)),
-                        DataCell(
-                          TextButton(
-                            key: Key('order-detail-${order.orderNumber}'),
-                            onPressed: () => _showOrderDetail(order),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text('Detail'),
-                                SizedBox(width: 3),
-                                Icon(Icons.chevron_right, size: 18),
-                              ],
+                        cells: [
+                          DataCell(_orderNumberCell(order)),
+                          DataCell(_orderTimeCell(order)),
+                          DataCell(_customerCell(order)),
+                          DataCell(_OrderTypeBadge(type: order.type)),
+                          DataCell(
+                            Text(
+                              _formatRupiah(order.totalPayment),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                ],
+                          DataCell(Text(order.paymentLabel)),
+                          DataCell(_OrderStatusBadge(order: order)),
+                          DataCell(
+                            TextButton(
+                              key: Key('order-detail-${order.orderNumber}'),
+                              onPressed: () => _showOrderDetail(order),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text('Detail'),
+                                  SizedBox(width: 3),
+                                  Icon(Icons.chevron_right, size: 18),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
               ),
             ),
     );

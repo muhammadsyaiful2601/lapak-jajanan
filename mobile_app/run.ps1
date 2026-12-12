@@ -28,15 +28,25 @@ Get-Content $envPath | ForEach-Object {
   }
 }
 
-$url = $values['SUPABASE_URL']
+$url = if ($values['SUPABASE_URL']) {
+  $values['SUPABASE_URL']
+} else {
+  $values['VITE_SUPABASE_URL']
+}
 $key = if ($values['SUPABASE_PUBLISHABLE_KEY']) {
   $values['SUPABASE_PUBLISHABLE_KEY']
+} elseif ($values['VITE_SUPABASE_PUBLISHABLE_KEY']) {
+  $values['VITE_SUPABASE_PUBLISHABLE_KEY']
 } else {
-  $values['SUPABASE_ANON_KEY']
+  if ($values['SUPABASE_ANON_KEY']) {
+    $values['SUPABASE_ANON_KEY']
+  } else {
+    $values['VITE_SUPABASE_ANON_KEY']
+  }
 }
 
 if (-not $url -or -not $key) {
-  Write-Error "SUPABASE_URL dan SUPABASE_PUBLISHABLE_KEY/SUPABASE_ANON_KEY wajib diisi di .env"
+  Write-Error "SUPABASE_URL dan SUPABASE_PUBLISHABLE_KEY/SUPABASE_ANON_KEY (atau awalan VITE_) wajib diisi di .env"
 }
 
 $flutterArgs = @(

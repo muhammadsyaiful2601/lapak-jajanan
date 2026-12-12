@@ -67,12 +67,14 @@ npm run dev
 ```bash
 cd mobile_app
 flutter pub get
-flutter run \
-  --dart-define=SUPABASE_URL=https://xxxx.supabase.co \
-  --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
+cp .env.example .env     # isi SUPABASE_URL & SUPABASE_PUBLISHABLE_KEY satu kali
+flutter run
 ```
 
-Cek kesehatan lingkungan dengan `flutter doctor`. Detail lengkap ada di [`docs/01_panduan_setup.md`](docs/01_panduan_setup.md).
+Cukup jalankan `flutter run` (atau tombol Run/Debug VS Code); aplikasi akan
+membaca `.env` dan menyambungkan Supabase saat startup. Cek kesehatan lingkungan
+dengan `flutter doctor`. Detail lengkap ada di
+[`docs/01_panduan_setup.md`](docs/01_panduan_setup.md).
 
 ## Git & branch
 

@@ -9,8 +9,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 final supabaseClientProvider = Provider<SupabaseClient>((ref) {
   if (!AppConfig.isConfigured) {
     throw StateError(
-      'Supabase belum dikonfigurasi. Jalankan flutter run dengan '
-      '--dart-define=SUPABASE_URL=... --dart-define=SUPABASE_PUBLISHABLE_KEY=...',
+      'Supabase belum dikonfigurasi. Isi mobile_app/.env dengan '
+      'SUPABASE_URL dan SUPABASE_PUBLISHABLE_KEY (atau awalan VITE_), '
+      'atau berikan nilainya lewat --dart-define.',
     );
   }
   return Supabase.instance.client;

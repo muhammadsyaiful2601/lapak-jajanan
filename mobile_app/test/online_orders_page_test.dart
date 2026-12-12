@@ -3,6 +3,22 @@ import 'package:lapak_jajanan/features/admin/models/online_order_model.dart';
 import 'package:lapak_jajanan/features/admin/orders_page.dart';
 import 'package:material_ui/material_ui.dart';
 
+OnlineOrder _scrollTestOrder() {
+  return OnlineOrder(
+    orderNumber: '#TKT-116',
+    customerName: 'Udin Gaming',
+    whatsappNumber: '08123456789',
+    type: OnlineOrderType.pickup,
+    items: const [],
+    subtotalMenu: 22000,
+    deliveryFee: 0,
+    paymentMethod: OnlinePaymentMethod.cash,
+    paymentStatus: OnlinePaymentStatus.kasir,
+    status: OnlineOrderStatus.menungguKonfirmasi,
+    timestamps: StatusTimestamp(createdAt: DateTime.utc(2026, 12, 12, 4)),
+  );
+}
+
 void main() {
   testWidgets('online orders dashboard filters its live table by search', (
     tester,
@@ -199,6 +215,43 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Pesanan Pelanggan Online'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('orders table scrolls horizontally on narrow screens', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(home: OrdersPage(initialOrders: [_scrollTestOrder()])),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Daftar Pesanan Pelanggan'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    final horizontalScroll = find.byKey(
+      const Key('orders-table-horizontal-scroll'),
+    );
+    expect(horizontalScroll, findsOneWidget);
+    await tester.ensureVisible(horizontalScroll);
+    await tester.pumpAndSettle();
+    final scrollController = tester
+        .widget<SingleChildScrollView>(horizontalScroll)
+        .controller!;
+    expect(scrollController.position.maxScrollExtent, greaterThan(0));
+    expect(find.byKey(const Key('orders-table-scrollbar')), findsOneWidget);
+
+    await tester.drag(horizontalScroll, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+
+    expect(scrollController.position.pixels, greaterThan(0));
     expect(tester.takeException(), isNull);
   });
 }
