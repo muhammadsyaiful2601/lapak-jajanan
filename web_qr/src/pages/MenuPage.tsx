@@ -2,15 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { MenuCard } from '../components/catalog/MenuCard'
 import { MenuDetailSheet } from '../components/catalog/MenuDetailSheet'
+import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
 import {
   toCatalogMenu,
   type CatalogMenu,
 } from '../data/catalogMenu'
-import { fetchActiveLocation, getLocationLabel, subscribeActiveLocation } from '../lib/location'
 import { formatRupiah, isSupabaseConfigured, supabase } from '../lib/supabase'
 import type { CartItem, Category, Menu, Topping } from '../types'
-import type { Location } from '../types'
 
 type SortMode = 'populer' | 'murah' | 'nama'
 
@@ -40,7 +39,7 @@ export function MenuPage() {
   const [selected, setSelected] = useState<CatalogMenu | null>(null)
   const [loading, setLoading] = useState(isSupabaseConfigured)
   const [loadError, setLoadError] = useState('')
-  const [activeLocation, setActiveLocation] = useState<Location | null>(null)
+  const { location: activeLocation, label: locationLabel } = useActiveLocation()
   const { addItem, totalQuantity, subtotal } = useCart()
 
   useEffect(() => {
@@ -83,16 +82,13 @@ export function MenuPage() {
     const client = supabase
     let active = true
 
-    void fetchActiveLocation().then((location) => {
-      if (active && location) setActiveLocation(location)
-    })
-
-    const unsubscribe = subscribeActiveLocation((location) => {
-      if (active) setActiveLocation(location)
-    })
+    const suffix =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
 
     const menuChannel = client
-      .channel('customer-menu-stock')
+      .channel(`customer-menu-stock-${suffix}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'menus' },
@@ -124,7 +120,6 @@ export function MenuPage() {
 
     return () => {
       active = false
-      unsubscribe?.()
       void client.removeChannel(menuChannel)
     }
   }, [])
@@ -159,18 +154,20 @@ export function MenuPage() {
         <div className="store-icon" aria-hidden="true">🏪</div>
         <div className="store-copy">
           <div className="store-title">
-            <strong>Gerai Aktif Hari Ini: {activeLocation?.name ?? getLocationLabel()}</strong>
+            <strong>Gerai Aktif Hari Ini: {locationLabel}</strong>
             <span className="status-pill">
-              {activeLocation ? (activeLocation.is_open ? 'Buka' : 'Tutup') : 'Buka'}
+              {activeLocation ? (activeLocation.is_open ? 'Buka' : 'Tutup') : 'Offline'}
             </span>
           </div>
           <p>
             {activeLocation
               ? `${activeLocation.open_time.slice(0, 5).replace(':', '.')}–${activeLocation.close_time.slice(0, 5).replace(':', '.')} WIB`
-              : '10.00–22.00 WIB'}
+              : 'Jam operasional mengikuti gerai'}
             {' • Delivery & Pickup '}{activeLocation?.is_open === false ? 'ditutup' : 'dibuka'}
           </p>
-          <small>Ditetapkan otomatis oleh sistem kasir admin</small>
+          <small>
+            {activeLocation?.address || 'Ditetapkan otomatis oleh sistem kasir admin'}
+          </small>
         </div>
         <span className="speed-pill"><span aria-hidden="true">⚡</span> Cepat</span>
       </section>

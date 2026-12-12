@@ -3,13 +3,13 @@ import { useNavigate } from 'react-router-dom'
 import { Icon, SectionCard } from '../components/customer-ui'
 import { useToast } from '../components/useToast'
 import { SetupNotice } from '../components/SetupNotice'
+import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
-import { getLocationLabel, getLocationSelector } from '../lib/location'
 import { createOnlineOrder } from '../lib/payments'
 import { calculatePb1 } from '../lib/pricing'
 import { formatRupiah, supabase } from '../lib/supabase'
 import { generateTicketCode } from '../lib/ticketCode'
-import type { Location, ShippingRate } from '../types'
+import type { ShippingRate } from '../types'
 import '../customer.css'
 
 type OrderType = 'DELIVERY' | 'PICKUP'
@@ -38,12 +38,6 @@ function phoneDigits(value: string) {
   return value.replace(/\D/g, '')
 }
 
-function isUuid(value: string) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    value,
-  )
-}
-
 export function CheckoutPage() {
   const { items, subtotal, clear } = useCart()
   const navigate = useNavigate()
@@ -53,12 +47,18 @@ export function CheckoutPage() {
   const [selectedRateId, setSelectedRateId] = useState('')
   const [ratesLoading, setRatesLoading] = useState(Boolean(supabase))
   const [ratesError, setRatesError] = useState('')
-  const [locationId] = useState(getLocationSelector)
-  const [resolvedLocationId, setResolvedLocationId] = useState('')
-  const [pickupLocation, setPickupLocation] = useState<
-    Pick<Location, 'name' | 'address' | 'open_time' | 'close_time'> | null
-  >(null)
-  const [pickupLocationError, setPickupLocationError] = useState('')
+  const {
+    location: pickupLocation,
+    label: locationLabel,
+    isLoading: locationLoading,
+    error: locationProviderError,
+  } = useActiveLocation()
+  const resolvedLocationId = pickupLocation?.id ?? ''
+  const pickupLocationError =
+    locationProviderError ??
+    (supabase && !locationLoading && !pickupLocation
+      ? 'Belum ada gerai aktif yang tersedia.'
+      : '')
   const [orderType, setOrderType] = useState<OrderType>('DELIVERY')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH')
   const [customerName, setCustomerName] = useState(() => readSavedContact().name ?? '')
@@ -120,44 +120,6 @@ export function CheckoutPage() {
       active = false
     }
   }, [])
-
-  useEffect(() => {
-    if (!supabase || !locationId) return
-    let active = true
-    void (async () => {
-      try {
-        // QR boleh membawa UUID atau slug (contoh: ?location=lokasi-utama).
-        const query = supabase
-          .from('locations')
-          .select('id, name, address, open_time, close_time')
-        const { data, error: queryError } = isUuid(locationId)
-          ? await query.eq('id', locationId).maybeSingle()
-          : await query.eq('slug', locationId).maybeSingle()
-        if (queryError) throw queryError
-        if (!data) throw new Error('Gerai dari tautan QR tidak ditemukan.')
-        if (active) {
-          setResolvedLocationId(String(data.id))
-          setPickupLocation(data as Pick<
-            Location,
-            'name' | 'address' | 'open_time' | 'close_time'
-          >)
-          setPickupLocationError('')
-        }
-      } catch (caught) {
-        if (active) {
-          setResolvedLocationId('')
-          setPickupLocationError(
-            caught instanceof Error
-              ? caught.message
-              : 'Informasi lokasi gerai gagal dimuat.',
-          )
-        }
-      }
-    })()
-    return () => {
-      active = false
-    }
-  }, [locationId])
 
   const selectedRate = rates.find((rate) => rate.id === selectedRateId) ?? null
   const shippingFee = orderType === 'DELIVERY' ? Number(selectedRate?.fee ?? 0) : 0
@@ -583,7 +545,7 @@ export function CheckoutPage() {
                   <Icon name="storefront" />
                 </span>
                 <div>
-                  <h3>Lapak Jajanan — {pickupLocation?.name ?? getLocationLabel()}</h3>
+                  <h3>Lapak Jajanan — {pickupLocation?.name ?? locationLabel}</h3>
                   <p>Estimasi siap ~15–20 menit</p>
                 </div>
               </div>
