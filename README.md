@@ -2,21 +2,24 @@
 
 Monorepo PBL untuk **Lapak Jajanan**: pemesanan pelanggan lewat web QR, kasir walk-in, dan dashboard admin/owner Flutter, dengan **Supabase** sebagai backend.
 
-Dokumen utama: [`product_requirements_document_prd_lengkap_lapak_jajanan.md`](product_requirements_document_prd_lengkap_lapak_jajanan.md) (PRD final, baseline pengembangan).
+Dokumen utama: [`docs/product_requirements_document_prd_lengkap_lapak_jajanan.md`](docs/product_requirements_document_prd_lengkap_lapak_jajanan.md) (PRD final, baseline pengembangan).
 
 ## Struktur repository
 
 ```text
 Lapak jajanan/
-├── product_requirements_document_prd_lengkap_lapak_jajanan.md  # PRD (minggu 1)
 ├── docs/
 │   ├── 01_panduan_setup.md        # Panduan instalasi & konfigurasi
 │   ├── 02_checklist_minggu1.md    # Deliverable minggu 1
-│   └── 03_catatan_pekerjaan.md    # Catatan slicing UI web (belum di-push)
-+-- database/
-|   +-- README.md                  # Panduan setup database
-|   +-- database_schema.sql        # Tabel, RLS, Realtime & fungsi database
-|   +-- seed_dev_accounts.ps1      # Seeder akun admin & owner
+│   ├── 03_catatan_pekerjaan.md    # Catatan slicing UI web (belum di-push)
+│   ├── product_requirements_document_prd_lengkap_lapak_jajanan.md  # PRD (minggu 1)
+│   ├── Pembagian_Tugas_Minggu_3_4_5_Tim_Warung_Ceria.md  # Pembagian tugas tim
+│   ├── pengerjaan minggu ke 2.md  # Catatan progres minggu 2
+│   └── roadmap_mingguan_5_minggu_rolling_spin_lapak_jajanan.md  # Roadmap 5 minggu
+├── database/
+│   ├── README.md                  # Panduan setup database
+│   ├── database_schema.sql        # Tabel, RLS, Realtime & fungsi database
+│   └── seed_dev_accounts.ps1      # Seeder akun admin & owner
 ├── supabase/
 │   ├── config.toml                # Konfigurasi Edge Function (verify_jwt)
 │   └── functions/                 # create-online-order, qris-webhook, dll.
