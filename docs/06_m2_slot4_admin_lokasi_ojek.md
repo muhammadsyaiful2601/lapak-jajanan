@@ -33,7 +33,7 @@ Data operasional halaman ini dibaca dan ditulis melalui Supabase; jika koneksi g
 | :--- | :--- |
 | `mobile_app/lib/core/logic/operational_logic.dart` | Logika murni tanpa UI: `computeLocationOpenState` (status buka/tutup dari jam + saklar), `parseClockToMinutes`/`formatMinutesToClock`/`formatClockDisplay`, `validateOperatingHours`, `validateWhatsappNumber`/`normalizeWhatsappNumber`, `validateShippingZone`, `computeOjekAvailability`, `formatRupiah` |
 | `mobile_app/lib/data/models/admin_settings.dart` | Model `LocationSettings`, `ShippingRateSetting`, `OjekDriverSetting` + `fromMap` (menormalkan TIME Postgres `09:00:00` → `09:00`) |
-| `mobile_app/lib/features/admin/admin_settings_controller.dart` | State Riverpod (`AdminSettingsState`) + `AdminSettingsController`: load/refresh, simpan jam lokasi, toggle status aktif, CRUD zona ongkir, CRUD ojek + toggle Online/Offline. Data pratinjau = isi `seed.sql` |
+| `mobile_app/lib/features/admin/admin_settings_controller.dart` | State Riverpod (`AdminSettingsState`) + `AdminSettingsController`: load/refresh, simpan jam lokasi, toggle status aktif, CRUD zona ongkir, CRUD ojek + toggle Online/Offline. Data dimuat langsung dari Supabase (seed dev tersedia di `database/seed_dev.sql`) |
 | `mobile_app/lib/features/admin/locations_page.dart` | Halaman 3 tab + dialog jam operasional (`showTimePicker`), dialog zona ongkir, dialog ojek, konfirmasi hapus, empty state, banner gagal muat |
 | `mobile_app/test/operational_logic_test.dart` | 30 uji logika murni (jam, validasi WA, validasi zona, ketersediaan ojek, format rupiah, model, seed) |
 | `mobile_app/test/locations_page_test.dart` | 2 uji widget: tab + data pratinjau, alur saklar status aktif lokasi |
@@ -76,8 +76,7 @@ cd mobile_app
 flutter analyze          # bersih, 0 issue
 flutter test             # 34 test lulus
 
-# Mode demo (tanpa backend — data pratinjau seed.sql):
-flutter run
+# Catatan: isi data dev di database terlebih dahulu via `database/seed_dev.sql` (jangan pakai di produksi).
 
 # Mode data asli Supabase:
 flutter run \
