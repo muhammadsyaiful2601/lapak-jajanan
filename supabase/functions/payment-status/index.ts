@@ -92,14 +92,48 @@ Deno.serve(async (req) => {
     if (!data) return json({ error: 'Pesanan tidak ditemukan.' }, 404, req)
 
     const order = data as unknown as OrderPaymentRow
+    let effectivePaymentStatus = order.payment_status
+    let effectiveGatewayStatus = order.gateway_status
+
+    if (
+      order.payment_method === 'QRIS' &&
+      order.payment_status === 'PENDING' &&
+      order.payment_expires_at &&
+      new Date(order.payment_expires_at).getTime() <= Date.now()
+    ) {
+      const { error: expireError } = await db
+        .from('orders')
+        .update({
+          payment_status: 'EXPIRED',
+          gateway_status:
+            !order.gateway_status ||
+            order.gateway_status === 'pending' ||
+            order.gateway_status === 'creating'
+              ? 'expire'
+              : order.gateway_status,
+        })
+        .eq('ticket_code', order.ticket_code)
+        .eq('payment_status', 'PENDING')
+
+      if (!expireError) {
+        effectivePaymentStatus = 'EXPIRED'
+        effectiveGatewayStatus =
+          !order.gateway_status ||
+          order.gateway_status === 'pending' ||
+          order.gateway_status === 'creating'
+            ? 'expire'
+            : order.gateway_status
+      }
+    }
+
     return json(
       {
         order: {
           ticket_code: order.ticket_code,
           order_type: order.order_type,
           payment_method: order.payment_method,
-          payment_status: order.payment_status,
-          gateway_status: order.gateway_status,
+          payment_status: effectivePaymentStatus,
+          gateway_status: effectiveGatewayStatus,
           gateway_transaction_id: order.gateway_transaction_id,
           qr_string: order.qr_string,
           qr_url: order.qr_url,

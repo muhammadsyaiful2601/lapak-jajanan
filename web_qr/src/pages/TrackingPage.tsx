@@ -263,7 +263,7 @@ export function TrackingPage() {
                       ? 'Pembayaran Tunai Lunas'
                       : 'Pembayaran QRIS Berhasil & Lunas'
                     : isExpired
-                      ? 'Pembayaran QRIS Kedaluwarsa'
+                      ? 'Pembayaran kedaluwarsa'
                       : isFailed
                         ? 'Pembayaran Tidak Berhasil'
                         : 'Menunggu Pembayaran'}
