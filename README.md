@@ -97,8 +97,10 @@ git push -u origin pbl
 ## Status pengembangan
 
 - [x] Minggu 1 — PRD final, struktur repo, skema database, scaffold Flutter & web
-- [ ] Minggu 2 — Katalog, topping, keranjang & checkout (web); kelola menu (admin)
-- [ ] Minggu 3 — Pesanan online, status realtime, dispatch ojek `wa.me`, kasir POS
+- [x] Minggu 2 — Katalog, topping, keranjang & checkout (web); kelola menu (admin)
+- [x] Minggu 3 — Pesanan online, status realtime, dispatch ojek `wa.me`, kasir POS
 - [x] M4 Slot 1 — Integrasi Payment Gateway QRIS (checkout web + webhook lunas)
-- [ ] Minggu 4 — Struk WhatsApp, laporan owner & monitoring performa
-- [ ] Minggu 5 — UAT, perbaikan, ekspor laporan & finalisasi laporan
+- [x] Minggu 4 — Struk WhatsApp, laporan owner & monitoring performa
+- [x] Minggu 5 — UAT, perbaikan, ekspor laporan & finalisasi laporan
+
+> Semua fitur utama telah selesai diimplementasi. Tahap selanjutnya: **QA & QC**, pencarian bug, serta evaluasi fitur yang dirasa kurang untuk perbaikan sebelum rilis final.
