@@ -1,8 +1,6 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
+import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
-import { useEffect, useState } from 'react'
-import { fetchActiveLocation, getLocationLabel, subscribeActiveLocation } from '../lib/location'
-import type { Location } from '../types'
 
 function PersonIcon() {
   return (
@@ -41,21 +39,7 @@ function OrdersIcon() {
 
 export function Layout() {
   const { totalQuantity } = useCart()
-  const [activeLocation, setActiveLocation] = useState<Location | null>(null)
-
-  useEffect(() => {
-    let active = true
-    void fetchActiveLocation().then((location) => {
-      if (active && location) setActiveLocation(location)
-    })
-    const unsubscribe = subscribeActiveLocation((location) => {
-      if (active) setActiveLocation(location)
-    })
-    return () => {
-      active = false
-      unsubscribe?.()
-    }
-  }, [])
+  const { location: activeLocation, label } = useActiveLocation()
 
   return (
     <div className="app-shell">
@@ -73,10 +57,10 @@ export function Layout() {
           </div>
           <p className="header-location">
             <span className="status-dot" aria-hidden="true" />
-            {activeLocation?.name ?? getLocationLabel()} •{' '}
+            {label} •{' '}
             {activeLocation
               ? `${activeLocation.is_open ? 'Buka' : 'Tutup'} ${activeLocation.open_time.slice(0, 5)}–${activeLocation.close_time.slice(0, 5)} WIB`
-              : 'Buka 10.00–22.00 WIB'}
+              : 'Jam operasional mengikuti gerai'}
           </p>
         </div>
       </header>

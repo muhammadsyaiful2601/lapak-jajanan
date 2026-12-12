@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { MenuDetailSheet } from '../components/catalog/MenuDetailSheet'
+import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
 import { toCatalogMenu, type CatalogMenu } from '../data/catalogMenu'
-import { getLocationLabel } from '../lib/location'
 import { calculatePb1 } from '../lib/pricing'
 import { formatRupiah, supabase } from '../lib/supabase'
 import type { CartItem, CartMenuSnapshot, Menu, Topping } from '../types'
@@ -135,6 +135,7 @@ function ArrowIcon() {
 
 export function CartPage() {
   const { items, subtotal, totalQuantity, addItem, removeItem, changeQuantity, clear } = useCart()
+  const { location: activeLocation, label: locationLabel } = useActiveLocation()
   const [editing, setEditing] = useState<CartItem | null>(null)
   const [toppings, setToppings] = useState<Topping[]>([])
   const [catalog, setCatalog] = useState<CatalogMenu[]>([])
@@ -204,7 +205,10 @@ export function CartPage() {
         </span>
         <div className="cart-source-copy">
           <span className="cart-source-label">Diproses dari</span>
-          <strong className="cart-source-name">{getLocationLabel()}</strong>
+          <strong className="cart-source-name">{locationLabel}</strong>
+          {activeLocation?.address && (
+            <small className="cart-source-address">{activeLocation.address}</small>
+          )}
         </div>
         <span className="cart-source-eta">Cepat • ~15 mnt</span>
       </section>

@@ -755,6 +755,7 @@ input, select {
   color: #8b7b6f;
 }
 .cart-source-name { font-size: 14px; font-weight: 800; }
+.cart-source-address { font-size: 11px; color: #8b7b6f; }
 .cart-source-eta {
   flex: none;
   padding: 6px 12px;
