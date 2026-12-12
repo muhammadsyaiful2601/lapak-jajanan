@@ -16,6 +16,7 @@ class CatalogPage extends StatefulWidget {
 class _CatalogPageState extends State<CatalogPage> {
   final _searchController = TextEditingController();
   List<MenuEntry> _menus = const [];
+  List<MenuCategoryModel> _categories = const [];
   bool _isLoading = true;
   String? _loadError;
 
@@ -34,10 +35,14 @@ class _CatalogPageState extends State<CatalogPage> {
       _loadError = null;
     });
     try {
-      final menus = await SupabaseService(Supabase.instance.client)
-          .fetchMenus();
+      final service = SupabaseService(Supabase.instance.client);
+      final menus = await service.fetchMenus();
+      final categories = await service.fetchCategories();
       if (!mounted) return;
-      setState(() => _menus = menus.map(_menuEntryFromModel).toList());
+      setState(() {
+        _menus = menus.map(_menuEntryFromModel).toList();
+        _categories = categories;
+      });
     } catch (error) {
       if (!mounted) return;
       setState(() => _loadError = '$error');
@@ -298,23 +303,22 @@ class _CatalogPageState extends State<CatalogPage> {
   Future<void> _editMenu([MenuEntry? original]) async {
     final result = await showDialog<MenuEntry>(
       context: context,
-      builder: (context) => MenuEditorDialog(menu: original),
+      builder: (context) =>
+          MenuEditorDialog(menu: original, categories: _categories),
     );
     if (result == null || !mounted) return;
     try {
       final client = Supabase.instance.client;
-      final categories = await client.from('categories').select('id, name');
-      final categoryRows = (categories as List).whereType<Map>().map(
-        (row) => Map<String, dynamic>.from(row),
-      );
-      final matchingCategory = categoryRows.firstWhere(
-        (row) => row['name'] == result.category,
-        orElse: () => <String, dynamic>{},
-      );
+      final matchingCategories = _categories
+          .where((category) => category.name == result.category)
+          .toList(growable: false);
+      if (matchingCategories.isEmpty) {
+        throw StateError('Kategori "${result.category}" tidak ditemukan.');
+      }
       final payload = <String, dynamic>{
         'name': result.name,
         'description': result.description.isEmpty ? null : result.description,
-        'category_id': matchingCategory['id'],
+        'category_id': matchingCategories.first.id,
         'price': result.price,
         'is_available': result.isAvailable,
       };

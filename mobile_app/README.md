@@ -9,14 +9,24 @@ flutter pub get
 flutter test
 flutter analyze
 
-# Isi .env (lihat .env.example) lalu:
+# Isi .env dari .env.example satu kali. Setelah itu Flutter memuatnya
+# otomatis saat aplikasi dimulai:
+flutter run
+
+# Pembungkus tetap tersedia jika perlu menentukan perangkat:
 ./run.sh      # Linux/macOS
 .\run.ps1     # Windows PowerShell
 ```
 
-Atau manual: `flutter run --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_PUBLISHABLE_KEY=...`.
+Konfigurasi juga dapat diberikan lewat `--dart-define`; nilainya akan
+menggantikan nilai yang sama dari `.env`.
 
-Kredensial Supabase wajib diisi di `.env` dan aplikasi dijalankan melalui `run.sh` atau `run.ps1`. Tanpa konfigurasi, aplikasi menampilkan pesan konfigurasi dan tidak memuat data demo. Halaman `/login` memakai Supabase Auth; akun staf wajib memiliki `app_metadata.role` = `admin` atau `owner` (lihat `docs/01_panduan_setup.md`).
+URL dan publishable/anon key Supabase di `.env` wajib diisi. Nama variabel
+`SUPABASE_*` maupun `VITE_SUPABASE_*` didukung. Jangan pernah
+menaruh `service_role` atau secret key di aplikasi Flutter. Tanpa konfigurasi,
+aplikasi menampilkan pesan konfigurasi. Halaman `/login` memakai Supabase Auth;
+akun staf wajib memiliki `app_metadata.role` = `admin` atau `owner` (lihat
+`docs/01_panduan_setup.md`).
 
 Persyaratan Dart SDK: `^3.13.0` (termasuk Flutter dengan Dart 3.13 atau lebih baru).
 

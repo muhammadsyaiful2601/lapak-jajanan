@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Icon, SectionCard } from '../components/customer-ui'
 import { useToast } from '../components/useToast'
 import { SetupNotice } from '../components/SetupNotice'
+import { DeliveryLocationMap } from '../components/DeliveryLocationMap'
 import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
 import { createOnlineOrder } from '../lib/payments'
@@ -210,6 +211,10 @@ export function CheckoutPage() {
       setError('Alamat atau patokan pengantaran wajib diisi.')
       return
     }
+    if (orderType === 'DELIVERY' && !coordinates) {
+      setError('Pilih titik lokasi pengantaran pada peta atau gunakan GPS.')
+      return
+    }
     if (orderType === 'DELIVERY' && ratesLoading) {
       setError('Tunggu sampai tarif pengantaran selesai dimuat.')
       return
@@ -271,10 +276,10 @@ export function CheckoutPage() {
         throw new Error('Gagal membuat pesanan setelah beberapa percobaan.')
       }
 
-      saveTrackingTokenForTicket(
-        result.order.ticket_code,
-        result.order.tracking_token,
-      )
+      const trackingToken = result.order.tracking_token?.trim() ?? ''
+      if (trackingToken) {
+        saveTrackingTokenForTicket(result.order.ticket_code, trackingToken)
+      }
       localStorage.setItem(
         CONTACT_KEY,
         JSON.stringify({
@@ -285,12 +290,17 @@ export function CheckoutPage() {
       )
       clear()
       if (paymentMethod === 'QRIS') {
+        const tokenQuery = trackingToken
+          ? `?token=${encodeURIComponent(trackingToken)}`
+          : ''
         navigate(
-          `/pay/${result.order.ticket_code}?token=${encodeURIComponent(result.order.tracking_token)}`,
+          `/pay/${result.order.ticket_code}${tokenQuery}`,
           { replace: true },
         )
+      } else if (trackingToken) {
+        navigate(buildTrackingPath(trackingToken))
       } else {
-        navigate(buildTrackingPath(result.order.tracking_token))
+        navigate(`/pay/${result.order.ticket_code}`, { replace: true })
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Terjadi kesalahan saat checkout')
@@ -345,7 +355,9 @@ export function CheckoutPage() {
               <Icon name="check_circle" />
               <span>Lokasi berhasil ditemukan</span>
               <span className="c-gps">
-                GPS ±{Math.round(locationAccuracy ?? 0)} m
+                {locationAccuracy === null
+                  ? 'Lokasi peta'
+                  : `GPS ±${Math.round(locationAccuracy)} m`}
               </span>
             </div>
             <div className="c-coord-tile">
@@ -357,7 +369,7 @@ export function CheckoutPage() {
                   Koordinat: {coordinates?.latitude.toFixed(6)},{' '}
                   {coordinates?.longitude.toFixed(6)}
                 </strong>
-                <span>Lokasi GPS akan disimpan bersama pesanan.</span>
+                <span>Titik lokasi ini akan disimpan bersama pesanan.</span>
               </div>
               <button type="button" className="c-text-button" onClick={detectLocation}>
                 <Icon name="refresh" />
@@ -576,12 +588,20 @@ export function CheckoutPage() {
                 </select>
               )}
               <div className="c-delivery-location">
-                <strong>Titik lokasi (opsional)</strong>
+                <strong>Titik lokasi pengantaran</strong>
                 <span>
-                  Gunakan GPS agar kurir lebih mudah menemukan alamat. Jika tidak
-                  tersedia, alamat dan patokan tetap wajib diisi.
+                  Klik peta atau geser pin untuk memilih lokasi. Alamat dan
+                  patokan tetap wajib diisi agar kurir mudah menemukan Anda.
                 </span>
                 {locationBody()}
+                <DeliveryLocationMap
+                  value={coordinates}
+                  onChange={(latitude, longitude) => {
+                    setCoordinates({ latitude, longitude })
+                    setLocationAccuracy(null)
+                    setLocationState('found')
+                  }}
+                />
               </div>
             </div>
           ) : (

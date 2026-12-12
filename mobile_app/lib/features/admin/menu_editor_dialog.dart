@@ -2,21 +2,25 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:lapak_jajanan/data/models/menu_model.dart';
 import 'package:lapak_jajanan/features/admin/menu_editor_models.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 
 class MenuEditorDialog extends StatefulWidget {
-  const MenuEditorDialog({super.key, required this.menu});
+  const MenuEditorDialog({
+    super.key,
+    required this.menu,
+    required this.categories,
+  });
 
   final MenuEntry? menu;
+  final List<MenuCategoryModel> categories;
 
   @override
   State<MenuEditorDialog> createState() => _MenuEditorDialogState();
 }
 
 class _MenuEditorDialogState extends State<MenuEditorDialog> {
-  static const _categories = ['Makanan Berat', 'Camilan', 'Minuman'];
-
   final _formKey = GlobalKey<FormState>();
   late final _nameController = TextEditingController(
     text: widget.menu?.name ?? '',
@@ -30,7 +34,9 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
   final _imagePicker = ImagePicker();
   late Uint8List? _imageBytes = widget.menu?.imageBytes;
   late String _imageName = widget.menu?.imageName ?? '';
-  late String _category = widget.menu?.category ?? _categories.first;
+  late String _category =
+      widget.menu?.category ??
+      (widget.categories.isEmpty ? '' : widget.categories.first.name);
   late bool _isAvailable = widget.menu?.isAvailable ?? true;
   late List<MenuVariationGroup> _variations = [
     ...?widget.menu?.variationGroups,
@@ -51,6 +57,12 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
+    final categoryOptions = <String>{
+      for (final category in widget.categories)
+        if (category.name.trim().isNotEmpty) category.name,
+      if (widget.menu?.category.trim().isNotEmpty ?? false)
+        widget.menu!.category,
+    }.toList(growable: false);
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       child: SizedBox(
@@ -164,12 +176,14 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
                             ),
                             const SizedBox(height: 12),
                             DropdownButtonFormField<String>(
-                              initialValue: _category,
+                              initialValue: categoryOptions.contains(_category)
+                                  ? _category
+                                  : null,
                               decoration: const InputDecoration(
                                 labelText: 'Kategori menu',
                               ),
                               items: [
-                                for (final category in _categories)
+                                for (final category in categoryOptions)
                                   DropdownMenuItem(
                                     value: category,
                                     child: Text(category),

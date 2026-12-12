@@ -74,10 +74,12 @@ flutter pub get
 flutter doctor
 
 # Cara termudah: isi .env lalu jalankan script pembungkus.
-cp .env.example .env
-# isi SUPABASE_URL & SUPABASE_PUBLISHABLE_KEY
-./run.sh            # Linux/macOS
-.\run.ps1           # Windows PowerShell
+cp .env.example .env     # satu kali: isi SUPABASE_URL & SUPABASE_PUBLISHABLE_KEY
+flutter run              # Supabase dimuat otomatis saat startup
+
+# Opsional: wrapper untuk memilih perangkat
+./run.sh                  # Linux/macOS
+.\run.ps1 -Device chrome  # Windows PowerShell
 
 # Alternatif manual:
 flutter run \
@@ -85,7 +87,10 @@ flutter run \
   --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 ```
 
-Tanpa kredensial (atau tanpa `--dart-define`), aplikasi berjalan dalam mode demo/pratinjau. Dengan kredensial, halaman `/login` menampilkan formulir email + kata sandi Supabase Auth; akun kasir harus memiliki `app_metadata.role = admin` agar dapat membaca dan mengubah pesanan.
+Tanpa kredensial, aplikasi menampilkan pesan konfigurasi. Dengan `.env` atau
+`--dart-define`, halaman `/login` menampilkan formulir email + kata sandi
+Supabase Auth; akun kasir harus memiliki `app_metadata.role = admin` agar dapat
+membaca dan mengubah pesanan.
 
 Dependency utama yang sudah ditambahkan: `material_ui` (pengganti `flutter/material.dart` di Flutter 3.50), `supabase_flutter`, `go_router`, `flutter_riverpod`, `intl`, `url_launcher`, `shared_preferences`.
 
@@ -114,6 +119,6 @@ mobile_app/lib/
 | :--- | :--- |
 | `flutter doctor` complain Android license | `flutter doctor --android-licenses` |
 | Web blank setelah build | Cek `.env` dan console browser, pastikan anon key benar |
-| `SupabaseException: Supabase URL is required` | Tambahkan `--dart-define=SUPABASE_URL=...` saat `flutter run` |
+| Koneksi Supabase tidak disiapkan | Pastikan `.env` ada di `mobile_app/` dan berisi `SUPABASE_URL` serta `SUPABASE_PUBLISHABLE_KEY`, lalu jalankan ulang `flutter run` |
 | Push Git diminta login | Gunakan Personal Access Token sebagai password / siapkan GitHub Credential Manager |
 | Realtime tidak jalan | Pastikan tabel `orders` & `menus` sudah masuk `supabase_realtime` publication (diatur oleh `database_schema.sql`) |

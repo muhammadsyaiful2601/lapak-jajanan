@@ -1,0 +1,119 @@
+import { useEffect, useRef } from 'react'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+
+interface DeliveryLocationMapProps {
+  value: { latitude: number; longitude: number } | null
+  onChange: (latitude: number, longitude: number) => void
+}
+
+const INDONESIA_CENTER: L.LatLngExpression = [-2.5489, 118.0149]
+
+function createPinIcon() {
+  return L.divIcon({
+    className: 'c-leaflet-icon',
+    html: '<span class="c-map-pin" aria-hidden="true"></span>',
+    iconSize: [28, 28],
+    iconAnchor: [14, 28],
+  })
+}
+
+export function DeliveryLocationMap({
+  value,
+  onChange,
+}: DeliveryLocationMapProps) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<L.Map | null>(null)
+  const markerRef = useRef<L.Marker | null>(null)
+  const onChangeRef = useRef(onChange)
+  const placePinRef = useRef<(latitude: number, longitude: number) => void>(
+    () => {},
+  )
+  const latitude = value?.latitude
+  const longitude = value?.longitude
+
+  useEffect(() => {
+    onChangeRef.current = onChange
+  }, [onChange])
+
+  useEffect(() => {
+    if (!containerRef.current) return
+
+    const map = L.map(containerRef.current, { scrollWheelZoom: false }).setView(
+      INDONESIA_CENTER,
+      5,
+    )
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(map)
+
+    const placePin = (latitude: number, longitude: number) => {
+      const position: L.LatLngExpression = [latitude, longitude]
+      let marker = markerRef.current
+      if (marker) {
+        marker.setLatLng(position)
+      } else {
+        marker = L.marker(position, {
+          draggable: true,
+          icon: createPinIcon(),
+        }).addTo(map)
+        marker.on('dragend', () => {
+          const movedTo = marker?.getLatLng()
+          if (movedTo) onChangeRef.current(movedTo.lat, movedTo.lng)
+        })
+        markerRef.current = marker
+      }
+
+      map.setView(position, Math.max(map.getZoom(), 15))
+      onChangeRef.current(latitude, longitude)
+    }
+
+    placePinRef.current = placePin
+    map.on('click', ({ latlng }) => {
+      placePinRef.current(latlng.lat, latlng.lng)
+    })
+    mapRef.current = map
+
+    return () => {
+      placePinRef.current = () => {}
+      markerRef.current = null
+      mapRef.current = null
+      map.remove()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (latitude === undefined || longitude === undefined || !mapRef.current) {
+      return
+    }
+
+    const position: L.LatLngExpression = [latitude, longitude]
+    let marker = markerRef.current
+    if (marker) {
+      marker.setLatLng(position)
+    } else {
+      marker = L.marker(position, {
+        draggable: true,
+        icon: createPinIcon(),
+      }).addTo(mapRef.current)
+      marker.on('dragend', () => {
+        const movedTo = marker?.getLatLng()
+        if (movedTo) onChangeRef.current(movedTo.lat, movedTo.lng)
+      })
+      markerRef.current = marker
+    }
+    mapRef.current.setView(position, Math.max(mapRef.current.getZoom(), 15))
+  }, [latitude, longitude])
+
+  return (
+    <div
+      ref={containerRef}
+      className="c-leaflet-map"
+      role="application"
+      aria-label="Peta lokasi pengantaran. Klik peta atau geser pin untuk memilih lokasi."
+    />
+  )
+}

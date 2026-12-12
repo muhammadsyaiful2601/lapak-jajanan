@@ -1,8 +1,25 @@
 -- ============================================================================
+-- 0. RESET / DROP SEMUA OBJEK LAMA DI SCHEMA PUBLIC
+-- ============================================================================
+DROP TRIGGER IF EXISTS orders_set_updated_at ON public.orders;
+DROP FUNCTION IF EXISTS public.set_updated_at() CASCADE;
+DROP FUNCTION IF EXISTS public.next_ticket_code() CASCADE;
+
+DROP TABLE IF EXISTS public.order_items CASCADE;
+DROP TABLE IF EXISTS public.orders CASCADE;
+DROP TABLE IF EXISTS public.ojek_drivers CASCADE;
+DROP TABLE IF EXISTS public.shipping_rates CASCADE;
+DROP TABLE IF EXISTS public.menu_toppings CASCADE;
+DROP TABLE IF EXISTS public.menus CASCADE;
+DROP TABLE IF EXISTS public.categories CASCADE;
+DROP TABLE IF EXISTS public.locations CASCADE;
+
+DROP SEQUENCE IF EXISTS public.ticket_code_seq CASCADE;
+
+-- ============================================================================
 -- Lapak Jajanan — Skema Database Supabase (PostgreSQL)
--- Jalankan satu kali pada project baru, atau ulangi untuk menerapkan skema
--- terbaru pada project yang sudah ada. File ini mencakup tabel, index, RLS,
--- Realtime, dan fungsi kode tiket. Tidak memasukkan data katalog contoh.
+-- File ini mencakup tabel, index, RLS, Realtime, dan fungsi kode tiket.
+-- Tidak memasukkan data katalog contoh.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -392,12 +409,6 @@ comment on function public.next_ticket_code() is
 
 grant usage, select on sequence public.ticket_code_seq to anon, authenticated;
 grant execute on function public.next_ticket_code() to anon, authenticated;
-
--- Contoh pemakaian:
---   select public.next_ticket_code();  -- TKT-101, lalu TKT-102, dst.
---
--- Verifikasi:
---   select ticket_code from public.orders order by created_at desc limit 5;
 
 -- Metadata kolom pembayaran untuk integrasi gateway QRIS.
 COMMENT ON COLUMN orders.payment_gateway IS 'Penyedia pembayaran: MIDTRANS atau MOCK (mode demo).';
