@@ -1198,6 +1198,7 @@
 .c-receipt-head-amount { text-align: right; }
 .c-receipt-head-amount strong { font-size: 15px; font-weight: 800; color: var(--c-primary); }
 .c-receipt-head-amount .c-paid { display: flex; align-items: center; justify-content: flex-end; gap: 3px; margin-top: 3px; font-size: 9px; font-weight: 700; color: var(--c-tertiary); }
+.c-receipt-head-amount .c-paid.expired { color: #b71c1c; }
 .c-receipt-head-amount .msym { font-size: 13px; }
 
 .c-progress { padding: 12px 14px 4px; }

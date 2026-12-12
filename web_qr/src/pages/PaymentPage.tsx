@@ -32,8 +32,8 @@ const STATUS_COPY: Record<
     tone: 'success',
   },
   EXPIRED: {
-    title: 'QRIS Kedaluwarsa',
-    description: 'Kode pembayaran sudah tidak berlaku. Silakan buat pesanan baru.',
+    title: 'Pembayaran kedaluwarsa',
+    description: 'Kode QRIS sudah melewati batas waktu. Silakan buat pesanan ulang.',
     tone: 'danger',
   },
   FAILED: {
@@ -144,13 +144,39 @@ export function PaymentPage() {
   const countdown =
     remainingMs !== null ? formatCountdown(remainingMs) : null
 
+  const isCash = order?.payment_method === 'CASH'
+  const isCountdownExpired =
+    !isCash && remainingMs !== null && remainingMs <= 0
+  const isPaid = paymentStatus === 'PAID'
+  const isPending = paymentStatus === 'PENDING' && !isCountdownExpired
+  const isExpired =
+    paymentStatus === 'EXPIRED' ||
+    (paymentStatus === 'PENDING' && isCountdownExpired)
+  const isFailed = paymentStatus === 'FAILED' || paymentStatus === 'REFUNDED'
+
+  // Saat countdown baru saja menyentuh 0, sinkronkan status dari server.
+  useEffect(() => {
+    if (paymentStatus !== 'PENDING' || !isCountdownExpired || !ticketCode) return
+    let active = true
+    void fetchPaymentStatus(ticketCode)
+      .then((next) => {
+        if (active) setOrder(next)
+      })
+      .catch(() => {
+        // Status tetap ditampilkan sebagai kedaluwarsa oleh countdown lokal.
+      })
+    return () => {
+      active = false
+    }
+  }, [paymentStatus, isCountdownExpired, ticketCode])
+
   async function checkStatus() {
     await load(true)
     show('Status pembayaran diperbarui.')
   }
 
   async function handleSimulate() {
-    if (!ticketCode) return
+    if (!ticketCode || isCountdownExpired || paymentStatus !== 'PENDING') return
     setSimulating(true)
     try {
       await simulateQrisPayment(ticketCode)
@@ -167,12 +193,10 @@ export function PaymentPage() {
     }
   }
 
-  const isCash = order?.payment_method === 'CASH'
-  const isPaid = paymentStatus === 'PAID'
-  const isPending = paymentStatus === 'PENDING'
-  const isExpired = paymentStatus === 'EXPIRED' || paymentStatus === 'FAILED'
-
   // Pesanan tunai tidak punya QR; tampilkan instruksi bayar di gerai.
+  const effectiveStatus = isExpired
+    ? 'EXPIRED'
+    : (paymentStatus ?? 'PENDING')
   const statusCopy =
     isCash && isPending
       ? {
@@ -180,7 +204,7 @@ export function PaymentPage() {
           description: 'Siapkan uang tunai saat pesanan diantar atau diambil.',
           tone: 'pending' as const,
         }
-      : STATUS_COPY[(paymentStatus ?? 'PENDING') as keyof typeof STATUS_COPY]
+      : STATUS_COPY[effectiveStatus as keyof typeof STATUS_COPY]
 
   return (
     <div className="c-shell">
@@ -455,13 +479,14 @@ export function PaymentPage() {
               </section>
             )}
 
-            {isExpired && (
+            {(isExpired || isFailed) && (
               <section className="c-track-card">
                 <div className="c-error-box" role="alert">
                   <Icon name="timer_off" />
                   <span>
-                    Kode QRIS sudah tidak berlaku. Pesanan tidak akan diproses
-                    sampai pembayaran berhasil.
+                    {isExpired
+                      ? 'Pembayaran kedaluwarsa. Kode QRIS sudah tidak berlaku dan pesanan tidak dapat dibayar.'
+                      : 'Pembayaran tidak berhasil. Silakan buat pesanan ulang.'}
                   </span>
                 </div>
                 <button
@@ -470,7 +495,7 @@ export function PaymentPage() {
                   onClick={() => navigate('/')}
                 >
                   <Icon name="restaurant_menu" />
-                  Buat Pesanan Baru
+                  Pesan Ulang
                 </button>
                 <button
                   type="button"

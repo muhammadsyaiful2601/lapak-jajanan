@@ -61,7 +61,7 @@ function paymentStatusBadge(order: Order): string {
     case 'PAID':
       return order.payment_method === 'CASH' ? 'Tunai Lunas' : 'QRIS Lunas'
     case 'EXPIRED':
-      return 'QRIS Kedaluwarsa'
+      return 'Pembayaran Kedaluwarsa'
     case 'FAILED':
       return 'Pembayaran Gagal'
     case 'REFUNDED':
@@ -69,6 +69,10 @@ function paymentStatusBadge(order: Order): string {
     default:
       return 'Belum Dibayar'
   }
+}
+
+function isPaymentAlertStatus(status: Order['payment_status']): boolean {
+  return status === 'EXPIRED' || status === 'FAILED' || status === 'REFUNDED'
 }
 
 export function HistoryPage() {
@@ -386,11 +390,13 @@ export function HistoryPage() {
                       <span className="c-live-badge">LIVE</span>
                     </div>
                     <p>
-                      {activeOrder.order_status === 'SELESAI'
-                        ? 'Pesanan selesai. Terima kasih!'
-                        : activeOjek
-                          ? `${STATUS_LABEL[activeOrder.order_status]} • Ojek: ${activeOjek.name}`
-                          : `${STATUS_LABEL[activeOrder.order_status]} • Tiba ~10 mnt`}
+                      {activeOrder.payment_status === 'EXPIRED'
+                        ? 'Pembayaran kedaluwarsa • Silakan pesan ulang'
+                        : activeOrder.order_status === 'SELESAI'
+                          ? 'Pesanan selesai. Terima kasih!'
+                          : activeOjek
+                            ? `${STATUS_LABEL[activeOrder.order_status]} • Ojek: ${activeOjek.name}`
+                            : `${STATUS_LABEL[activeOrder.order_status]} • Tiba ~10 mnt`}
                     </p>
                   </div>
                   <button
@@ -429,8 +435,18 @@ export function HistoryPage() {
                     </div>
                     <div className="c-receipt-head-amount">
                       <strong>{formatRupiah(total)}</strong>
-                      <span className="c-paid">
-                        <Icon name="verified" />
+                      <span
+                        className={`c-paid${isPaymentAlertStatus(activeOrder.payment_status) ? ' expired' : ''}`}
+                      >
+                        <Icon
+                          name={
+                            activeOrder.payment_status === 'PAID'
+                              ? 'verified'
+                              : isPaymentAlertStatus(activeOrder.payment_status)
+                                ? 'timer_off'
+                                : 'hourglass_top'
+                          }
+                        />
                         {paymentStatusBadge(activeOrder)}
                       </span>
                     </div>
