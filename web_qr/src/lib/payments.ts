@@ -2,9 +2,20 @@ import type { Order, PaymentStatus } from '../types'
 import { supabase } from './supabase'
 
 /**
- * Klien untuk Edge Function Payment Gateway QRIS.
- * Lihat supabase/functions/* dan docs/10_m4_slot1_qris_gateway.md.
+ * Klien untuk Edge Function Payment Gateway QRIS & Pelacakan Pesanan.
  */
+
+export class EdgeFunctionError extends Error {
+  status?: number
+  code?: string
+
+  constructor(message: string, status?: number, code?: string) {
+    super(message)
+    this.name = 'EdgeFunctionError'
+    this.status = status
+    this.code = code
+  }
+}
 
 export interface QrisItemInput {
   menu_id: string
@@ -32,6 +43,7 @@ export interface CreateOnlineOrderResult {
   order: {
     id: string
     ticket_code: string
+    tracking_token: string
     payment_method: 'CASH' | 'QRIS'
     payment_status: 'PENDING'
     subtotal_amount: number
@@ -104,6 +116,7 @@ export interface HistoryOrderItem {
 }
 
 export interface HistoryOrder extends Order {
+  tracking_token?: string
   location_name?: string | null
   ojek?: {
     name: string
@@ -125,8 +138,8 @@ function requireClient() {
   return supabase
 }
 
-/** Ambil pesan `{ error, detail }` dari FunctionsHttpError. */
-async function functionErrorMessage(error: unknown): Promise<string> {
+/** Ambil pesan `{ error, detail, code }` dari FunctionsHttpError. */
+async function toEdgeFunctionError(error: unknown): Promise<EdgeFunctionError> {
   const candidate = error as { message?: string; context?: Response; name?: string }
   const response = candidate?.context
 
@@ -135,15 +148,21 @@ async function functionErrorMessage(error: unknown): Promise<string> {
       const payload = (await response.clone().json()) as {
         error?: string
         detail?: string
+        code?: string
       }
       if (payload?.error) {
-        return payload.detail
+        const msg = payload.detail
           ? `${payload.error} (${payload.detail})`
           : payload.error
+        return new EdgeFunctionError(msg, response.status, payload.code)
       }
     } catch {
       // Respons bukan JSON; pakai pesan default di bawah.
     }
+    return new EdgeFunctionError(
+      candidate?.message ?? 'Edge Function gagal dipanggil.',
+      response.status,
+    )
   }
 
   if (
@@ -151,10 +170,14 @@ async function functionErrorMessage(error: unknown): Promise<string> {
     candidate?.name === 'FunctionsRelayError' ||
     candidate?.message?.includes('Failed to send a request')
   ) {
-    return 'Tidak dapat menghubungi layanan pembayaran. Pastikan Edge Function sudah dideploy dan koneksi internet aktif.'
+    return new EdgeFunctionError(
+      'Tidak dapat menghubungi layanan pembayaran. Pastikan Edge Function sudah dideploy dan koneksi internet aktif.',
+    )
   }
 
-  return candidate?.message ?? 'Edge Function gagal dipanggil.'
+  return new EdgeFunctionError(
+    candidate?.message ?? 'Edge Function gagal dipanggil.',
+  )
 }
 
 export async function createOnlineOrder(
@@ -165,16 +188,20 @@ export async function createOnlineOrder(
     body: input,
   })
 
-  if (error) throw new Error(await functionErrorMessage(error))
+  if (error) throw await toEdgeFunctionError(error)
 
   const payload = data as
-    | (CreateOnlineOrderResult & { error?: string; detail?: string })
+    | (CreateOnlineOrderResult & { error?: string; detail?: string; code?: string })
     | null
 
   if (!payload || payload.error) {
-    throw new Error(payload?.error ?? 'Gagal membuat pesanan.')
+    throw new EdgeFunctionError(
+      payload?.error ?? 'Gagal membuat pesanan.',
+      undefined,
+      payload?.code,
+    )
   }
-  if (!payload.order?.ticket_code) {
+  if (!payload.order?.ticket_code || !payload.order?.tracking_token) {
     throw new Error('Respons pembuatan pesanan tidak lengkap.')
   }
   if (input.payment_method === 'QRIS' && !payload.payment) {
@@ -192,7 +219,7 @@ export async function fetchPaymentStatus(
     body: { ticket_code: ticketCode },
   })
 
-  if (error) throw new Error(await functionErrorMessage(error))
+  if (error) throw await toEdgeFunctionError(error)
 
   const payload = data as (PaymentStatusResult & { error?: string }) | null
   if (!payload || payload.error || !payload.order) {
@@ -209,21 +236,21 @@ export async function simulateQrisPayment(ticketCode: string): Promise<void> {
     body: { ticket_code: ticketCode },
   })
 
-  if (error) throw new Error(await functionErrorMessage(error))
+  if (error) throw await toEdgeFunctionError(error)
 
   const payload = data as { error?: string } | null
   if (payload?.error) throw new Error(payload.error)
 }
 
 export async function fetchOrderTracking(
-  ticketCode: string,
+  trackingToken: string,
 ): Promise<OrderTrackingResult> {
   const client = requireClient()
   const { data, error } = await client.functions.invoke('order-tracking', {
-    body: { ticket_code: ticketCode },
+    body: { tracking_token: trackingToken },
   })
 
-  if (error) throw new Error(await functionErrorMessage(error))
+  if (error) throw await toEdgeFunctionError(error)
 
   const payload = data as (OrderTrackingResult & { error?: string }) | null
   if (!payload || payload.error || !payload.order) {
@@ -235,13 +262,14 @@ export async function fetchOrderTracking(
 
 export async function fetchOrderHistory(
   whatsapp: string,
+  ticketCode: string,
 ): Promise<OrderHistoryResult> {
   const client = requireClient()
   const { data, error } = await client.functions.invoke('order-history', {
-    body: { whatsapp },
+    body: { whatsapp, ticket_code: ticketCode },
   })
 
-  if (error) throw new Error(await functionErrorMessage(error))
+  if (error) throw await toEdgeFunctionError(error)
 
   const payload = data as (OrderHistoryResult & { error?: string }) | null
   if (!payload || payload.error || !Array.isArray(payload.orders)) {

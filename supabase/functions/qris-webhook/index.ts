@@ -27,7 +27,7 @@ import {
 Deno.serve(async (req) => {
   const options = preflight(req)
   if (options) return options
-  if (req.method !== 'POST') return json({ error: 'Gunakan metode POST.' }, 405)
+  if (req.method !== 'POST') return json({ error: 'Gunakan metode POST.' }, 405, req)
 
   try {
     const notification = (await req
@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
       .catch(() => null)) as MidtransNotification | null
 
     if (!notification || typeof notification.order_id !== 'string') {
-      return json({ error: 'Payload notifikasi tidak valid.' }, 400)
+      return json({ error: 'Payload notifikasi tidak valid.' }, 400, req)
     }
 
     // Pastikan server key tersedia sebelum verifikasi.
@@ -47,7 +47,7 @@ Deno.serve(async (req) => {
         order_id: notification.order_id,
         status: notification.transaction_status,
       })
-      return json({ error: 'Signature tidak valid.' }, 401)
+      return json({ error: 'Signature tidak valid.' }, 401, req)
     }
 
     const db = adminClient()
@@ -60,7 +60,7 @@ Deno.serve(async (req) => {
     if (orderError) throw orderError
     if (!order) {
       console.warn('qris-webhook order tidak ditemukan', notification.order_id)
-      return json({ error: 'Order tidak ditemukan.' }, 404)
+      return json({ error: 'Order tidak ditemukan.' }, 404, req)
     }
 
     const grossAmount = Number(notification.gross_amount)
@@ -74,7 +74,7 @@ Deno.serve(async (req) => {
         grossAmount,
         orderTotal,
       })
-      return json({ error: 'Nominal pembayaran tidak cocok.' }, 400)
+      return json({ error: 'Nominal pembayaran tidak cocok.' }, 400, req)
     }
 
     const incomingStatus = paymentStatusFromNotification(notification)
@@ -116,10 +116,10 @@ Deno.serve(async (req) => {
     })
 
     // Midtrans hanya butuh HTTP 2xx untuk berhenti mengirim ulang.
-    return json({ ok: true, payment_status: nextStatus })
+    return json({ ok: true, payment_status: nextStatus }, 200, req)
   } catch (caught) {
     console.error('qris-webhook error', errorMessage(caught))
     // 500 agar Midtrans mencoba ulang bila gangguan sementara.
-    return json({ error: 'Gagal memproses notifikasi.' }, 500)
+    return json({ error: 'Gagal memproses notifikasi.' }, 500, req)
   }
 })

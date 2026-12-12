@@ -1,20 +1,29 @@
 import { adminClient } from '../_shared/supabase.ts'
 import { errorMessage, json, preflight } from '../_shared/http.ts'
+import {
+  maskCustomerName,
+  maskDeliveryAddress,
+  maskWhatsapp,
+} from '../_shared/pii.ts'
+import { enforceRateLimit } from '../_shared/rateLimit.ts'
 
 /**
  * GET/POST /functions/v1/order-history
  *
- * Mencari riwayat pesanan berdasarkan nomor WhatsApp pelanggan melalui
- * service role agar tabel orders tetap tertutup untuk anon.
+ * Mencari riwayat pesanan dengan mewajibkan kecocokan pasangan
+ * `whatsapp` + `ticket_code` untuk mencegah IDOR, menyamarkan PII,
+ * dan membatasi jumlah hasil.
  */
 
 interface HistoryPayload {
   whatsapp?: unknown
+  ticket_code?: unknown
 }
 
 interface HistoryOrderRow {
   id: string
   ticket_code: string
+  tracking_token: string
   order_type: 'DELIVERY' | 'PICKUP'
   order_source: 'WEB_QR' | 'POS_WALKIN'
   customer_name: string
@@ -23,7 +32,12 @@ interface HistoryOrderRow {
   shipping_fee: number
   payment_method: 'CASH' | 'QRIS'
   payment_status: 'PENDING' | 'PAID' | 'EXPIRED' | 'FAILED' | 'REFUNDED'
-  order_status: 'MENUNGGU_KONFIRMASI' | 'DIPROSES' | 'DIANTAR' | 'SELESAI'
+  order_status:
+    | 'MENUNGGU_KONFIRMASI'
+    | 'DIPROSES'
+    | 'DIANTAR'
+    | 'SELESAI'
+    | 'DITOLAK'
   subtotal_amount: number
   pb1_amount: number
   total_amount: number
@@ -42,6 +56,8 @@ interface HistoryItemRow {
   quantity: number
   subtotal: number
 }
+
+const TICKET_RE = /^[A-Za-z0-9-]{6,20}$/
 
 function buildWhatsappCandidates(rawInput: string): string[] {
   const trimmed = rawInput.trim()
@@ -78,16 +94,29 @@ Deno.serve(async (req) => {
   const options = preflight(req)
   if (options) return options
   if (req.method !== 'GET' && req.method !== 'POST') {
-    return json({ error: 'Gunakan metode GET atau POST.' }, 405)
+    return json({ error: 'Gunakan metode GET atau POST.' }, 405, req)
   }
 
   try {
+    const db = adminClient()
+    const rateLimited = await enforceRateLimit(db, req, {
+      endpoint: 'order-history',
+      maxRequests: 10,
+      windowSeconds: 60,
+    })
+    if (rateLimited) return rateLimited
+
     let rawWhatsapp = ''
+    let rawTicketCode = ''
     if (req.method === 'GET') {
-      rawWhatsapp = (new URL(req.url).searchParams.get('whatsapp') ?? '').trim()
+      const params = new URL(req.url).searchParams
+      rawWhatsapp = (params.get('whatsapp') ?? '').trim()
+      rawTicketCode = (params.get('ticket_code') ?? '').trim()
     } else {
       const body = (await req.json().catch(() => ({}))) as HistoryPayload
       rawWhatsapp = typeof body.whatsapp === 'string' ? body.whatsapp.trim() : ''
+      rawTicketCode =
+        typeof body.ticket_code === 'string' ? body.ticket_code.trim() : ''
     }
 
     const digits = rawWhatsapp.replace(/\D/g, '')
@@ -95,17 +124,48 @@ Deno.serve(async (req) => {
       return json(
         { error: 'Masukkan nomor WhatsApp yang valid (9–15 digit).' },
         400,
+        req,
+      )
+    }
+
+    const ticketCode = rawTicketCode.toUpperCase()
+    if (!TICKET_RE.test(ticketCode)) {
+      return json(
+        { error: 'Masukkan kode tiket pesanan yang valid (mis. TKT-101).' },
+        400,
+        req,
       )
     }
 
     const candidates = buildWhatsappCandidates(rawWhatsapp)
-    const db = adminClient()
+
+    // Wajibkan pasangan whatsapp + ticket_code cocok sebelum menampilkan riwayat.
+    const { data: verifiedOrder, error: verifyError } = await db
+      .from('orders')
+      .select('id')
+      .in('customer_whatsapp', candidates)
+      .ilike('ticket_code', ticketCode)
+      .maybeSingle()
+
+    if (verifyError) throw verifyError
+    if (!verifiedOrder) {
+      return json(
+        {
+          error:
+            'Pesanan dengan kombinasi nomor WhatsApp dan kode tiket tersebut tidak ditemukan.',
+        },
+        404,
+        req,
+      )
+    }
+
     const { data, error } = await db
       .from('orders')
       .select(
         [
           'id',
           'ticket_code',
+          'tracking_token',
           'order_type',
           'order_source',
           'customer_name',
@@ -126,7 +186,7 @@ Deno.serve(async (req) => {
       )
       .in('customer_whatsapp', candidates)
       .order('created_at', { ascending: false })
-      .limit(30)
+      .limit(10)
 
     if (error) throw error
 
@@ -161,11 +221,12 @@ Deno.serve(async (req) => {
       return {
         id: row.id,
         ticket_code: row.ticket_code,
+        tracking_token: row.tracking_token,
         order_type: row.order_type,
         order_source: row.order_source,
-        customer_name: row.customer_name,
-        customer_whatsapp: row.customer_whatsapp,
-        delivery_address: row.delivery_address,
+        customer_name: maskCustomerName(row.customer_name),
+        customer_whatsapp: maskWhatsapp(row.customer_whatsapp),
+        delivery_address: maskDeliveryAddress(row.delivery_address),
         shipping_fee: Number(row.shipping_fee),
         payment_method: row.payment_method,
         payment_status: row.payment_status,
@@ -185,9 +246,9 @@ Deno.serve(async (req) => {
       }
     })
 
-    return json({ orders, items_by_order: itemsByOrder })
+    return json({ orders, items_by_order: itemsByOrder }, 200, req)
   } catch (caught) {
     console.error('order-history error', errorMessage(caught))
-    return json({ error: 'Gagal memuat riwayat pesanan.' }, 500)
+    return json({ error: 'Gagal memuat riwayat pesanan.' }, 500, req)
   }
 })

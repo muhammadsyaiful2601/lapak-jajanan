@@ -98,34 +98,31 @@ function waDigits(value?: string | null): string {
 }
 
 export function TrackingPage() {
-  const { ticketCode = '' } = useParams()
+  const { trackingToken = '' } = useParams()
   const navigate = useNavigate()
   const { show, node: toast } = useToast()
 
-  const canLoadOrder = Boolean(supabase && ticketCode)
+  const canLoadOrder = Boolean(supabase && trackingToken)
   const [order, setOrder] = useState<TrackingOrder | null>(null)
   const [orderItems, setOrderItems] = useState<TrackingOrderItem[]>([])
   const [loading, setLoading] = useState(canLoadOrder)
   const [pageError, setPageError] = useState('')
-  const [realtime, setRealtime] = useState<RealtimeState>(
-    canLoadOrder ? 'connecting' : 'offline',
-  )
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
 
   const load = useCallback(
     async (silent = false) => {
-      if (!supabase || !ticketCode) {
+      if (!supabase || !trackingToken) {
         setLoading(false)
         setPageError(
           supabase
-            ? 'Kode pesanan tidak ditemukan pada tautan.'
+            ? 'Token pelacakan pesanan tidak ditemukan pada tautan.'
             : 'Supabase belum dikonfigurasi. Status pesanan tidak dapat dimuat.',
         )
         return
       }
       if (!silent) setLoading(true)
       try {
-        const result = await fetchOrderTracking(ticketCode)
+        const result = await fetchOrderTracking(trackingToken)
         setOrder(result.order)
         setOrderItems(result.items)
         setPageError('')
@@ -142,7 +139,7 @@ export function TrackingPage() {
         if (!silent) setLoading(false)
       }
     },
-    [ticketCode],
+    [trackingToken],
   )
 
   useEffect(() => {
@@ -159,55 +156,8 @@ export function TrackingPage() {
     return () => window.clearInterval(timer)
   }, [canLoadOrder, orderStatus, load])
 
-  // Realtime opsional: pembaruan status langsung tanpa menunggu polling.
-  // Bila RLS/realtime tidak tersedia, polling 8 detik tetap menjadi cadangan.
-  const orderId = order?.id
-  useEffect(() => {
-    if (!canLoadOrder || !supabase || !ticketCode) return
-    const client = supabase
-
-    const channel = client
-      .channel(`lapak-order-${ticketCode}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'orders',
-          filter: `ticket_code=eq.${ticketCode}`,
-        },
-        () => {
-          void load(true)
-        },
-      )
-      .on(
-        'postgres_changes',
-        orderId
-          ? {
-              event: '*',
-              schema: 'public',
-              table: 'order_items',
-              filter: `order_id=eq.${orderId}`,
-            }
-          : { event: '*', schema: 'public', table: 'order_items' },
-        () => {
-          void load(true)
-        },
-      )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') setRealtime('live')
-        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          setRealtime('offline')
-        }
-      })
-
-    return () => {
-      void client.removeChannel(channel)
-    }
-  }, [canLoadOrder, ticketCode, orderId, load])
-
   const currentIndex = order ? Math.max(0, STATUS_FLOW.indexOf(order.order_status)) : 0
-  const displayTicket = order?.ticket_code || ticketCode || '-'
+  const displayTicket = order?.ticket_code || '-'
   const isPaid = order?.payment_status === 'PAID'
   const isExpired = order?.payment_status === 'EXPIRED'
   const isFailed =
@@ -226,11 +176,8 @@ export function TrackingPage() {
 
   const itemsToDisplay = orderItems
 
-  const realtimeLabel = realtime === 'live'
-      ? 'Live'
-      : realtime === 'connecting'
-        ? 'Menghubungkan'
-        : 'Polling 8 detik'
+  const realtime: RealtimeState = canLoadOrder ? 'offline' : 'offline'
+  const realtimeLabel = canLoadOrder ? 'Polling 8 detik' : 'Offline'
 
   function copyTicket() {
     void navigator.clipboard
@@ -347,7 +294,11 @@ export function TrackingPage() {
                 <button
                   type="button"
                   className="c-primary-button"
-                  onClick={() => navigate(`/pay/${order.ticket_code}`)}
+                  onClick={() =>
+                    navigate(
+                      `/pay/${order.ticket_code}?token=${encodeURIComponent(trackingToken)}`,
+                    )
+                  }
                 >
                   <Icon name="qr_code_scanner" />
                   Buka Halaman Pembayaran QRIS

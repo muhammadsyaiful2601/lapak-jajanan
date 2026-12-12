@@ -20,7 +20,7 @@ export default function App() {
           identik dengan tampilan mobile (checkout / tracking / riwayat). */}
       <Route path="/checkout" element={<CheckoutPage />} />
       <Route path="/pay/:ticketCode" element={<PaymentPage />} />
-      <Route path="/track/:ticketCode" element={<TrackingPage />} />
+      <Route path="/track/:trackingToken" element={<TrackingPage />} />
       <Route path="/riwayat" element={<HistoryPage />} />
     </Routes>
   )

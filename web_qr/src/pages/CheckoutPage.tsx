@@ -8,7 +8,12 @@ import { useCart } from '../context/useCart'
 import { createOnlineOrder } from '../lib/payments'
 import { calculatePb1 } from '../lib/pricing'
 import { formatRupiah, supabase } from '../lib/supabase'
-import { generateTicketCode } from '../lib/ticketCode'
+import {
+  buildTrackingPath,
+  generateTicketCode,
+  isTicketCodeConflict,
+  saveTrackingTokenForTicket,
+} from '../lib/ticketCode'
 import type { ShippingRate } from '../types'
 import '../customer.css'
 
@@ -78,9 +83,19 @@ export function CheckoutPage() {
 
   useEffect(() => {
     let cancelled = false
-    void generateTicketCode(supabase).then((code) => {
-      if (!cancelled) setTicketCode(code)
-    })
+    void generateTicketCode(supabase)
+      .then((code) => {
+        if (!cancelled) setTicketCode(code)
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : 'Gagal memuat kode tiket pesanan.',
+          )
+        }
+      })
     return () => {
       cancelled = true
     }
@@ -212,39 +227,70 @@ export function CheckoutPage() {
     try {
       // Pesanan CASH & QRIS dibuat lewat Edge Function: harga dihitung ulang
       // di server dan kredensial gateway tidak pernah menyentuh browser.
-      const result = await createOnlineOrder({
-        ticket_code: ticketCode,
-        location_id: resolvedLocationId,
-        order_type: orderType,
-        payment_method: paymentMethod,
-        customer_name: customerName.trim(),
-        customer_whatsapp: whatsapp.trim(),
-        delivery_address:
-          orderType === 'DELIVERY' ? deliveryAddress.trim() : null,
-        delivery_lat:
-          orderType === 'DELIVERY' ? coordinates?.latitude ?? null : null,
-        delivery_lng:
-          orderType === 'DELIVERY' ? coordinates?.longitude ?? null : null,
-        shipping_rate_id:
-          orderType === 'DELIVERY' ? selectedRate?.id ?? null : null,
-        items: items.map((item) => ({
-          menu_id: item.menuId,
-          quantity: item.quantity,
-          note: item.note,
-          variant_id: item.variantId ?? 'reguler',
-          topping_ids: item.toppings?.map((topping) => topping.id) ?? [],
-        })),
-      })
+      let activeTicketCode = ticketCode || (await generateTicketCode(supabase))
+      let result: Awaited<ReturnType<typeof createOnlineOrder>> | null = null
 
+      const maxAttempts = 3
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        try {
+          result = await createOnlineOrder({
+            ticket_code: activeTicketCode,
+            location_id: resolvedLocationId,
+            order_type: orderType,
+            payment_method: paymentMethod,
+            customer_name: customerName.trim(),
+            customer_whatsapp: whatsapp.trim(),
+            delivery_address:
+              orderType === 'DELIVERY' ? deliveryAddress.trim() : null,
+            delivery_lat:
+              orderType === 'DELIVERY' ? coordinates?.latitude ?? null : null,
+            delivery_lng:
+              orderType === 'DELIVERY' ? coordinates?.longitude ?? null : null,
+            shipping_rate_id:
+              orderType === 'DELIVERY' ? selectedRate?.id ?? null : null,
+            items: items.map((item) => ({
+              menu_id: item.menuId,
+              quantity: item.quantity,
+              note: item.note,
+              variant_id: item.variantId ?? 'reguler',
+              topping_ids: item.toppings?.map((topping) => topping.id) ?? [],
+            })),
+          })
+          break
+        } catch (caught) {
+          if (isTicketCodeConflict(caught) && attempt < maxAttempts) {
+            activeTicketCode = await generateTicketCode(supabase)
+            setTicketCode(activeTicketCode)
+            continue
+          }
+          throw caught
+        }
+      }
+
+      if (!result) {
+        throw new Error('Gagal membuat pesanan setelah beberapa percobaan.')
+      }
+
+      saveTrackingTokenForTicket(
+        result.order.ticket_code,
+        result.order.tracking_token,
+      )
       localStorage.setItem(
         CONTACT_KEY,
-        JSON.stringify({ name: customerName.trim(), whatsapp: whatsapp.trim() }),
+        JSON.stringify({
+          name: customerName.trim(),
+          whatsapp: whatsapp.trim(),
+          lastTicketCode: result.order.ticket_code,
+        }),
       )
       clear()
       if (paymentMethod === 'QRIS') {
-        navigate(`/pay/${result.order.ticket_code}`, { replace: true })
+        navigate(
+          `/pay/${result.order.ticket_code}?token=${encodeURIComponent(result.order.tracking_token)}`,
+          { replace: true },
+        )
       } else {
-        navigate(`/track/${result.order.ticket_code}`)
+        navigate(buildTrackingPath(result.order.tracking_token))
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Terjadi kesalahan saat checkout')

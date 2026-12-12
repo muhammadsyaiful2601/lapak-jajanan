@@ -9,6 +9,7 @@ import {
   type HistoryOrderItem,
 } from '../lib/payments'
 import { formatRupiah, supabase } from '../lib/supabase'
+import { buildTrackingPath } from '../lib/ticketCode'
 import type { Order } from '../types'
 import '../customer.css'
 
@@ -21,17 +22,17 @@ type RealtimeState = 'connecting' | 'live' | 'offline'
 interface SavedContact {
   name?: string
   whatsapp?: string
+  lastTicketCode?: string
 }
 
-/** Nomor WhatsApp terakhir yang tersimpan di perangkat pelanggan. */
-function readSavedWhatsapp(): string {
+/** Nomor WhatsApp & kode tiket terakhir yang tersimpan di perangkat pelanggan. */
+function readSavedContact(): SavedContact {
   try {
     const raw = localStorage.getItem(CONTACT_KEY)
-    if (!raw) return ''
-    const saved = JSON.parse(raw) as SavedContact
-    return saved.whatsapp ?? ''
+    if (!raw) return {}
+    return JSON.parse(raw) as SavedContact
   } catch {
-    return ''
+    return {}
   }
 }
 
@@ -74,12 +75,20 @@ export function HistoryPage() {
   const navigate = useNavigate()
   const { show, node: toast } = useToast()
 
-  const [initialWhatsapp] = useState(readSavedWhatsapp)
+  const [savedContact] = useState(readSavedContact)
+  const initialWhatsapp = savedContact.whatsapp ?? ''
+  const initialTicketCode = savedContact.lastTicketCode ?? ''
   const [whatsapp, setWhatsapp] = useState(initialWhatsapp)
-  const [activeWhatsapp, setActiveWhatsapp] = useState(initialWhatsapp)
+  const [ticketCode, setTicketCode] = useState(initialTicketCode)
+  const [activeQuery, setActiveQuery] = useState({
+    whatsapp: initialWhatsapp,
+    ticketCode: initialTicketCode,
+  })
   const [orders, setOrders] = useState<HistoryOrder[]>([])
   const [itemsByOrder, setItemsByOrder] = useState<Record<string, HistoryOrderItem[]>>({})
-  const [searched, setSearched] = useState(Boolean(initialWhatsapp) && Boolean(supabase))
+  const [searched, setSearched] = useState(
+    Boolean(initialWhatsapp && initialTicketCode) && Boolean(supabase),
+  )
   const [showCompleted, setShowCompleted] = useState(false)
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState('')
@@ -87,79 +96,95 @@ export function HistoryPage() {
   const [lastSync, setLastSync] = useState<Date | null>(null)
   const autoLoadRef = useRef(false)
 
-  const loadOrders = useCallback(async (term: string, silent = false) => {
-    if (!supabase) {
-      setSearching(false)
-      return
-    }
-    if (!silent) setSearching(true)
+  const loadOrders = useCallback(
+    async (waTerm: string, ticketTerm: string, silent = false) => {
+      if (!supabase) {
+        setSearching(false)
+        return
+      }
+      if (!silent) setSearching(true)
 
-    try {
-      const result = await fetchOrderHistory(term)
-      setOrders(result.orders)
-      setItemsByOrder(result.items_by_order)
-      setSearchError('')
-    } catch (caught) {
-      setOrders([])
-      setItemsByOrder({})
-      setSearchError(
-        caught instanceof Error ? caught.message : 'Riwayat pesanan gagal dimuat.',
-      )
-    } finally {
-      setLastSync(new Date())
-      setSearching(false)
-    }
-  }, [])
+      try {
+        const result = await fetchOrderHistory(waTerm, ticketTerm)
+        setOrders(result.orders)
+        setItemsByOrder(result.items_by_order)
+        setSearchError('')
+      } catch (caught) {
+        setOrders([])
+        setItemsByOrder({})
+        setSearchError(
+          caught instanceof Error
+            ? caught.message
+            : 'Riwayat pesanan gagal dimuat.',
+        )
+      } finally {
+        setLastSync(new Date())
+        setSearching(false)
+      }
+    },
+    [],
+  )
 
   function handleSearch(event: FormEvent) {
     event.preventDefault()
-    const term = whatsapp.trim()
+    const waTerm = whatsapp.trim()
+    const ticketTerm = ticketCode.trim().toUpperCase()
     autoLoadRef.current = true
     setSearched(true)
-    setActiveWhatsapp(term)
-    if (term) {
-      let saved: SavedContact = {}
-      try {
-        saved = JSON.parse(localStorage.getItem(CONTACT_KEY) ?? '{}') as SavedContact
-      } catch {
-        saved = {}
-      }
-      localStorage.setItem(CONTACT_KEY, JSON.stringify({ ...saved, whatsapp: term }))
+    setActiveQuery({ whatsapp: waTerm, ticketCode: ticketTerm })
+    if (waTerm || ticketTerm) {
+      const saved = readSavedContact()
+      localStorage.setItem(
+        CONTACT_KEY,
+        JSON.stringify({
+          ...saved,
+          ...(waTerm ? { whatsapp: waTerm } : {}),
+          ...(ticketTerm ? { lastTicketCode: ticketTerm } : {}),
+        }),
+      )
     }
-    void loadOrders(term)
+    void loadOrders(waTerm, ticketTerm)
   }
 
   // Muat riwayat nomor tersimpan satu kali saat halaman dibuka.
   useEffect(() => {
-    if (autoLoadRef.current || !searched || !activeWhatsapp || !supabase) return
+    if (
+      autoLoadRef.current ||
+      !searched ||
+      !activeQuery.whatsapp ||
+      !activeQuery.ticketCode ||
+      !supabase
+    ) {
+      return
+    }
     autoLoadRef.current = true
-    void loadOrders(activeWhatsapp)
-  }, [activeWhatsapp, searched, loadOrders])
+    void loadOrders(activeQuery.whatsapp, activeQuery.ticketCode)
+  }, [activeQuery, searched, loadOrders])
 
   // Supabase Realtime: status pesanan & item berubah tanpa reload.
   useEffect(() => {
-    if (!supabase || !searched || !activeWhatsapp) return
+    if (!supabase || !searched || !activeQuery.whatsapp || !activeQuery.ticketCode) return
     const client = supabase
 
     const channel = client
-      .channel(`lapak-history-${activeWhatsapp}`)
+      .channel(`lapak-history-${activeQuery.whatsapp}`)
       .on(
         'postgres_changes',
         {
           event: '*',
           schema: 'public',
           table: 'orders',
-          filter: `customer_whatsapp=eq.${activeWhatsapp}`,
+          filter: `customer_whatsapp=eq.${activeQuery.whatsapp}`,
         },
         () => {
-          void loadOrders(activeWhatsapp, true)
+          void loadOrders(activeQuery.whatsapp, activeQuery.ticketCode, true)
         },
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'order_items' },
         () => {
-          void loadOrders(activeWhatsapp, true)
+          void loadOrders(activeQuery.whatsapp, activeQuery.ticketCode, true)
         },
       )
       .subscribe((status) => {
@@ -170,7 +195,7 @@ export function HistoryPage() {
     return () => {
       void client.removeChannel(channel)
     }
-  }, [activeWhatsapp, searched, loadOrders])
+  }, [activeQuery, searched, loadOrders])
 
   const activeOrders = orders.filter((order) => order.order_status !== 'SELESAI')
   const completedOrders = orders.filter((order) => order.order_status === 'SELESAI')
@@ -258,9 +283,16 @@ export function HistoryPage() {
           <input
             value={whatsapp}
             onChange={(event) => setWhatsapp(event.target.value)}
-            placeholder="Cari nomor WhatsApp (081234567890)"
+            placeholder="Nomor WhatsApp (081234567890)"
             inputMode="tel"
             aria-label="Nomor WhatsApp"
+          />
+          <input
+            className="c-search-ticket"
+            value={ticketCode}
+            onChange={(event) => setTicketCode(event.target.value)}
+            placeholder="Kode Tiket (TKT-101)"
+            aria-label="Kode Tiket Pesanan"
           />
           <button type="submit" disabled={searching}>
             {searching ? 'Mencari...' : 'Cari'}
@@ -316,8 +348,10 @@ export function HistoryPage() {
                   <button
                     type="button"
                     className="c-outline-button"
+                    disabled={!order.tracking_token}
                     onClick={() =>
-                      navigate(`/track/${ticket}`)
+                      order.tracking_token &&
+                      navigate(buildTrackingPath(order.tracking_token))
                     }
                   >
                     <Icon name="receipt_long" />
@@ -362,8 +396,10 @@ export function HistoryPage() {
                   <button
                     type="button"
                     className="c-track-button"
+                    disabled={!activeOrder.tracking_token}
                     onClick={() =>
-                      navigate(`/track/${activeOrder.ticket_code}`)
+                      activeOrder.tracking_token &&
+                      navigate(buildTrackingPath(activeOrder.tracking_token))
                     }
                   >
                     <Icon name="near_me" />
