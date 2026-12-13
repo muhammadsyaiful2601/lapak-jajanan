@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     as flutter_localizations;
 import 'package:lapak_jajanan/core/router/app_router.dart';
 import 'package:lapak_jajanan/core/theme/app_theme.dart';
+import 'package:lapak_jajanan/core/update/app_update_gate.dart';
 
 class LapakJajananApp extends StatelessWidget {
   const LapakJajananApp({super.key});
@@ -14,6 +15,8 @@ class LapakJajananApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       routerConfig: appRouter,
+      builder: (context, child) =>
+          AppUpdateGate(child: child ?? const SizedBox.shrink()),
       localizationsDelegates: [
         ...GlobalMaterialLocalizations.delegates,
         // OwnerShell uses Flutter Material widgets alongside material_ui.

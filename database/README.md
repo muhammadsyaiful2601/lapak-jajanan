@@ -5,7 +5,8 @@ Folder ini berisi script skema, seed development, dan panduan setup database:
 | File | Fungsi |
 |---|---|
 | `README.md` | Panduan setup database dan urutan langkah |
-| `database_schema.sql` | Delapan tabel, index, trigger, kebijakan RLS, grants, Realtime, dan generator kode tiket (tanpa data contoh) |
+| `database_schema.sql` | Sembilan tabel, index, trigger, kebijakan RLS, grants, Realtime, dan generator kode tiket (tanpa data contoh) |
+| `migrations/20261213000001_app_versions.sql` | Migrasi tabel `app_versions` untuk pengecekan pembaruan aplikasi mobile |
 | `seed_dev.sql` | Seed katalog, lokasi, tarif ongkir, ojek, serta akun dev admin & owner (idempoten, khusus development/UAT) |
 | `seed_dev_accounts.ps1` | Membuat/memperbarui akun development admin dan owner dengan password custom melalui Supabase Auth Admin API |
 
@@ -13,12 +14,42 @@ Folder ini berisi script skema, seed development, dan panduan setup database:
 
 1. Buat project di [Supabase Dashboard](https://supabase.com/dashboard).
 2. Buka **SQL Editor → New query**, salin seluruh isi `database_schema.sql`, lalu jalankan sekali. Script ini idempoten untuk project yang sudah memiliki skema sebelumnya.
-3. Terapkan migrasi tambahan di `supabase/migrations/` sesuai urutan versi (jika menggunakan Supabase CLI, gunakan `supabase db push` pada project dev).
+3. Terapkan migrasi tambahan di `supabase/migrations/` dan `database/migrations/` sesuai urutan versi (jika menggunakan Supabase CLI, gunakan `supabase db push` pada project dev; migrasi di `database/migrations/` dapat dijalankan lewat SQL Editor).
    - `20261212000001_security_hardening.sql`: menambah `tracking_token`, `rate_limits`, RPC `check_rate_limit`, RPC `create_online_order`, dan `payment_audit_logs`.
    - `20261212000002_payment_expiry_cron.sql`: menjadwalkan `pg_cron` tiap menit untuk mengubah `payment_status = 'EXPIRED'` pada pesanan QRIS `PENDING` yang melewati `payment_expires_at`. **Catatan keputusan:** `order_status` sengaja tidak diubah secara otomatis agar jejak audit tetap membedakan pesanan yang kedaluwarsa otomatis vs ditolak manual oleh kasir.
+   - `database/migrations/20261213000001_app_versions.sql`: membuat tabel `app_versions` untuk In-App Update Checker aplikasi mobile. Jalankan file ini di SQL Editor (atau salin ke `supabase/migrations/` bila memakai Supabase CLI).
 4. **(Khusus development / UAT)** Jalankan `seed_dev.sql` di **SQL Editor** setelah `database_schema.sql` untuk mengisi 2 lokasi, 4 kategori, 10 menu, topping, 5 zona ongkir, 3 driver ojek, serta akun dev `admin@lapakjajanan.dev` dan `owner@lapakjajanan.dev` (password awal dev: `LapakDev2026!`). File ini aman dijalankan ulang.
    > **PERINGATAN PRODUKSI:** `seed_dev.sql` **TIDAK BOLEH** dijalankan di database produksi. Di produksi, buat akun staf dari Supabase Dashboard (`app_metadata.role`) dan tambahkan katalog langsung dari aplikasi admin.
 5. Deploy Supabase Edge Functions yang dipakai aplikasi dari folder `supabase/functions/` secara terpisah.
+
+## In-App Update Checker
+
+Aplikasi mobile membandingkan `PackageInfo.buildNumber` dengan `version_code`
+tertinggi pada tabel `app_versions` (platform `android`/`ios`, `is_active =
+TRUE`). Jika build lokal lebih rendah, aplikasi menampilkan dialog berisi
+`release_notes` dan tombol **Update Sekarang** yang membuka `apk_url`.
+
+Setelah APK baru diunggah, tambahkan baris rilis (ganti URL dan nomor versi):
+
+```sql
+INSERT INTO public.app_versions (
+  platform, version_name, version_code, release_notes, apk_url
+) VALUES (
+  'android',
+  '1.1.0',
+  2,
+  E'- Perbaikan stabilitas aplikasi\n- Peningkatan performa katalog',
+  'https://contoh-domain.com/apk/lapak-jajanan-1.1.0.apk'
+)
+ON CONFLICT (platform, version_code) DO UPDATE SET
+  version_name = EXCLUDED.version_name,
+  release_notes = EXCLUDED.release_notes,
+  apk_url = EXCLUDED.apk_url,
+  is_active = TRUE;
+```
+
+Naikkan juga `version` di `mobile_app/pubspec.yaml` (contoh `1.1.0+2`) agar
+build berikutnya memakai `versionCode` yang sama dengan baris rilis.
 
 ## Akun development
 
