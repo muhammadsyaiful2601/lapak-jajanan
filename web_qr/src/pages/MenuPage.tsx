@@ -29,6 +29,22 @@ function SearchIcon() {
   )
 }
 
+function SortIcon() {
+  return (
+    <svg
+      className="sort-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      aria-hidden="true"
+    >
+      <path d="M8 4v16M8 20l-3-3M8 20l3-3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M16 20V4M16 4l-3 3M16 4l3 3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 export function MenuPage() {
   const [menus, setMenus] = useState<CatalogMenu[]>([])
   const [categories, setCategories] = useState<Category[]>([])
@@ -155,7 +171,15 @@ export function MenuPage() {
         <div className="store-copy">
           <div className="store-title">
             <strong>Gerai Aktif Hari Ini: {locationLabel}</strong>
-            <span className="status-pill">
+            <span
+              className={
+                activeLocation
+                  ? activeLocation.is_open
+                    ? 'status-pill'
+                    : 'status-pill closed'
+                  : 'status-pill offline'
+              }
+            >
               {activeLocation ? (activeLocation.is_open ? 'Buka' : 'Tutup') : 'Offline'}
             </span>
           </div>
@@ -189,7 +213,7 @@ export function MenuPage() {
         </div>
 
         <label className="sort-pill">
-          <span aria-hidden="true">🔥</span>
+          <SortIcon />
           <select
             aria-label="Urutkan menu"
             value={sortMode}

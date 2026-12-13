@@ -19,7 +19,7 @@ export function toCatalogMenu(menu: Menu): CatalogMenu {
   const firstWord = menu.name.toLowerCase().split(' ')[0] ?? ''
   return {
     ...menu,
-    emoji: 'ðŸ¢',
+    emoji: '🍢',
     tone: TONE_BY_NAME[firstWord] ?? 'orange',
     badge: menu.is_available ? undefined : 'Stok habis',
   }
