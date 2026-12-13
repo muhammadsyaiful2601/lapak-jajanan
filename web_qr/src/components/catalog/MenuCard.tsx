@@ -22,7 +22,11 @@ export function MenuCard({ menu, onSelect }: MenuCardProps) {
           ) : (
             <span className="menu-photo-emoji" aria-hidden="true">{menu.emoji}</span>
           )}
-          {menu.badge && <span className="menu-badge">{menu.badge}</span>}
+          {menu.badge && (
+            <span className={menu.is_available ? 'menu-badge' : 'menu-badge danger'}>
+              {menu.badge}
+            </span>
+          )}
         </div>
 
         <div className="menu-row-body">

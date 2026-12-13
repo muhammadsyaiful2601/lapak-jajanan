@@ -48,7 +48,9 @@ export function Layout() {
           <div className="header-row">
             <Link to="/" className="brand">
               <span className="brand-name">
-                Lapak Jajanan <span className="brand-divider">/</span> Rasa Nusantara
+                <span className="brand-main">Lapak Jajanan</span>
+                <span className="brand-divider">/</span>
+                <span className="brand-sub">Rasa Nusantara</span>
               </span>
             </Link>
             <button type="button" className="avatar-button" aria-label="Profil pelanggan">
