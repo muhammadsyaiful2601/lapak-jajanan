@@ -24,3 +24,8 @@ verify_jwt = false
 # Pencarian riwayat pesanan berdasarkan nomor WhatsApp (lewat service role).
 [functions.order-history]
 verify_jwt = false
+
+# Webhook GitHub untuk merilis APK: verifikasi signature x-hub-signature-256,
+# lalu insert otomatis ke tabel app_versions memakai service role.
+[functions.github-release-hook]
+verify_jwt = false
