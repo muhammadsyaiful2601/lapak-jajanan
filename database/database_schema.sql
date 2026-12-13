@@ -212,6 +212,7 @@ CREATE TABLE IF NOT EXISTS app_versions (
   release_notes TEXT,
   apk_url TEXT,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  is_force_update BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT app_versions_platform_version_code_key
     UNIQUE (platform, version_code)

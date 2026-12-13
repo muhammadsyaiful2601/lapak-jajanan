@@ -15,10 +15,16 @@ CREATE TABLE IF NOT EXISTS public.app_versions (
   release_notes TEXT,
   apk_url TEXT,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  is_force_update BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT app_versions_platform_version_code_key
     UNIQUE (platform, version_code)
 );
+
+-- Project yang sudah pernah menjalankan migrasi versi awal tetap mendapat
+-- kolom baru tanpa kehilangan data rilis.
+ALTER TABLE public.app_versions
+  ADD COLUMN IF NOT EXISTS is_force_update BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- Query utama: rilis aktif terbaru per platform.
 CREATE INDEX IF NOT EXISTS idx_app_versions_latest
@@ -52,17 +58,21 @@ CREATE POLICY "admin_manage_app_versions"
 -- Contoh pengisian setelah APK diunggah ke Supabase Storage/hosting:
 --
 -- INSERT INTO public.app_versions (
---   platform, version_name, version_code, release_notes, apk_url
+--   platform, version_name, version_code, release_notes, apk_url,
+--   is_active, is_force_update
 -- )
 -- VALUES (
 --   'android',
 --   '1.1.0',
 --   2,
 --   E'- Perbaikan stabilitas aplikasi\n- Peningkatan performa katalog',
---   'https://contoh-domain.com/apk/lapak-jajanan-1.1.0.apk'
+--   'https://contoh-domain.com/apk/lapak-jajanan-1.1.0.apk',
+--   TRUE,
+--   FALSE
 -- )
 -- ON CONFLICT (platform, version_code) DO UPDATE SET
 --   version_name = EXCLUDED.version_name,
 --   release_notes = EXCLUDED.release_notes,
 --   apk_url = EXCLUDED.apk_url,
---   is_active = TRUE;
+--   is_active = EXCLUDED.is_active,
+--   is_force_update = EXCLUDED.is_force_update;

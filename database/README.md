@@ -27,25 +27,31 @@ Folder ini berisi script skema, seed development, dan panduan setup database:
 Aplikasi mobile membandingkan `PackageInfo.buildNumber` dengan `version_code`
 tertinggi pada tabel `app_versions` (platform `android`/`ios`, `is_active =
 TRUE`). Jika build lokal lebih rendah, aplikasi menampilkan dialog berisi
-`release_notes` dan tombol **Update Sekarang** yang membuka `apk_url`.
+`release_notes` dan tombol **Update Sekarang** yang membuka `apk_url`. Bila
+`is_force_update = TRUE`, dialog tidak dapat ditutup sampai pengguna membuka
+tautan pembaruan.
 
 Setelah APK baru diunggah, tambahkan baris rilis (ganti URL dan nomor versi):
 
 ```sql
 INSERT INTO public.app_versions (
-  platform, version_name, version_code, release_notes, apk_url
+  platform, version_name, version_code, release_notes, apk_url,
+  is_active, is_force_update
 ) VALUES (
   'android',
   '1.1.0',
   2,
   E'- Perbaikan stabilitas aplikasi\n- Peningkatan performa katalog',
-  'https://contoh-domain.com/apk/lapak-jajanan-1.1.0.apk'
+  'https://contoh-domain.com/apk/lapak-jajanan-1.1.0.apk',
+  TRUE,
+  FALSE
 )
 ON CONFLICT (platform, version_code) DO UPDATE SET
   version_name = EXCLUDED.version_name,
   release_notes = EXCLUDED.release_notes,
   apk_url = EXCLUDED.apk_url,
-  is_active = TRUE;
+  is_active = EXCLUDED.is_active,
+  is_force_update = EXCLUDED.is_force_update;
 ```
 
 Naikkan juga `version` di `mobile_app/pubspec.yaml` (contoh `1.1.0+2`) agar

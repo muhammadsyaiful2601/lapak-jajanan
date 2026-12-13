@@ -11,6 +11,7 @@ class AppVersionRelease {
     required this.versionCode,
     this.releaseNotes,
     this.apkUrl,
+    this.isForceUpdate = false,
   });
 
   factory AppVersionRelease.fromMap(Map<String, dynamic> map) {
@@ -20,6 +21,7 @@ class AppVersionRelease {
       versionCode: (map['version_code'] as num?)?.toInt() ?? 0,
       releaseNotes: _nonEmpty(map['release_notes']),
       apkUrl: _nonEmpty(map['apk_url']),
+      isForceUpdate: _asBool(map['is_force_update']),
     );
   }
 
@@ -28,12 +30,18 @@ class AppVersionRelease {
   final int versionCode;
   final String? releaseNotes;
   final String? apkUrl;
+  final bool isForceUpdate;
 
   bool get hasDownloadUrl => apkUrl != null;
 
   static String? _nonEmpty(Object? value) {
     final text = value?.toString().trim();
     return text == null || text.isEmpty ? null : text;
+  }
+
+  static bool _asBool(Object? value) {
+    if (value is bool) return value;
+    return value?.toString().toLowerCase() == 'true';
   }
 }
 
@@ -96,7 +104,10 @@ class AppUpdateService {
   Future<AppVersionRelease?> fetchLatestRelease(String platform) async {
     final row = await _supabase
         .from('app_versions')
-        .select('platform, version_name, version_code, release_notes, apk_url')
+        .select(
+          'platform, version_name, version_code, release_notes, apk_url, '
+          'is_force_update',
+        )
         .eq('platform', platform)
         .eq('is_active', true)
         .order('version_code', ascending: false)
