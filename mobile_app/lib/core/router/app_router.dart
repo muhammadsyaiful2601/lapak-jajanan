@@ -15,7 +15,11 @@ import 'package:lapak_jajanan/core/auth/auth_service.dart';
 
 final authRefreshNotifier = AuthRefreshNotifier();
 
+/// Navigator root aplikasi, dipakai dialog pembaruan saat aplikasi dibuka.
+final appNavigatorKey = GlobalKey<NavigatorState>();
+
 final appRouter = GoRouter(
+  navigatorKey: appNavigatorKey,
   initialLocation: '/login',
   refreshListenable: authRefreshNotifier,
   redirect: (context, state) {

@@ -6,6 +6,7 @@ DROP FUNCTION IF EXISTS public.set_updated_at() CASCADE;
 DROP FUNCTION IF EXISTS public.next_ticket_code() CASCADE;
 
 DROP TABLE IF EXISTS public.order_items CASCADE;
+DROP TABLE IF EXISTS public.app_versions CASCADE;
 DROP TABLE IF EXISTS public.orders CASCADE;
 DROP TABLE IF EXISTS public.ojek_drivers CASCADE;
 DROP TABLE IF EXISTS public.shipping_rates CASCADE;
@@ -199,6 +200,23 @@ CREATE TABLE IF NOT EXISTS order_items (
   item_note TEXT
 );
 
+-- 9. Versi Aplikasi (In-App Update Checker)
+-- Satu baris = satu rilis per platform. Aplikasi membandingkan build number
+-- lokal dengan version_code tertinggi yang is_active = TRUE.
+CREATE TABLE IF NOT EXISTS app_versions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  platform TEXT NOT NULL DEFAULT 'android'
+    CHECK (platform IN ('android', 'ios')),
+  version_name TEXT NOT NULL,
+  version_code INTEGER NOT NULL CHECK (version_code > 0),
+  release_notes TEXT,
+  apk_url TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT app_versions_platform_version_code_key
+    UNIQUE (platform, version_code)
+);
+
 -- ============================================================================
 -- Index untuk query laporan & tracking
 -- ============================================================================
@@ -213,6 +231,8 @@ CREATE INDEX IF NOT EXISTS idx_orders_ojek ON orders(ojek_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_gateway_order_id
   ON orders(gateway_order_id) WHERE gateway_order_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_orders_payment_status ON orders(payment_status);
+CREATE INDEX IF NOT EXISTS idx_app_versions_latest
+  ON app_versions(platform, version_code DESC) WHERE is_active = TRUE;
 
 -- ============================================================================
 -- Trigger updated_at otomatis (dipakai untuk monitoring kecepatan layanan)
@@ -230,7 +250,7 @@ CREATE TRIGGER orders_set_updated_at
   BEFORE UPDATE ON orders
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- 9. RLS, grants, and Realtime policies
+-- 10. RLS, grants, and Realtime policies
 -- Role admin/owner dibaca dari app_metadata.role pada JWT.
 -- Order pelanggan anonim dibuat/dibaca melalui Edge Functions.
 
@@ -242,21 +262,22 @@ ALTER TABLE shipping_rates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ojek_drivers   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE orders         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE order_items    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_versions   ENABLE ROW LEVEL SECURITY;
 
 -- Grants mengatur akses ke tabel; RLS di bawah membatasi baris/operasi.
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 REVOKE ALL ON TABLE
   locations, categories, menus, menu_toppings, shipping_rates, ojek_drivers,
-  orders, order_items
+  orders, order_items, app_versions
 FROM anon, authenticated;
 
 GRANT SELECT ON TABLE
-  locations, categories, menus, menu_toppings, shipping_rates
+  locations, categories, menus, menu_toppings, shipping_rates, app_versions
 TO anon;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   locations, categories, menus, menu_toppings, shipping_rates, ojek_drivers,
-  orders, order_items
+  orders, order_items, app_versions
 TO authenticated, service_role;
 
 -- Bersihkan kebijakan prototype lama sebelum memasang policy yang ketat.
@@ -286,6 +307,8 @@ DROP POLICY IF EXISTS "admin_manage_orders" ON orders;
 DROP POLICY IF EXISTS "admin_manage_order_items" ON order_items;
 DROP POLICY IF EXISTS "owner_read_orders" ON orders;
 DROP POLICY IF EXISTS "owner_read_order_items" ON order_items;
+DROP POLICY IF EXISTS "public_read_active_app_versions" ON app_versions;
+DROP POLICY IF EXISTS "admin_manage_app_versions" ON app_versions;
 
 -- Data yang memang diperlukan untuk menampilkan katalog publik.
 CREATE POLICY "public_read_locations"
@@ -298,6 +321,8 @@ CREATE POLICY "public_read_available_toppings"
   ON menu_toppings FOR SELECT TO anon, authenticated USING (is_available = true);
 CREATE POLICY "public_read_active_shipping_rates"
   ON shipping_rates FOR SELECT TO anon, authenticated USING (is_active = true);
+CREATE POLICY "public_read_active_app_versions"
+  ON app_versions FOR SELECT TO anon, authenticated USING (is_active = true);
 
 -- Admin dapat mengelola seluruh data operasional.
 CREATE POLICY "admin_manage_locations"
@@ -330,6 +355,10 @@ CREATE POLICY "admin_manage_orders"
   WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
 CREATE POLICY "admin_manage_order_items"
   ON order_items FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+CREATE POLICY "admin_manage_app_versions"
+  ON app_versions FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
   WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
 
@@ -372,7 +401,7 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
--- 10. Atomic ticket code generator (TKT-101, TKT-102, ...)
+-- 11. Atomic ticket code generator (TKT-101, TKT-102, ...)
 create sequence if not exists public.ticket_code_seq start with 101;
 
 -- Selaraskan sequence dengan data yang sudah ada agar tidak terjadi bentrok
