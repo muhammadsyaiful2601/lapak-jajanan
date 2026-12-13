@@ -7,7 +7,7 @@ Future<void> showAppUpdateDialog(BuildContext context, AppUpdateInfo info) {
   return showDialog<void>(
     context: context,
     useRootNavigator: true,
-    barrierDismissible: true,
+    barrierDismissible: !info.release.isForceUpdate,
     builder: (dialogContext) => AppUpdateDialog(info: info),
   );
 }
@@ -55,7 +55,11 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
         });
         return;
       }
-      Navigator.of(context).pop();
+      // Dialog force update tetap terbuka agar aplikasi lama tidak bisa
+      // dipakai sebelum pengguna memasang versi baru.
+      if (!widget.info.release.isForceUpdate) {
+        Navigator.of(context).pop();
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -71,192 +75,223 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final release = widget.info.release;
+    final forceUpdate = release.isForceUpdate;
     final releaseNotes =
         release.releaseNotes ??
         'Pembaruan ini membawa perbaikan stabilitas dan peningkatan performa.';
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 420,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(
-                      color: colors.primaryContainer,
-                      borderRadius: BorderRadius.circular(16),
+    return PopScope(
+      canPop: !forceUpdate,
+      child: Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 420,
+            maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: colors.primaryContainer,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Icon(
+                        Icons.system_update_alt_rounded,
+                        color: colors.primary,
+                        size: 28,
+                      ),
                     ),
-                    child: Icon(
-                      Icons.system_update_alt_rounded,
-                      color: colors.primary,
-                      size: 28,
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Pembaruan Tersedia',
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Versi ${release.versionName} sudah tersedia untuk '
+                            'aplikasi ini.',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
+                    if (!forceUpdate)
+                      IconButton(
+                        onPressed: _launching
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        tooltip: 'Tutup',
+                        icon: const Icon(Icons.close_rounded),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Flexible(
+                  child: SingleChildScrollView(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainerHighest.withValues(
+                              alpha: 0.55,
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: colors.outlineVariant),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: _VersionBadge(
+                                  label: 'Terpasang',
+                                  versionName: widget.info.currentVersionName,
+                                  versionCode: widget.info.currentBuildNumber,
+                                ),
+                              ),
+                              Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 20,
+                                color: colors.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _VersionBadge(
+                                  label: 'Terbaru',
+                                  versionName: release.versionName,
+                                  versionCode: release.versionCode,
+                                  highlighted: true,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 18),
                         Text(
-                          'Pembaruan Tersedia',
-                          style: theme.textTheme.titleLarge?.copyWith(
+                          'Catatan rilis',
+                          style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Versi ${release.versionName} sudah tersedia untuk '
-                          'aplikasi ini.',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainerLow,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            releaseNotes,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              height: 1.55,
+                            ),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: _launching
-                        ? null
-                        : () => Navigator.of(context).pop(),
-                    tooltip: 'Tutup',
-                    icon: const Icon(Icons.close_rounded),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest.withValues(
-                            alpha: 0.55,
-                          ),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: colors.outlineVariant),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: _VersionBadge(
-                                label: 'Terpasang',
-                                versionName: widget.info.currentVersionName,
-                                versionCode: widget.info.currentBuildNumber,
+                        if (forceUpdate) ...[
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.info_outline_rounded,
+                                size: 18,
+                                color: colors.error,
                               ),
-                            ),
-                            Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 20,
-                              color: colors.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _VersionBadge(
-                                label: 'Terbaru',
-                                versionName: release.versionName,
-                                versionCode: release.versionCode,
-                                highlighted: true,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        'Catatan rilis',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Text(
-                          releaseNotes,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            height: 1.55,
-                          ),
-                        ),
-                      ),
-                      if (_error case final error?) ...[
-                        const SizedBox(height: 12),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.error_outline_rounded,
-                              size: 18,
-                              color: colors.error,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                error,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colors.error,
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Pembaruan ini wajib dipasang untuk '
+                                  'melanjutkan penggunaan aplikasi.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.error,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
+                            ],
+                          ),
+                        ],
+                        if (_error case final error?) ...[
+                          const SizedBox(height: 12),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.error_outline_rounded,
+                                size: 18,
+                                color: colors.error,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  error,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.error,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _launching
-                          ? null
-                          : () => Navigator.of(context).pop(),
-                      child: const Text('Nanti'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton.icon(
-                      onPressed: _launching ? null : _openDownload,
-                      icon: _launching
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.download_rounded, size: 20),
-                      label: Text(
-                        _launching ? 'Membuka...' : 'Update Sekarang',
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    if (!forceUpdate) ...[
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: _launching
+                              ? null
+                              : () => Navigator.of(context).pop(),
+                          child: const Text('Nanti'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton.icon(
+                        onPressed: _launching ? null : _openDownload,
+                        icon: _launching
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.download_rounded, size: 20),
+                        label: Text(
+                          _launching ? 'Membuka...' : 'Update Sekarang',
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

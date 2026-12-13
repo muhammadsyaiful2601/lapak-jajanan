@@ -1,8 +1,36 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// ---------------------------------------------------------------------------
+// Release signing.
+//
+// Nilai diambil dari environment variable agar kredensial tidak pernah masuk
+// repository. CI/CD mengisi keempat variabel ini dari GitHub Secrets.
+// Build lokal tanpa variabel tersebut otomatis memakai debug keystore supaya
+// `flutter run --release` tetap berjalan.
+// ---------------------------------------------------------------------------
+val keystorePathEnv: String? = System.getenv("KEYSTORE_PATH")
+val keystorePasswordEnv: String? = System.getenv("KEYSTORE_PASSWORD")
+val keyAliasEnv: String? = System.getenv("KEY_ALIAS")
+val keyPasswordEnv: String? = System.getenv("KEY_PASSWORD")
+
+val keystoreFile: File? = keystorePathEnv
+    ?.takeIf { it.isNotBlank() }
+    ?.let { rawPath ->
+        val candidate = File(rawPath)
+        if (candidate.isAbsolute) candidate else File(projectDir, rawPath)
+    }
+
+val hasReleaseSigning: Boolean = keystoreFile != null &&
+    keystoreFile.exists() &&
+    !keystorePasswordEnv.isNullOrBlank() &&
+    !keyAliasEnv.isNullOrBlank() &&
+    !keyPasswordEnv.isNullOrBlank()
 
 android {
     namespace = "com.lapakjajanan.lapak_jajanan"
@@ -29,11 +57,26 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = keystoreFile
+                storePassword = keystorePasswordEnv
+                keyAlias = keyAliasEnv
+                keyPassword = keyPasswordEnv
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Gunakan keystore rilis bila semua environment variable tersedia;
+            // jika tidak, fallback ke debug signing agar build lokal aman.
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
