@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { CatalogMenu } from '../../data/mockCatalog'
-import { formatRupiah } from '../../lib/supabase'
-import type { CartItem, Topping } from '../../types'
-
-const VARIANTS = [
-  { id: 'reguler', label: 'Reguler', extra: 0 },
-  { id: 'jumbo', label: 'Jumbo', extra: 5000 },
-] as const
-
-type VariantId = (typeof VARIANTS)[number]['id']
+import {
+  calculateItemSubtotal,
+  calculateUnitPrice,
+  formatRupiah,
+  getVariantOption,
+  MENU_VARIANTS,
+} from '../../lib/pricing'
+import type { CartItem, Topping, VariantId } from '../../types'
 
 interface MenuDetailSheetProps {
   menu: CatalogMenu
@@ -30,7 +29,7 @@ export function MenuDetailSheet({
   const [selectedToppings, setSelectedToppings] = useState<string[]>(
     () => initialItem?.toppings?.map((topping) => topping.id) ?? [],
   )
-  const [quantity, setQuantity] = useState(initialItem?.quantity ?? 1)
+  const [quantity, setQuantity] = useState(Math.max(1, initialItem?.quantity ?? 1))
   const [note, setNote] = useState(initialItem?.note ?? '')
 
   useEffect(() => {
@@ -50,21 +49,24 @@ export function MenuDetailSheet({
   // Semua topping menu ikut tampil; yang habis ditandai disabled (FR-P04).
   const menuToppings = toppings.filter((topping) => topping.menu_id === menu.id)
   const availableToppings = menuToppings.filter((topping) => topping.is_available)
-  const variant = VARIANTS.find((item) => item.id === variantId) ?? VARIANTS[0]
+  const variant = getVariantOption(variantId)
   const activeToppings = selectedToppings.filter((id) =>
     availableToppings.some((topping) => topping.id === id),
   )
   const chosenToppings = availableToppings.filter((topping) =>
     activeToppings.includes(topping.id),
   )
-  const unitPrice =
-    Number(menu.price) +
-    variant.extra +
-    chosenToppings.reduce((sum, topping) => sum + Number(topping.extra_price), 0)
+  const toppingItems = chosenToppings.map((topping) => ({
+    id: topping.id,
+    name: topping.topping_name,
+    price: Number(topping.extra_price),
+  }))
+  const unitPrice = calculateUnitPrice(Number(menu.price), variant.extra, toppingItems)
+  const lineTotal = calculateItemSubtotal(unitPrice, quantity)
+  const isMenuAvailable = menu.is_available
 
   function toggleTopping(topping: Topping) {
-    // Topping habis tidak bisa dipilih.
-    if (!topping.is_available) return
+    if (!topping.is_available || !isMenuAvailable) return
     const id = topping.id
     setSelectedToppings((current) =>
       current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
@@ -72,13 +74,14 @@ export function MenuDetailSheet({
   }
 
   function handleAdd() {
+    if (!isMenuAvailable) return
     onAdd({
       key: `${menu.id}|${variantId}|${[...activeToppings].sort().join(',')}`,
       menuId: menu.id,
-      name: variant.extra > 0 ? `${menu.name} (Jumbo)` : menu.name,
+      name: variant.extra > 0 ? `${menu.name} (${variant.label})` : menu.name,
       unitPrice,
-      toppingNames: chosenToppings.map((topping) => topping.topping_name),
-      quantity,
+      toppingNames: toppingItems.map((topping) => topping.name),
+      quantity: Math.max(1, quantity),
       note: note.trim(),
       menu: {
         id: menu.id,
@@ -94,11 +97,8 @@ export function MenuDetailSheet({
       variantId,
       variantLabel: variant.label,
       variantExtra: variant.extra,
-      toppings: chosenToppings.map((topping) => ({
-        id: topping.id,
-        name: topping.topping_name,
-        price: Number(topping.extra_price),
-      })),
+      toppings: toppingItems,
+      isUnavailable: false,
     })
   }
 
@@ -130,13 +130,21 @@ export function MenuDetailSheet({
           <p className="detail-desc">{menu.description}</p>
           <p className="detail-price">{formatRupiah(Number(menu.price))}</p>
 
+          {!isMenuAvailable && (
+            <div className="notice" role="status" style={{ marginTop: 12 }}>
+              <strong>Menu sedang habis</strong>
+              <p>Ketersediaan menu baru saja diperbarui oleh gerai dan tidak dapat dipesan saat ini.</p>
+            </div>
+          )}
+
           <div className="detail-section">
             <h3>Pilih ukuran</h3>
             <div className="variant-grid">
-              {VARIANTS.map((item) => (
+              {MENU_VARIANTS.map((item) => (
                 <button
                   key={item.id}
                   type="button"
+                  disabled={!isMenuAvailable}
                   className={variantId === item.id ? 'variant-chip selected' : 'variant-chip'}
                   onClick={() => setVariantId(item.id)}
                 >
@@ -161,14 +169,14 @@ export function MenuDetailSheet({
             <div className="topping-list">
               {menuToppings.map((topping) => {
                 const checked = activeToppings.includes(topping.id)
-                const available = topping.is_available
+                const available = topping.is_available && isMenuAvailable
                 return (
                   <label
                     key={topping.id}
                     className={[
                       'topping-row',
                       checked ? 'checked' : '',
-                      available ? '' : 'unavailable',
+                      topping.is_available ? '' : 'unavailable',
                     ]
                       .filter(Boolean)
                       .join(' ')}
@@ -184,7 +192,7 @@ export function MenuDetailSheet({
                     </span>
                     <span className="topping-name">{topping.topping_name}</span>
                     <span className="topping-price">
-                      {!available ? (
+                      {!topping.is_available ? (
                         <small className="sold-out">Habis</small>
                       ) : Number(topping.extra_price) > 0 ? (
                         `+${formatRupiah(Number(topping.extra_price))}`
@@ -204,6 +212,7 @@ export function MenuDetailSheet({
               className="detail-note"
               rows={2}
               maxLength={140}
+              disabled={!isMenuAvailable}
               placeholder="Contoh: kuah dipisah ya mas"
               value={note}
               onChange={(event) => setNote(event.target.value)}
@@ -213,17 +222,35 @@ export function MenuDetailSheet({
 
         <div className="sheet-footer">
           <div className="quantity-row compact">
-            <button type="button" onClick={() => setQuantity(Math.max(1, quantity - 1))} aria-label="Kurangi jumlah">
+            <button
+              type="button"
+              disabled={!isMenuAvailable}
+              onClick={() => setQuantity(Math.max(1, quantity - 1))}
+              aria-label="Kurangi jumlah"
+            >
               −
             </button>
             <span>{quantity}</span>
-            <button type="button" onClick={() => setQuantity(quantity + 1)} aria-label="Tambah jumlah">
+            <button
+              type="button"
+              disabled={!isMenuAvailable}
+              onClick={() => setQuantity(quantity + 1)}
+              aria-label="Tambah jumlah"
+            >
               +
             </button>
           </div>
-          <button type="button" className="primary-button add-to-cart" onClick={handleAdd}>
-            {initialItem ? 'Simpan perubahan' : 'Tambah ke keranjang'} ·{' '}
-            {formatRupiah(unitPrice * quantity)}
+          <button
+            type="button"
+            className="primary-button add-to-cart"
+            disabled={!isMenuAvailable}
+            onClick={handleAdd}
+          >
+            {!isMenuAvailable
+              ? 'Menu Habis'
+              : initialItem
+                ? `Simpan perubahan · ${formatRupiah(lineTotal)}`
+                : `Tambah ke keranjang · ${formatRupiah(lineTotal)}`}
           </button>
         </div>
       </section>

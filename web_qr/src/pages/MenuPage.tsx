@@ -1,18 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { MenuCard } from '../components/catalog/MenuCard'
 import { MenuDetailSheet } from '../components/catalog/MenuDetailSheet'
 import { useCart } from '../context/useCart'
-import {
-  mockCategories,
-  mockMenus,
-  mockToppings,
-  toCatalogMenu,
-  type CatalogMenu,
-} from '../data/mockCatalog'
+import { useCatalog } from '../hooks/useCatalog'
 import { getLocationLabel } from '../lib/location'
-import { formatRupiah, isSupabaseConfigured, supabase } from '../lib/supabase'
-import type { CartItem, Category, Menu, Topping } from '../types'
+import { formatRupiah } from '../lib/pricing'
+import type { CartItem } from '../types'
 
 type SortMode = 'populer' | 'murah' | 'nama'
 
@@ -33,72 +27,58 @@ function SearchIcon() {
 }
 
 export function MenuPage() {
-  const [menus, setMenus] = useState<CatalogMenu[]>(() =>
-    isSupabaseConfigured ? [] : mockMenus,
-  )
-  const [categories, setCategories] = useState<Category[]>(() =>
-    isSupabaseConfigured ? [] : mockCategories,
-  )
-  const [toppings, setToppings] = useState<Topping[]>(() =>
-    isSupabaseConfigured ? [] : mockToppings,
-  )
+  const {
+    menus,
+    categories,
+    toppings,
+    activeLocation,
+    locationStatus,
+    loading,
+    error,
+    reload,
+  } = useCatalog()
   const [search, setSearch] = useState('')
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [sortMode, setSortMode] = useState<SortMode>('populer')
-  const [selected, setSelected] = useState<CatalogMenu | null>(null)
-  const [loading, setLoading] = useState(isSupabaseConfigured)
+  const [selectedMenuId, setSelectedMenuId] = useState<string | null>(null)
   const { addItem, totalQuantity, subtotal } = useCart()
 
-  useEffect(() => {
-    if (!supabase) return
-    let active = true
+  const selected = useMemo(
+    () => (selectedMenuId ? menus.find((menu) => menu.id === selectedMenuId) ?? null : null),
+    [menus, selectedMenuId],
+  )
 
-    void Promise.all([
-      supabase.from('menus').select('*').order('name'),
-      supabase.from('categories').select('*').order('sort_order'),
-      supabase.from('menu_toppings').select('*'),
-    ]).then(([menuResult, categoryResult, toppingResult]) => {
-      if (!active) return
-      if (menuResult.error || categoryResult.error || toppingResult.error) {
-        setMenus(mockMenus)
-        setCategories(mockCategories)
-        setToppings(mockToppings)
-      } else {
-        setMenus(((menuResult.data ?? []) as Menu[]).map(toCatalogMenu))
-        setCategories((categoryResult.data ?? []) as Category[])
-        setToppings((toppingResult.data ?? []) as Topping[])
-      }
-      setLoading(false)
-    })
-
-    return () => {
-      active = false
-    }
-  }, [])
-
-  const closeDetail = useCallback(() => setSelected(null), [])
+  const closeDetail = useCallback(() => setSelectedMenuId(null), [])
 
   const handleAdd = useCallback(
     (item: CartItem) => {
       addItem(item)
-      setSelected(null)
+      setSelectedMenuId(null)
     },
     [addItem],
   )
 
-  const visibleMenus = menus
-    .filter((menu) => {
-      const matchSearch = menu.name.toLowerCase().includes(search.trim().toLowerCase())
-      const matchCategory = !categoryId || menu.category_id === categoryId
-      return matchSearch && matchCategory
-    })
-    .sort((a, b) => {
-      if (sortMode === 'murah') return Number(a.price) - Number(b.price)
-      if (sortMode === 'nama') return a.name.localeCompare(b.name)
-      const aPopular = a.badge && a.badge !== 'Stok habis' ? 0 : 1
-      const bPopular = b.badge && b.badge !== 'Stok habis' ? 0 : 1
-      return aPopular - bPopular
-    })
+  const visibleMenus = useMemo(() => {
+    return menus
+      .filter((menu) => {
+        const matchSearch = menu.name.toLowerCase().includes(search.trim().toLowerCase())
+        const matchCategory = !categoryId || menu.category_id === categoryId
+        return matchSearch && matchCategory
+      })
+      .sort((a, b) => {
+        if (sortMode === 'murah') return Number(a.price) - Number(b.price)
+        if (sortMode === 'nama') return a.name.localeCompare(b.name)
+        const aPopular = a.badge && a.badge !== 'Stok habis' ? 0 : 1
+        const bPopular = b.badge && b.badge !== 'Stok habis' ? 0 : 1
+        return aPopular - bPopular
+      })
+  }, [categoryId, menus, search, sortMode])
+
+  const locationDisplayName = getLocationLabel(activeLocation?.name)
+  const operationalHours = activeLocation
+    ? `${activeLocation.open_time.slice(0, 5)}–${activeLocation.close_time.slice(0, 5)} WIB`
+    : '10.00–22.00 WIB'
+  const isStoreOpen = activeLocation ? activeLocation.is_open : true
 
   return (
     <div className="catalog-page">
@@ -106,14 +86,34 @@ export function MenuPage() {
         <div className="store-icon" aria-hidden="true">🏪</div>
         <div className="store-copy">
           <div className="store-title">
-            <strong>Gerai Aktif Hari Ini: {getLocationLabel()}</strong>
-            <span className="status-pill">Buka</span>
+            <strong>Gerai Aktif Hari Ini: {locationDisplayName}</strong>
+            <span className="status-pill">
+              {isStoreOpen ? 'Buka' : 'Tutup'}
+            </span>
           </div>
-          <p>10.00–22.00 WIB • Delivery & Pickup dibuka</p>
-          <small>Ditetapkan otomatis oleh sistem kasir admin</small>
+          <p>{operationalHours} • Delivery & Pickup dibuka</p>
+          <small>
+            {activeLocation?.address
+              ? activeLocation.address
+              : 'Ditetapkan otomatis oleh sistem kasir admin'}
+          </small>
         </div>
         <span className="speed-pill"><span aria-hidden="true">⚡</span> Cepat</span>
       </section>
+
+      {locationStatus === 'invalid' && (
+        <div className="notice" role="alert">
+          <strong>Lokasi QR tidak dikenali</strong>
+          <p>Pindai ulang kode QR di meja atau gerai agar pesanan terhubung ke cabang yang benar.</p>
+        </div>
+      )}
+
+      {locationStatus === 'missing' && (
+        <div className="notice" role="status">
+          <strong>Gerai belum dipilih</strong>
+          <p>Gunakan tautan QR gerai dengan parameter <code>?location=</code> sebelum checkout.</p>
+        </div>
+      )}
 
       <div className="catalog-toolbar">
         <div className="search-box">
@@ -177,7 +177,29 @@ export function MenuPage() {
         </div>
       )}
 
-      {!loading && visibleMenus.length === 0 && (
+      {!loading && error && (
+        <div className="empty-state" role="alert">
+          <span aria-hidden="true">⚠️</span>
+          <strong>Gagal memuat katalog</strong>
+          <p>{error}</p>
+          <button type="button" className="text-button" onClick={() => void reload()}>
+            Coba Lagi
+          </button>
+        </div>
+      )}
+
+      {!loading && !error && menus.length === 0 && (
+        <div className="empty-state">
+          <span aria-hidden="true">🍽️</span>
+          <strong>Belum ada menu tersedia</strong>
+          <p>Silakan tunggu sebentar atau muat ulang halaman.</p>
+          <button type="button" className="text-button" onClick={() => void reload()}>
+            Muat Ulang
+          </button>
+        </div>
+      )}
+
+      {!loading && !error && menus.length > 0 && visibleMenus.length === 0 && (
         <div className="empty-state">
           <span aria-hidden="true">🥢</span>
           <strong>Menu tidak ditemukan</strong>
@@ -195,10 +217,14 @@ export function MenuPage() {
         </div>
       )}
 
-      {!loading && visibleMenus.length > 0 && (
+      {!loading && !error && visibleMenus.length > 0 && (
         <div className="menu-list">
           {visibleMenus.map((menu) => (
-            <MenuCard key={menu.id} menu={menu} onSelect={setSelected} />
+            <MenuCard
+              key={menu.id}
+              menu={menu}
+              onSelect={(picked) => setSelectedMenuId(picked.id)}
+            />
           ))}
         </div>
       )}

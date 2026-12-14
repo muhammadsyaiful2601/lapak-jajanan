@@ -2,16 +2,17 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { MenuDetailSheet } from '../components/catalog/MenuDetailSheet'
 import { useCart } from '../context/useCart'
-import {
-  mockMenus,
-  mockToppings,
-  toCatalogMenu,
-  type CatalogMenu,
-} from '../data/mockCatalog'
+import { type CatalogMenu } from '../data/mockCatalog'
+import { useCatalog } from '../hooks/useCatalog'
 import { getLocationLabel } from '../lib/location'
-import { calculatePb1 } from '../lib/pricing'
-import { formatRupiah, isSupabaseConfigured, supabase } from '../lib/supabase'
-import type { CartItem, CartMenuSnapshot, Menu, Topping } from '../types'
+import {
+  calculateGrandTotal,
+  calculateItemSubtotal,
+  calculatePb1,
+  calculateUnitPrice,
+  formatRupiah,
+} from '../lib/pricing'
+import type { CartItem, CartMenuSnapshot } from '../types'
 
 function snapshotOf(menu: CatalogMenu): CartMenuSnapshot {
   return {
@@ -27,7 +28,10 @@ function snapshotOf(menu: CatalogMenu): CartMenuSnapshot {
   }
 }
 
-function menuFromItem(item: CartItem): CatalogMenu {
+function menuFromItem(item: CartItem, latestCatalog: CatalogMenu[]): CatalogMenu {
+  const fromCatalog = latestCatalog.find((menu) => menu.id === item.menuId)
+  if (fromCatalog) return fromCatalog
+
   const toppingTotal = (item.toppings ?? []).reduce((sum, topping) => sum + topping.price, 0)
   const variantExtra =
     item.variantExtra ?? (item.name.endsWith(' (Jumbo)') ? 5000 : 0)
@@ -39,7 +43,7 @@ function menuFromItem(item: CartItem): CatalogMenu {
     description: item.menu?.description ?? null,
     price: item.menu?.price ?? Math.max(0, item.unitPrice - toppingTotal - variantExtra),
     image_url: item.menu?.image_url ?? null,
-    is_available: true,
+    is_available: !item.isUnavailable,
     emoji: item.menu?.emoji ?? '🍢',
     tone: item.menu?.tone ?? 'orange',
     badge: item.menu?.badge,
@@ -139,37 +143,29 @@ function ArrowIcon() {
 }
 
 export function CartPage() {
-  const { items, subtotal, totalQuantity, addItem, removeItem, changeQuantity, clear } = useCart()
+  const {
+    items,
+    subtotal,
+    totalQuantity,
+    hasUnavailableItems,
+    addItem,
+    updateItem,
+    removeItem,
+    changeQuantity,
+    syncWithCatalog,
+    clear,
+  } = useCart()
+  const { menus: catalog, toppings, activeLocation, loading, error } = useCatalog()
   const [editing, setEditing] = useState<CartItem | null>(null)
-  const [toppings, setToppings] = useState<Topping[]>(() =>
-    isSupabaseConfigured ? [] : mockToppings,
-  )
-  const [catalog, setCatalog] = useState<CatalogMenu[]>(() =>
-    isSupabaseConfigured ? [] : mockMenus,
-  )
 
   useEffect(() => {
-    if (!supabase) return
-    let active = true
-
-    void Promise.all([
-      supabase.from('menu_toppings').select('*'),
-      supabase.from('menus').select('*').eq('is_available', true).order('price'),
-    ]).then(([toppingResult, menuResult]) => {
-      if (!active) return
-      if (!toppingResult.error) setToppings((toppingResult.data ?? []) as Topping[])
-      if (!menuResult.error) {
-        setCatalog(((menuResult.data ?? []) as Menu[]).map(toCatalogMenu))
-      }
-    })
-
-    return () => {
-      active = false
+    if (!loading && !error && catalog.length > 0) {
+      syncWithCatalog(catalog, toppings)
     }
-  }, [])
+  }, [catalog, error, loading, syncWithCatalog, toppings])
 
   const pb1 = calculatePb1(subtotal)
-  const estimateTotal = subtotal + pb1
+  const estimateTotal = calculateGrandTotal(subtotal, 0)
 
   const suggestion = useMemo(() => {
     const cartMenuIds = new Set(items.map((item) => item.menuId))
@@ -189,11 +185,12 @@ export function CartPage() {
     : undefined
 
   function addSuggestion(menu: CatalogMenu) {
+    const basePrice = calculateUnitPrice(Number(menu.price), 0, [])
     addItem({
       key: `${menu.id}|reguler|`,
       menuId: menu.id,
       name: menu.name,
-      unitPrice: Number(menu.price),
+      unitPrice: basePrice,
       toppingNames: [],
       quantity: 1,
       note: '',
@@ -213,7 +210,7 @@ export function CartPage() {
         </span>
         <div className="cart-source-copy">
           <span className="cart-source-label">Diproses dari</span>
-          <strong className="cart-source-name">{getLocationLabel()}</strong>
+          <strong className="cart-source-name">{getLocationLabel(activeLocation?.name)}</strong>
         </div>
         <span className="cart-source-eta">Cepat • ~15 mnt</span>
       </section>
@@ -227,6 +224,13 @@ export function CartPage() {
           </button>
         )}
       </div>
+
+      {hasUnavailableItems && (
+        <div className="notice" role="alert">
+          <strong>Ada item yang tidak tersedia</strong>
+          <p>Hapus atau ubah kustomisasi item yang bertanda habis sebelum melanjutkan ke checkout.</p>
+        </div>
+      )}
 
       {items.length === 0 && (
         <div className="cart-empty">
@@ -262,8 +266,19 @@ export function CartPage() {
                     <h3>{item.name}</h3>
                     <p className="cart-item-price">
                       {formatRupiah(item.unitPrice)}
-                      {item.quantity > 1 && <small> × {item.quantity}</small>}
+                      {item.quantity > 1 && (
+                        <small>
+                          {' '}
+                          × {item.quantity} ({formatRupiah(calculateItemSubtotal(item.unitPrice, item.quantity))})
+                        </small>
+                      )}
                     </p>
+
+                    {item.isUnavailable && (
+                      <p className="cart-option" style={{ color: '#b42318', fontWeight: 600 }}>
+                        {item.unavailableReason ?? 'Item sedang tidak tersedia'}
+                      </p>
+                    )}
 
                     {variantLabel && (
                       <p className="cart-option">
@@ -410,21 +425,26 @@ export function CartPage() {
             <small>Total Pembayaran</small>
             <strong>{formatRupiah(estimateTotal)}</strong>
           </div>
-          <Link to="/checkout" className="primary-button checkout-bar-button">
-            Lanjut ke Checkout <ArrowIcon />
-          </Link>
+          {hasUnavailableItems ? (
+            <button type="button" className="primary-button checkout-bar-button" disabled>
+              Periksa Item Habis
+            </button>
+          ) : (
+            <Link to="/checkout" className="primary-button checkout-bar-button">
+              Lanjut ke Checkout <ArrowIcon />
+            </Link>
+          )}
         </div>
       )}
 
       {editing && (
         <MenuDetailSheet
-          menu={menuFromItem(editing)}
+          menu={menuFromItem(editing, catalog)}
           toppings={toppings}
           initialItem={editInitial}
           onClose={() => setEditing(null)}
           onAdd={(updated) => {
-            removeItem(editing.key)
-            addItem(updated)
+            updateItem(editing.key, updated)
             setEditing(null)
           }}
         />

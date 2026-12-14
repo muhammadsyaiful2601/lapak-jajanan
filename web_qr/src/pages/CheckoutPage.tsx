@@ -1,25 +1,27 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon, SectionCard } from '../components/customer-ui'
-import { useToast } from '../components/useToast'
 import { SetupNotice } from '../components/SetupNotice'
-import { useCart } from '../context/useCart'
-import { getLocationLabel, getLocationSelector } from '../lib/location'
-import { calculatePb1 } from '../lib/pricing'
-import { formatRupiah, supabase } from '../lib/supabase'
-import type { Location, ShippingRate } from '../types'
+import { useToast } from '../components/useToast'
+import { useCheckout } from '../hooks/useCheckout'
+import { useDeliveryLocation } from '../hooks/useDeliveryLocation'
+import {
+  isValidWhatsAppDigits,
+  validateCheckoutInput,
+} from '../lib/checkout-validation'
+import { getLocationLabel } from '../lib/location'
+import {
+  calculateGrandTotal,
+  calculateItemSubtotal,
+  calculatePb1,
+  formatRupiah,
+} from '../lib/pricing'
+import { isSupabaseConfigured } from '../lib/supabase'
+import type { OrderType, PaymentMethod } from '../types'
 import '../customer.css'
-
-type OrderType = 'DELIVERY' | 'PICKUP'
-type PaymentMethod = 'CASH' | 'QRIS'
-type LocationState = 'initial' | 'loading' | 'found' | 'shared' | 'failed'
 
 function createTicketCode() {
   return `TKT-${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`
-}
-
-function phoneDigits(value: string) {
-  return value.replace(/\D/g, '')
 }
 
 /** Preview QR 17×17 identik dengan `_QrPreviewPainter` di mobile. */
@@ -52,335 +54,211 @@ function QrPreview() {
 }
 
 export function CheckoutPage() {
-  const { items, subtotal, clear } = useCart()
   const navigate = useNavigate()
   const { node: toast } = useToast()
+  const {
+    items,
+    subtotal,
+    hasUnavailableItems,
+    rates,
+    selectedRateId,
+    setSelectedRateId,
+    ratesLoading,
+    ratesError,
+    locationSelector,
+    storeLocation,
+    storeLocationError,
+    submitting,
+    placeOrder,
+  } = useCheckout()
 
-  const [rates, setRates] = useState<ShippingRate[]>([])
-  const [selectedRateId, setSelectedRateId] = useState('')
-  const [ratesLoading, setRatesLoading] = useState(Boolean(supabase))
-  const [ratesError, setRatesError] = useState('')
-  const [locationId] = useState(getLocationSelector)
-  const [pickupLocation, setPickupLocation] = useState<
-    Pick<Location, 'name' | 'address' | 'open_time' | 'close_time'> | null
-  >(null)
-  const [pickupLocationError, setPickupLocationError] = useState('')
+  const gps = useDeliveryLocation()
+
   const [orderType, setOrderType] = useState<OrderType>('DELIVERY')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH')
   const [customerName, setCustomerName] = useState('')
   const [whatsapp, setWhatsapp] = useState('')
   const [deliveryAddress, setDeliveryAddress] = useState('')
-  const [locationState, setLocationState] = useState<LocationState>('initial')
-  const [coordinates, setCoordinates] = useState<{
-    latitude: number
-    longitude: number
-  } | null>(null)
-  const [locationAccuracy, setLocationAccuracy] = useState<number | null>(null)
+  const [deliveryDetail, setDeliveryDetail] = useState('')
   const [error, setError] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-
-  // Kode tiket dibuat di awal agar bisa ditampilkan pada panel pickup.
   const [ticketCode] = useState(createTicketCode)
-
-  useEffect(() => {
-    if (!supabase) return
-
-    let active = true
-    void (async () => {
-      try {
-        const { data, error: queryError } = await supabase
-          .from('shipping_rates')
-          .select('id, zone_name, fee, is_active')
-          .eq('is_active', true)
-          .order('fee')
-        if (queryError) throw queryError
-        if (!active) return
-        const loadedRates = (data ?? []) as ShippingRate[]
-        setRates(loadedRates)
-        setSelectedRateId(loadedRates[0]?.id ?? '')
-      } catch (caught) {
-        if (active) {
-          setRatesError(
-            caught instanceof Error
-              ? caught.message
-              : 'Tarif pengantaran gagal dimuat.',
-          )
-        }
-      } finally {
-        if (active) setRatesLoading(false)
-      }
-    })()
-
-    return () => {
-      active = false
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!supabase || !locationId) return
-    let active = true
-    void (async () => {
-      try {
-        const { data, error: queryError } = await supabase
-          .from('locations')
-          .select('name, address, open_time, close_time')
-          .eq('id', locationId)
-          .maybeSingle()
-        if (queryError) throw queryError
-        if (active) {
-          setPickupLocation(data as Pick<
-            Location,
-            'name' | 'address' | 'open_time' | 'close_time'
-          > | null)
-        }
-      } catch (caught) {
-        if (active) {
-          setPickupLocationError(
-            caught instanceof Error
-              ? caught.message
-              : 'Informasi lokasi gerai gagal dimuat.',
-          )
-        }
-      }
-    })()
-    return () => {
-      active = false
-    }
-  }, [locationId])
 
   const selectedRate = rates.find((rate) => rate.id === selectedRateId) ?? null
   const shippingFee = orderType === 'DELIVERY' ? Number(selectedRate?.fee ?? 0) : 0
   const pb1 = calculatePb1(subtotal)
-  const total = subtotal + pb1 + shippingFee
-
-  const mapsUrl = useMemo(
-    () =>
-      coordinates
-        ? `https://maps.google.com/?q=${coordinates.latitude},${coordinates.longitude}`
-        : '',
-    [coordinates],
-  )
-
-  function detectLocation() {
-    setLocationState('loading')
-    if (!('geolocation' in navigator)) {
-      setLocationState('failed')
-      return
-    }
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setCoordinates({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-        })
-        setLocationAccuracy(position.coords.accuracy)
-        setLocationState('found')
-      },
-      () => setLocationState('failed'),
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
-    )
-  }
-
-  function openWhatsAppLocation() {
-    if (!mapsUrl) return
-    const message = encodeURIComponent(
-      `Halo Lapak Jajanan, ini lokasi pengantaran saya: ${mapsUrl}`,
-    )
-    window.open(`https://wa.me/?text=${message}`, '_blank', 'noopener,noreferrer')
-    setLocationState('shared')
-  }
+  const total = calculateGrandTotal(subtotal, shippingFee)
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    if (submitting) return
     setError('')
 
-    if (!supabase) {
-      setError('Supabase belum dikonfigurasi. Isi file .env terlebih dahulu.')
-      return
-    }
-    if (items.length === 0) {
-      setError('Keranjang masih kosong.')
-      return
-    }
-    if (!locationId) {
-      setError('Gerai belum dipilih. Buka checkout melalui tautan QR gerai.')
-      return
-    }
-    if (!customerName.trim()) {
-      setError('Nama penerima wajib diisi.')
-      return
-    }
-    const digits = phoneDigits(whatsapp)
-    if (digits.length < 9 || digits.length > 15) {
-      setError('Masukkan nomor WhatsApp yang valid (9–15 digit).')
-      return
-    }
-    if (orderType === 'DELIVERY' && !deliveryAddress.trim()) {
-      setError('Alamat atau patokan pengantaran wajib diisi.')
-      return
-    }
-    if (orderType === 'DELIVERY' && ratesLoading) {
-      setError('Tunggu sampai tarif pengantaran selesai dimuat.')
-      return
-    }
-    if (orderType === 'DELIVERY' && !selectedRate) {
-      setError(
-        ratesError
-          ? `Tarif pengantaran tidak tersedia: ${ratesError}`
-          : 'Belum ada zona pengantaran aktif. Silakan hubungi gerai.',
-      )
+    const validationError = validateCheckoutInput({
+      isSupabaseConfigured,
+      itemCount: items.length,
+      hasUnavailableItems,
+      locationSelector,
+      storeLocation,
+      storeLocationError,
+      customerName,
+      customerWhatsapp: whatsapp,
+      orderType,
+      deliveryAddress,
+      ratesLoading,
+      ratesError,
+      selectedRate,
+    })
+
+    if (validationError) {
+      setError(validationError)
       return
     }
 
-    setSubmitting(true)
     try {
-      const { data: order, error: orderError } = await supabase
-        .from('orders')
-        .insert({
-          ticket_code: ticketCode,
-          location_id: locationId,
-          order_source: 'WEB_QR',
-          order_type: orderType,
-          customer_name: customerName.trim(),
-          customer_whatsapp: whatsapp.trim(),
-          delivery_address: orderType === 'DELIVERY' ? deliveryAddress.trim() : null,
-          delivery_lat: orderType === 'DELIVERY' ? coordinates?.latitude ?? null : null,
-          delivery_lng: orderType === 'DELIVERY' ? coordinates?.longitude ?? null : null,
-          shipping_fee: shippingFee,
-          payment_method: paymentMethod,
-          payment_status: 'PENDING',
-          order_status: 'MENUNGGU_KONFIRMASI',
-          subtotal_amount: subtotal,
-          total_amount: total,
-          order_items: items.map((item) => ({
-            menu_id: item.menuId,
-            menu_name: item.name,
-            selected_toppings: item.toppingNames,
-            quantity: item.quantity,
-            unit_price: item.unitPrice,
-            subtotal: item.unitPrice * item.quantity,
-            item_note: item.note || null,
-          })),
-        })
-        .select('id, ticket_code')
-        .single()
-
-      if (orderError || !order) throw orderError ?? new Error('Gagal membuat pesanan')
-      clear()
-      navigate(`/track/${order.ticket_code}`)
+      const order = await placeOrder({
+        ticketCode,
+        orderType,
+        paymentMethod,
+        customerName: customerName.trim(),
+        customerWhatsapp: whatsapp.trim(),
+        deliveryAddress: orderType === 'DELIVERY' ? deliveryAddress.trim() : null,
+        deliveryDetail: orderType === 'DELIVERY' ? deliveryDetail.trim() || null : null,
+        deliveryLat: orderType === 'DELIVERY' ? gps.coordinates?.latitude ?? null : null,
+        deliveryLng: orderType === 'DELIVERY' ? gps.coordinates?.longitude ?? null : null,
+        shippingRateId: orderType === 'DELIVERY' ? selectedRate?.id ?? null : null,
+      })
+      navigate(`/track/${order.ticket_code}`, {
+        state: { customerWhatsapp: whatsapp.trim() },
+      })
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Terjadi kesalahan saat checkout')
-    } finally {
-      setSubmitting(false)
     }
   }
 
-  const locationBody = () => {
-    switch (locationState) {
-      case 'initial':
-        return (
-          <>
-            <div className="c-loc-intro">
-              <span className="c-square-icon">
-                <Icon name="add_location_alt" />
-              </span>
-              <div>
-                <h3>Lokasi Pengantaran</h3>
-                <p>Bagikan titik lokasi Anda agar pesanan dapat diantar oleh kurir kami.</p>
-              </div>
+  function renderLocationBody() {
+    if (gps.status === 'idle') {
+      return (
+        <>
+          <div className="c-loc-intro">
+            <span className="c-square-icon">
+              <Icon name="add_location_alt" />
+            </span>
+            <div>
+              <h3>Lokasi Pengantaran</h3>
+              <p>Bagikan titik lokasi Anda agar pesanan dapat diantar oleh kurir kami.</p>
             </div>
-            <div className="c-info-box">
-              <Icon name="info" />
-              <span>Website akan meminta izin akses lokasi dari browser Anda.</span>
-            </div>
-            <button type="button" className="c-wide-button" onClick={detectLocation}>
-              <Icon name="my_location" />
-              Gunakan Lokasi Saya
-            </button>
-          </>
-        )
-      case 'loading':
-        return (
-          <>
-            <div className="c-loc-intro">
-              <span className="c-square-icon">
-                <Icon name="location_searching" />
-              </span>
-              <div>
-                <h3>Sedang mendeteksi lokasi...</h3>
-                <p>Mohon tunggu sebentar.</p>
-              </div>
-            </div>
-            <div className="c-spin" />
-          </>
-        )
-      case 'found':
-        return (
-          <>
-            <div className="c-found-head">
-              <Icon name="check_circle" />
-              <span>Lokasi berhasil ditemukan</span>
-              <span className="c-gps">
-                GPS ±{Math.round(locationAccuracy ?? 0)} m
-              </span>
-            </div>
-            <div className="c-coord-tile">
-              <span className="c-square-icon">
-                <Icon name="location_on" />
-              </span>
-              <div className="c-coord-tile-main">
-                <strong>
-                  Koordinat: {coordinates?.latitude.toFixed(6)},{' '}
-                  {coordinates?.longitude.toFixed(6)}
-                </strong>
-                <span>Lokasi GPS akan disimpan bersama pesanan.</span>
-              </div>
-              <button type="button" className="c-text-button" onClick={detectLocation}>
-                <Icon name="refresh" />
-                Perbarui
-              </button>
-            </div>
-            <button type="button" className="c-wide-button wa" onClick={openWhatsAppLocation}>
-              <Icon name="share_location" />
-              Bagikan Lokasi via WhatsApp
-            </button>
-            <p className="c-center-hint">
-              WhatsApp akan terbuka dengan tautan Google Maps untuk Anda bagikan.
-            </p>
-          </>
-        )
-      case 'shared':
-        return (
-          <>
-            <div className="c-found-head">
-              <Icon name="bookmark_added" />
-              <span>Tautan lokasi siap dibagikan</span>
-            </div>
-            <a className="c-map-link" href={mapsUrl} target="_blank" rel="noreferrer">
-              <Icon name="map" />
-              <span>maps.google.com/?q={coordinates?.latitude},{coordinates?.longitude}</span>
-              <Icon name="open_in_new" />
-            </a>
-            <button type="button" className="c-wide-button soft" onClick={openWhatsAppLocation}>
-              <Icon name="refresh" />
-              Bagikan Ulang Lokasi via WhatsApp
-            </button>
-          </>
-        )
-      case 'failed':
-        return (
-          <>
-            <div className="c-error-box">
-              <Icon name="location_off" />
-              <span>Lokasi belum berhasil didapatkan. Aktifkan izin lokasi, lalu coba lagi.</span>
-            </div>
-            <button type="button" className="c-wide-button" onClick={detectLocation}>
-              <Icon name="refresh" />
-              Coba Lagi
-            </button>
-          </>
-        )
+          </div>
+          <div className="c-info-box">
+            <Icon name="info" />
+            <span>Website akan meminta izin akses lokasi dari browser Anda.</span>
+          </div>
+          <button
+            type="button"
+            className="c-wide-button"
+            onClick={() => void gps.detectLocation()}
+          >
+            <Icon name="my_location" />
+            Gunakan Lokasi Saya
+          </button>
+        </>
+      )
     }
+
+    if (gps.status === 'loading') {
+      return (
+        <>
+          <div className="c-loc-intro">
+            <span className="c-square-icon">
+              <Icon name="location_searching" />
+            </span>
+            <div>
+              <h3>Sedang mendeteksi lokasi...</h3>
+              <p>Mohon tunggu sebentar.</p>
+            </div>
+          </div>
+          <div className="c-spin" />
+        </>
+      )
+    }
+
+    if (gps.status === 'success' && gps.coordinates) {
+      return (
+        <>
+          <div className="c-found-head">
+            <Icon name="check_circle" />
+            <span>Lokasi berhasil ditemukan</span>
+            <span className="c-gps">
+              GPS ±{Math.round(gps.coordinates.accuracy)} m
+            </span>
+          </div>
+          <div className="c-coord-tile">
+            <span className="c-square-icon">
+              <Icon name="location_on" />
+            </span>
+            <div className="c-coord-tile-main">
+              <strong>
+                Koordinat: {gps.coordinates.latitude.toFixed(6)},{' '}
+                {gps.coordinates.longitude.toFixed(6)}
+              </strong>
+              <span>Lokasi GPS akan disimpan bersama pesanan.</span>
+            </div>
+            <button
+              type="button"
+              className="c-text-button"
+              onClick={() => void gps.detectLocation()}
+            >
+              <Icon name="refresh" />
+              Perbarui
+            </button>
+          </div>
+          <a
+            className="c-map-link"
+            href={gps.mapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Icon name="map" />
+            <span>Buka di Google Maps</span>
+            <Icon name="open_in_new" />
+          </a>
+          <button
+            type="button"
+            className="c-wide-button wa"
+            onClick={gps.openWhatsAppLocation}
+          >
+            <Icon name="share_location" />
+            {gps.sharedToWhatsApp
+              ? 'Bagikan Ulang Lokasi via WhatsApp'
+              : 'Bagikan Lokasi via WhatsApp'}
+          </button>
+          <p className="c-center-hint">
+            WhatsApp akan terbuka dengan tautan Google Maps untuk Anda bagikan.
+          </p>
+        </>
+      )
+    }
+
+    return (
+      <>
+        <div className="c-error-box" role="alert">
+          <Icon name="location_off" />
+          <span>
+            {gps.errorMessage ??
+              'Lokasi belum berhasil didapatkan. Aktifkan izin lokasi, lalu coba lagi.'}
+          </span>
+        </div>
+        {gps.status !== 'unsupported' && (
+          <button
+            type="button"
+            className="c-wide-button"
+            onClick={() => void gps.detectLocation()}
+          >
+            <Icon name="refresh" />
+            Coba Lagi
+          </button>
+        )}
+      </>
+    )
   }
 
   return (
@@ -402,6 +280,13 @@ export function CheckoutPage() {
 
       <div className="c-body">
         <SetupNotice />
+
+        {hasUnavailableItems && (
+          <div className="c-error-box" role="alert" style={{ marginBottom: 12 }}>
+            <Icon name="error_outline" />
+            <span>Ada item di keranjang yang baru saja habis. Kembali ke keranjang untuk memperbarui pesanan.</span>
+          </div>
+        )}
 
         <div className="c-greeting">
           <div className="c-greeting-main">
@@ -432,7 +317,7 @@ export function CheckoutPage() {
               autoComplete="name"
             />
             <span className="c-field-suffix">
-              <Icon name="check_circle" />
+              {customerName.trim().length > 0 && <Icon name="check_circle" />}
             </span>
           </div>
 
@@ -454,10 +339,7 @@ export function CheckoutPage() {
               autoComplete="tel"
             />
             <span className="c-field-suffix">
-              {phoneDigits(whatsapp).length >= 9 &&
-                phoneDigits(whatsapp).length <= 15 && (
-                  <Icon name="check_circle" />
-                )}
+              {isValidWhatsAppDigits(whatsapp) && <Icon name="check_circle" />}
             </span>
           </div>
           <p id="cust-wa-hint" className="c-field-hint">
@@ -507,7 +389,7 @@ export function CheckoutPage() {
           {orderType === 'DELIVERY' ? (
             <div className="c-panel">
               <label className="c-field-label" htmlFor="delivery-address">
-                Alamat / Patokan Pengantaran
+                Alamat Lengkap Pengantaran
               </label>
               <div className="c-field-wrap">
                 <Icon name="location_on" />
@@ -518,7 +400,21 @@ export function CheckoutPage() {
                   autoComplete="street-address"
                   value={deliveryAddress}
                   onChange={(event) => setDeliveryAddress(event.target.value)}
-                  placeholder="Nama jalan, nomor rumah, patokan"
+                  placeholder="Nama jalan, nomor rumah, RT/RW"
+                />
+              </div>
+
+              <label className="c-field-label c-field-label-spaced" htmlFor="delivery-detail">
+                Detail Alamat / Patokan (opsional)
+              </label>
+              <div className="c-field-wrap">
+                <Icon name="signpost" />
+                <input
+                  id="delivery-detail"
+                  className="c-field"
+                  value={deliveryDetail}
+                  onChange={(event) => setDeliveryDetail(event.target.value)}
+                  placeholder="Contoh: Pagar hitam depan warung"
                 />
               </div>
 
@@ -551,13 +447,14 @@ export function CheckoutPage() {
                   ))}
                 </select>
               )}
+
               <div className="c-delivery-location">
-                <strong>Titik lokasi (opsional)</strong>
+                <strong>Titik lokasi GPS (opsional)</strong>
                 <span>
-                  Gunakan GPS agar kurir lebih mudah menemukan alamat. Jika tidak
-                  tersedia, alamat dan patokan tetap wajib diisi.
+                  Gunakan GPS agar kurir lebih mudah menemukan alamat. Alamat lengkap
+                  tetap wajib diisi agar kurir mudah membaca lokasi.
                 </span>
-                {locationBody()}
+                {renderLocationBody()}
               </div>
             </div>
           ) : (
@@ -567,21 +464,21 @@ export function CheckoutPage() {
                   <Icon name="storefront" />
                 </span>
                 <div>
-                  <h3>Lapak Jajanan — {pickupLocation?.name ?? getLocationLabel()}</h3>
+                  <h3>Lapak Jajanan — {getLocationLabel(storeLocation?.name)}</h3>
                   <p>Estimasi siap ~15–20 menit</p>
                 </div>
               </div>
-              {pickupLocationError && (
+              {storeLocationError && (
                 <div className="c-error-box" role="alert">
                   <Icon name="error_outline" />
-                  <span>Informasi gerai gagal dimuat: {pickupLocationError}</span>
+                  <span>Informasi gerai gagal dimuat: {storeLocationError}</span>
                 </div>
               )}
               <div className="c-detail-box">
                 <p className="c-detail-line">
                   <Icon name="location_on" />
                   <span>
-                    {pickupLocation?.address ??
+                    {storeLocation?.address ??
                       'Alamat gerai belum tersedia. Buka tautan dari QR gerai.'}
                   </span>
                 </p>
@@ -589,8 +486,8 @@ export function CheckoutPage() {
                   <Icon name="schedule" />
                   <span>
                     Jam Operasional&nbsp;
-                    {pickupLocation
-                      ? `${pickupLocation.open_time.slice(0, 5)}–${pickupLocation.close_time.slice(0, 5)}`
+                    {storeLocation
+                      ? `${storeLocation.open_time.slice(0, 5)}–${storeLocation.close_time.slice(0, 5)}`
                       : 'mengikuti gerai'}
                   </span>
                 </p>
@@ -664,7 +561,7 @@ export function CheckoutPage() {
                   <span>
                     {item.quantity}x {item.name}
                   </span>
-                  <strong>{formatRupiah(item.unitPrice * item.quantity)}</strong>
+                  <strong>{formatRupiah(calculateItemSubtotal(item.unitPrice, item.quantity))}</strong>
                 </div>
               ))
             )}
@@ -725,7 +622,11 @@ export function CheckoutPage() {
             <Icon name="lock" />
             <span>Data pesanan dikirim ke gerai untuk dikonfirmasi.</span>
           </p>
-          <button type="submit" className="c-pay-button" disabled={submitting}>
+          <button
+            type="submit"
+            className="c-pay-button"
+            disabled={submitting || hasUnavailableItems}
+          >
             <Icon name={paymentMethod === 'QRIS' ? 'qr_code_scanner' : 'payments'} />
             <span className="c-pay-label">
               {submitting

@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "CommonJS",
+    "rootDir": ".",
+    "outDir": ".tmp-test",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "types": ["node"]
+  },
+  "include": [
+    "tests/**/*.ts",
+    "src/lib/cart.ts",
+    "src/lib/checkout-validation.ts",
+    "src/lib/location.ts",
+    "src/lib/pricing.ts",
+    "src/services/location.service.ts",
+    "src/data/mockCatalog.ts",
+    "src/types/index.ts"
+  ]
+}
