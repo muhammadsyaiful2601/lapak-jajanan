@@ -309,6 +309,11 @@ class _CatalogPageState extends State<CatalogPage> {
     if (result == null || !mounted) return;
     try {
       final client = Supabase.instance.client;
+      if (_categories.isEmpty) {
+        throw StateError(
+          'Belum ada kategori menu di Supabase. Jalankan seed_dev.sql atau tambahkan kategori terlebih dahulu.',
+        );
+      }
       final matchingCategories = _categories
           .where((category) => category.name == result.category)
           .toList(growable: false);
