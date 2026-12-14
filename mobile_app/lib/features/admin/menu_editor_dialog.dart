@@ -181,7 +181,14 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
                                   : null,
                               decoration: const InputDecoration(
                                 labelText: 'Kategori menu',
+                                hintText: 'Pilih kategori',
                               ),
+                              validator: (value) =>
+                                  value == null ||
+                                      value.trim().isEmpty ||
+                                      !categoryOptions.contains(value)
+                                  ? 'Kategori menu wajib dipilih.'
+                                  : null,
                               items: [
                                 for (final category in categoryOptions)
                                   DropdownMenuItem(
