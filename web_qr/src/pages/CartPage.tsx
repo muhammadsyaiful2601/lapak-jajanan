@@ -134,7 +134,7 @@ function ArrowIcon() {
 }
 
 export function CartPage() {
-  const { items, subtotal, totalQuantity, addItem, removeItem, changeQuantity, clear } = useCart()
+  const { items, subtotal, totalQuantity, addItem, removeItem, changeQuantity, clear, hasUnavailableItems } = useCart()
   const { location: activeLocation, label: locationLabel } = useActiveLocation()
   const [editing, setEditing] = useState<CartItem | null>(null)
   const [toppings, setToppings] = useState<Topping[]>([])
@@ -397,6 +397,13 @@ export function CartPage() {
             + Tambah
           </button>
         </div>
+      )}
+
+      {items.length > 0 && hasUnavailableItems && (
+        <p className="cart-unavailable-warning" role="alert">
+          Ada item di keranjang yang sudah habis atau tidak tersedia. Perbarui
+          keranjang sebelum melanjutkan ke checkout.
+        </p>
       )}
 
       {items.length > 0 && (

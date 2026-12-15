@@ -8,7 +8,8 @@ import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
 import { createOnlineOrder } from '../lib/payments'
 import { calculatePb1 } from '../lib/pricing'
-import { formatRupiah, supabase } from '../lib/supabase'
+import { validateCheckoutInput } from '../lib/checkout-validation'
+import { formatRupiah, isSupabaseConfigured, supabase } from '../lib/supabase'
 import {
   buildTrackingPath,
   generateTicketCode,
@@ -45,7 +46,7 @@ function phoneDigits(value: string) {
 }
 
 export function CheckoutPage() {
-  const { items, subtotal, clear } = useCart()
+  const { items, subtotal, clear, hasUnavailableItems } = useCart()
   const navigate = useNavigate()
   const { node: toast } = useToast()
 
@@ -187,44 +188,28 @@ export function CheckoutPage() {
       setError('Supabase belum dikonfigurasi. Isi file .env terlebih dahulu.')
       return
     }
-    if (items.length === 0) {
-      setError('Keranjang masih kosong.')
-      return
-    }
-    if (!resolvedLocationId) {
-      setError(
-        pickupLocationError ||
-          'Gerai belum dipilih. Buka checkout melalui tautan QR gerai.',
-      )
-      return
-    }
-    if (!customerName.trim()) {
-      setError('Nama penerima wajib diisi.')
-      return
-    }
-    const digits = phoneDigits(whatsapp)
-    if (digits.length < 9 || digits.length > 15) {
-      setError('Masukkan nomor WhatsApp yang valid (9–15 digit).')
-      return
-    }
-    if (orderType === 'DELIVERY' && !deliveryAddress.trim()) {
-      setError('Alamat atau patokan pengantaran wajib diisi.')
+
+    const validationError = validateCheckoutInput({
+      isSupabaseConfigured,
+      itemCount: items.length,
+      hasUnavailableItems,
+      locationSelector: resolvedLocationId || null,
+      storeLocation: pickupLocation,
+      storeLocationError: pickupLocationError,
+      customerName,
+      customerWhatsapp: whatsapp,
+      orderType,
+      deliveryAddress,
+      ratesLoading,
+      ratesError,
+      selectedRate,
+    })
+    if (validationError) {
+      setError(validationError)
       return
     }
     if (orderType === 'DELIVERY' && !coordinates) {
       setError('Pilih titik lokasi pengantaran pada peta atau gunakan GPS.')
-      return
-    }
-    if (orderType === 'DELIVERY' && ratesLoading) {
-      setError('Tunggu sampai tarif pengantaran selesai dimuat.')
-      return
-    }
-    if (orderType === 'DELIVERY' && !selectedRate) {
-      setError(
-        ratesError
-          ? `Tarif pengantaran tidak tersedia: ${ratesError}`
-          : 'Belum ada zona pengantaran aktif. Silakan hubungi gerai.',
-      )
       return
     }
 

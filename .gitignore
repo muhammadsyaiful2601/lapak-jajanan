@@ -26,6 +26,7 @@ node_modules/
 dist/
 .vite/
 *.tsbuildinfo
+.tmp-test/
 
 # === Environment & secrets (JANGAN pernah di-commit) ===
 .env

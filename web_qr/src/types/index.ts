@@ -6,6 +6,9 @@ export type OrderStatus =
   | 'DIANTAR'
   | 'SELESAI'
 
+export type OrderType = 'DELIVERY' | 'PICKUP'
+export type PaymentMethod = 'CASH' | 'QRIS'
+
 export interface Location {
   id: string
   slug: string
@@ -115,6 +118,7 @@ export interface Order {
 }
 
 export type MenuTone = 'orange' | 'red' | 'green' | 'yellow' | 'brown'
+export type VariantId = 'reguler' | 'jumbo'
 
 /** Ringkasan menu yang disimpan di keranjang agar tampilan tidak perlu fetch ulang. */
 export interface CartMenuSnapshot {
@@ -144,8 +148,11 @@ export interface CartItem {
   quantity: number
   note: string
   menu?: CartMenuSnapshot
-  variantId?: 'reguler' | 'jumbo'
+  variantId?: VariantId
   variantLabel?: string
   variantExtra?: number
   toppings?: CartTopping[]
+  /** Ditandai true bila sinkronisasi katalog mendeteksi menu/topping sudah habis. */
+  isUnavailable?: boolean
+  unavailableReason?: string
 }

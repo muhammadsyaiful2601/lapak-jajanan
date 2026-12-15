@@ -56,7 +56,7 @@ export function MenuPage() {
   const [loading, setLoading] = useState(isSupabaseConfigured)
   const [loadError, setLoadError] = useState('')
   const { location: activeLocation, label: locationLabel } = useActiveLocation()
-  const { addItem, totalQuantity, subtotal } = useCart()
+  const { addItem, totalQuantity, subtotal, syncWithCatalog } = useCart()
 
   useEffect(() => {
     if (!supabase) return
@@ -139,6 +139,13 @@ export function MenuPage() {
       void client.removeChannel(menuChannel)
     }
   }, [])
+
+  // Sinkronkan isi keranjang dengan katalog terbaru agar harga & ketersediaan
+  // item (menu/topping habis) selalu mengikuti data realtime.
+  useEffect(() => {
+    if (loading) return
+    syncWithCatalog(menus, toppings)
+  }, [loading, menus, toppings, syncWithCatalog])
 
   const closeDetail = useCallback(() => setSelected(null), [])
 

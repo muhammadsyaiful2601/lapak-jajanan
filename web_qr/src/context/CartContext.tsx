@@ -1,55 +1,19 @@
-import { useEffect, useMemo, useReducer, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, type ReactNode } from 'react'
+import { cartReducer, parseStoredCart } from '../lib/cart'
+import { calculateCartSubtotal } from '../lib/pricing'
 import { CartContext, type CartContextValue } from './cart-context'
-import type { CartItem } from '../types'
+import type { CartItem, Menu, Topping } from '../types'
 
 const STORAGE_KEY = 'lapak-jajanan-cart'
-
-type CartAction =
-  | { type: 'add'; item: CartItem }
-  | { type: 'remove'; key: string }
-  | { type: 'quantity'; key: string; delta: number }
-  | { type: 'note'; key: string; note: string }
-  | { type: 'replace'; items: CartItem[] }
-  | { type: 'clear' }
-
-function cartReducer(state: CartItem[], action: CartAction): CartItem[] {
-  switch (action.type) {
-    case 'add': {
-      const existing = state.find((item) => item.key === action.item.key)
-      if (existing) {
-        return state.map((item) =>
-          item.key === action.item.key
-            ? { ...item, quantity: item.quantity + action.item.quantity }
-            : item,
-        )
-      }
-      return [...state, action.item]
-    }
-    case 'remove':
-      return state.filter((item) => item.key !== action.key)
-    case 'quantity':
-      return state
-        .map((item) =>
-          item.key === action.key
-            ? { ...item, quantity: item.quantity + action.delta }
-            : item,
-        )
-        .filter((item) => item.quantity > 0)
-    case 'note':
-      return state.map((item) =>
-        item.key === action.key ? { ...item, note: action.note } : item,
-      )
-    case 'replace':
-      return action.items
-    case 'clear':
-      return []
-  }
-}
 
 function loadCart(): CartItem[] {
   try {
     const saved = localStorage.getItem(STORAGE_KEY)
-    return saved ? (JSON.parse(saved) as CartItem[]) : []
+    const parsed = parseStoredCart(saved)
+    if (saved && parsed.length === 0) {
+      localStorage.removeItem(STORAGE_KEY)
+    }
+    return parsed
   } catch {
     localStorage.removeItem(STORAGE_KEY)
     return []
@@ -60,24 +24,36 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, dispatch] = useReducer(cartReducer, undefined, loadCart)
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
+    } catch {
+      // Abaikan jika storage browser penuh atau dibatasi.
+    }
   }, [items])
+
+  const syncWithCatalog = useCallback(
+    (menus: readonly Menu[], toppings: readonly Topping[]) => {
+      dispatch({ type: 'sync_catalog', menus: [...menus], toppings: [...toppings] })
+    },
+    [],
+  )
 
   const value = useMemo<CartContextValue>(() => {
     return {
       items,
-      subtotal: items.reduce(
-        (sum, item) => sum + item.unitPrice * item.quantity,
-        0,
-      ),
+      subtotal: calculateCartSubtotal(items),
       totalQuantity: items.reduce((sum, item) => sum + item.quantity, 0),
+      hasUnavailableItems: items.some((item) => item.isUnavailable),
       addItem: (item) => dispatch({ type: 'add', item }),
+      updateItem: (previousKey, item) =>
+        dispatch({ type: 'update', previousKey, item }),
       removeItem: (key) => dispatch({ type: 'remove', key }),
       changeQuantity: (key, delta) => dispatch({ type: 'quantity', key, delta }),
       setNote: (key, note) => dispatch({ type: 'note', key, note }),
+      syncWithCatalog,
       clear: () => dispatch({ type: 'clear' }),
     }
-  }, [items])
+  }, [items, syncWithCatalog])
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>
 }
