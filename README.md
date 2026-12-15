@@ -104,3 +104,29 @@ git push -u origin pbl
 - [x] Minggu 5 — UAT, perbaikan, ekspor laporan & finalisasi laporan
 
 > Semua fitur utama telah selesai diimplementasi. Tahap selanjutnya: **QA & QC**, pencarian bug, serta evaluasi fitur yang dirasa kurang untuk perbaikan sebelum rilis final.
+
+## Kontributor
+
+Terima kasih kepada seluruh anggota **Tim Warung Ceria** yang telah mengerjakan proyek ini:
+
+| Kontributor | GitHub | Fokus kontribusi |
+| :--- | :--- | :--- |
+| Syaiful | [@muhammadsyaiful2601](https://github.com/muhammadsyaiful2601) | Integrasi repo, backend Supabase, Edge Functions, realtime, finalisasi |
+| Tika | [@tikawulandari](https://github.com/tikawulandari) | POS kasir walk-in, QRIS, struk thermal |
+| Rahma | [@Rahmatulfadillah](https://github.com/Rahmatulfadillah) | Riwayat transaksi, cetak struk PDF, laporan penjualan |
+| Arum | [@Alyaaa034](https://github.com/Alyaaa034) | Admin master, manajemen menu & lokasi, logika web pelanggan |
+| Widia | [@widia1606](https://github.com/widia1606) | Order tracking, operasi pesanan, kode tiket |
+| Hafiz | [@Hafiz-120](https://github.com/Hafiz-120) | Dashboard owner, monitoring performa, checkout web |
+
+### AI Assistants
+
+Proyek ini juga dikembangkan dengan bantuan AI coding assistant:
+
+| Assistant | Pengembang | Peran |
+| :--- | :--- | :--- |
+| **Codex** | OpenAI | Implementasi fitur, refactor, dan perbaikan bug |
+| **Gemini** | Google | Analisis kode, dokumentasi, dan review implementasi |
+| **Claude** | Anthropic | Implementasi fitur, review kode, dan penyusunan dokumentasi |
+| **ChatGPT** | OpenAI | Diskusi desain, debugging, dan bantuan penulisan |
+
+> Catatan: daftar kontributor manusia mengikuti riwayat commit pada branch `pbl`. Grafik *Contributors* di sidebar GitHub hanya menampilkan akun yang memiliki commit, sehingga AI assistant didokumentasikan di sini secara manual.
