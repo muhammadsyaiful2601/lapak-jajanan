@@ -287,6 +287,10 @@ DROP POLICY IF EXISTS "public_read_categories" ON categories;
 DROP POLICY IF EXISTS "public_read_menus" ON menus;
 DROP POLICY IF EXISTS "public_read_toppings" ON menu_toppings;
 DROP POLICY IF EXISTS "public_read_shipping_rates" ON shipping_rates;
+DROP POLICY IF EXISTS "public_read_available_menus" ON menus;
+DROP POLICY IF EXISTS "public_read_all_menus" ON menus;
+DROP POLICY IF EXISTS "public_read_available_toppings" ON menu_toppings;
+DROP POLICY IF EXISTS "public_read_all_toppings" ON menu_toppings;
 DROP POLICY IF EXISTS "public_read_ojek" ON ojek_drivers;
 DROP POLICY IF EXISTS "public_read_orders" ON orders;
 DROP POLICY IF EXISTS "public_read_order_items" ON order_items;
@@ -312,14 +316,16 @@ DROP POLICY IF EXISTS "public_read_active_app_versions" ON app_versions;
 DROP POLICY IF EXISTS "admin_manage_app_versions" ON app_versions;
 
 -- Data yang memang diperlukan untuk menampilkan katalog publik.
+-- Menu & topping dibaca lengkap (termasuk yang habis) agar pelanggan melihat
+-- status "Stok habis" dan perubahan stok realtime tetap terkirim.
 CREATE POLICY "public_read_locations"
   ON locations FOR SELECT TO anon, authenticated USING (true);
 CREATE POLICY "public_read_categories"
   ON categories FOR SELECT TO anon, authenticated USING (true);
-CREATE POLICY "public_read_available_menus"
-  ON menus FOR SELECT TO anon, authenticated USING (is_available = true);
-CREATE POLICY "public_read_available_toppings"
-  ON menu_toppings FOR SELECT TO anon, authenticated USING (is_available = true);
+CREATE POLICY "public_read_all_menus"
+  ON menus FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "public_read_all_toppings"
+  ON menu_toppings FOR SELECT TO anon, authenticated USING (true);
 CREATE POLICY "public_read_active_shipping_rates"
   ON shipping_rates FOR SELECT TO anon, authenticated USING (is_active = true);
 CREATE POLICY "public_read_active_app_versions"
@@ -387,6 +393,24 @@ END $$;
 DO $$
 BEGIN
   ALTER PUBLICATION supabase_realtime ADD TABLE menus;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE menu_toppings;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE categories;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE shipping_rates;
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 

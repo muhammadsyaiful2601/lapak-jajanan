@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { MenuCard } from '../components/catalog/MenuCard'
 import { MenuDetailSheet } from '../components/catalog/MenuDetailSheet'
@@ -57,6 +57,7 @@ export function MenuPage() {
   const [loadError, setLoadError] = useState('')
   const { location: activeLocation, label: locationLabel } = useActiveLocation()
   const { addItem, totalQuantity, subtotal, syncWithCatalog } = useCart()
+  const connectedOnce = useRef(false)
 
   useEffect(() => {
     if (!supabase) return
@@ -98,6 +99,25 @@ export function MenuPage() {
     const client = supabase
     let active = true
 
+    const reloadAll = () => {
+      void Promise.all([
+        client.from('menus').select('*').order('name'),
+        client.from('categories').select('*').order('sort_order'),
+        client.from('menu_toppings').select('*'),
+      ]).then(([menuResult, categoryResult, toppingResult]) => {
+        if (!active) return
+        if (!menuResult.error) {
+          setMenus(((menuResult.data ?? []) as Menu[]).map(toCatalogMenu))
+        }
+        if (!categoryResult.error) {
+          setCategories((categoryResult.data ?? []) as Category[])
+        }
+        if (!toppingResult.error) {
+          setToppings((toppingResult.data ?? []) as Topping[])
+        }
+      })
+    }
+
     const suffix =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
@@ -132,7 +152,30 @@ export function MenuPage() {
             })
         },
       )
-      .subscribe()
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'categories' },
+        () => {
+          void client
+            .from('categories')
+            .select('*')
+            .order('sort_order')
+            .then(({ data, error }) => {
+              if (!active || error) return
+              setCategories((data ?? []) as Category[])
+            })
+        },
+      )
+      .subscribe((status) => {
+        if (status !== 'SUBSCRIBED') return
+        if (!connectedOnce.current) {
+          connectedOnce.current = true
+          return
+        }
+        // Koneksi pulih setelah terputus: muat ulang katalog agar stok/harga
+        // yang berubah saat offline tetap sinkron.
+        reloadAll()
+      })
 
     return () => {
       active = false
