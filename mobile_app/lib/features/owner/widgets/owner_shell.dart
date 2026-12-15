@@ -49,6 +49,11 @@ class OwnerShell extends StatelessWidget {
       icon: Icons.insights_rounded,
       path: '/owner/analytics',
     ),
+    (
+      label: 'Pengaturan Tempat',
+      icon: Icons.settings_outlined,
+      path: '/owner/settings',
+    ),
   ];
 
   @override

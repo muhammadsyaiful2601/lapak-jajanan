@@ -9,6 +9,7 @@ import 'package:lapak_jajanan/features/admin/orders_page.dart';
 import 'package:lapak_jajanan/features/admin/toppings_page.dart';
 import 'package:lapak_jajanan/features/auth/login_page.dart';
 import 'package:lapak_jajanan/features/owner/owner_dashboard_page.dart';
+import 'package:lapak_jajanan/features/owner/owner_locations_page.dart';
 import 'package:lapak_jajanan/features/pos/pos_page.dart';
 import 'package:lapak_jajanan/features/shared/widgets/app_shell.dart';
 import 'package:lapak_jajanan/core/auth/auth_service.dart';
@@ -103,6 +104,14 @@ final appRouter = GoRouter(
         GoRoute(
           path: '/owner/analytics',
           builder: (context, state) => const OwnerDashboardPage(),
+        ),
+        GoRoute(
+          path: '/owner/settings',
+          builder: (context, state) => const OwnerLocationsPage(),
+        ),
+        GoRoute(
+          path: '/owner/settings/locations',
+          builder: (context, state) => const OwnerLocationsPage(),
         ),
       ],
     ),

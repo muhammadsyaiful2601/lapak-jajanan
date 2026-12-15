@@ -50,14 +50,17 @@ class LocationSettings {
       };
 
   LocationSettings copyWith({
+    String? name,
+    String? address,
+    bool clearAddress = false,
     String? openTime,
     String? closeTime,
     bool? isOpen,
   }) {
     return LocationSettings(
       id: id,
-      name: name,
-      address: address,
+      name: name ?? this.name,
+      address: clearAddress ? null : address ?? this.address,
       openTime: openTime ?? this.openTime,
       closeTime: closeTime ?? this.closeTime,
       isOpen: isOpen ?? this.isOpen,
@@ -70,7 +73,7 @@ class LocationSettings {
         openClock: openTime,
         closeClock: closeTime,
         now: now,
-      );
+    );
 }
 
 /// Normalisasi nilai TIME Postgres (`09:00:00`) menjadi `HH:mm`.
