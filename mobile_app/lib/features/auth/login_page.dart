@@ -185,14 +185,19 @@ class _LoginFormState extends State<_LoginForm> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.storefront_outlined,
-                size: 40,
-                color: Color(0xFF8A4A2A),
+              Center(
+                child: Image.asset(
+                  'assets/icon/app_icon.png',
+                  key: const Key('login-logo'),
+                  width: 170,
+                  fit: BoxFit.contain,
+                  semanticLabel: 'Logo Lapak Jajanan',
+                ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
               Text(
                 'Masuk ke Portal',
+                textAlign: TextAlign.center,
                 style: theme.textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),
@@ -200,6 +205,7 @@ class _LoginFormState extends State<_LoginForm> {
               const SizedBox(height: 6),
               const Text(
                 'Gunakan akun kasir/admin yang dibuat di Supabase Auth.',
+                textAlign: TextAlign.center,
                 style: TextStyle(color: Color(0xFF81766D)),
               ),
               const SizedBox(height: 22),
@@ -296,13 +302,6 @@ class _LoginFormState extends State<_LoginForm> {
                   foregroundColor: Colors.white,
                 ),
               ),
-              const SizedBox(height: 16),
-              const Text(
-                'Belum punya akun? Minta admin membuatkan akun kasir melalui '
-                'Supabase Dashboard → Authentication → Users.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Color(0xFF81766D), fontSize: 12),
-              ),
             ],
           ),
         ),
@@ -332,20 +331,25 @@ class _PageChooser extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.storefront_outlined,
-              size: 40,
-              color: Color(0xFF8A4A2A),
+            Center(
+              child: Image.asset(
+                'assets/icon/app_icon.png',
+                width: 170,
+                fit: BoxFit.contain,
+                semanticLabel: 'Logo Lapak Jajanan',
+              ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 6),
             Text(
               'Pilih Halaman',
+              textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.headlineSmall
                   ?.copyWith(fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 6),
             const Text(
               'Pilih halaman yang ingin dilihat dalam mode demo.',
+              textAlign: TextAlign.center,
               style: TextStyle(color: Color(0xFF81766D)),
             ),
             const SizedBox(height: 24),
