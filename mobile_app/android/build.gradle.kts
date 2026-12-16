@@ -23,8 +23,8 @@ tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
 
-subprojects {
-    project.afterEvaluate {
+gradle.projectsEvaluated {
+    subprojects {
         tasks.matching { it.name.contains("lintVital", ignoreCase = true) }.configureEach {
             enabled = false
         }
