@@ -55,6 +55,11 @@ final appRouter = GoRouter(
           builder: (context, state) => const LocationsPage(),
         ),
         GoRoute(
+          path: '/admin/ojek',
+          builder: (context, state) =>
+              const LocationsPage(showOjekOnly: true),
+        ),
+        GoRoute(
           path: '/pos',
           builder: (context, state) => const PosPage(),
         ),

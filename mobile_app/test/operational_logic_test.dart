@@ -153,6 +153,29 @@ void main() {
     });
   });
 
+  group('validateDriverName / validateVehiclePlate (FR-A17)', () {
+    test('nama dan nomor kendaraan valid diterima', () {
+      expect(validateDriverName(' Pak Budi '), isNull);
+      expect(validateVehiclePlate('AB 1234 CD'), isNull);
+      expect(validateVehiclePlate('B-1234-CD'), isNull);
+    });
+
+    test('nama dan nomor kendaraan kosong atau terlalu panjang ditolak', () {
+      expect(validateDriverName(' '), isNotNull);
+      expect(validateDriverName('a' * 101), isNotNull);
+      expect(validateVehiclePlate(''), isNotNull);
+      expect(validateVehiclePlate('A1' * 16), isNotNull);
+    });
+
+    test(
+      'nomor kendaraan harus memiliki digit dan karakter yang diizinkan',
+      () {
+        expect(validateVehiclePlate('AB CD'), isNotNull);
+        expect(validateVehiclePlate('AB/1234'), isNotNull);
+      },
+    );
+  });
+
   group('validateShippingZone (FR-A17)', () {
     test('zona baru yang valid diterima', () {
       expect(

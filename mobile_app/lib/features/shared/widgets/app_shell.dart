@@ -39,6 +39,7 @@ class AppShell extends StatelessWidget {
       Icons.storefront_outlined,
       '/admin/locations',
     ),
+    _Destination('Manajemen Ojek', Icons.two_wheeler_outlined, '/admin/ojek'),
   ];
 
   static const _destinations = [
@@ -52,6 +53,7 @@ class AppShell extends StatelessWidget {
     _Destination('Menu', Icons.restaurant_menu_outlined, '/admin/menu'),
     _Destination('Pesanan', Icons.receipt_long_outlined, '/admin/orders'),
     _Destination('Kasir', Icons.point_of_sale_outlined, '/pos'),
+    _Destination('Ojek', Icons.two_wheeler_outlined, '/admin/ojek'),
   ];
 
   @override
@@ -125,9 +127,11 @@ class AppShell extends StatelessWidget {
                 padding: const EdgeInsets.only(right: 14),
                 child: Center(
                   child: AdminStatusPill(
-                    label: selectedPath == '/admin/locations'
-                        ? 'Lokasi'
-                        : 'Lokasi Utama',
+                    label: switch (selectedPath) {
+                      '/admin/locations' => 'Lokasi',
+                      '/admin/ojek' => 'Manajemen Ojek',
+                      _ => 'Lokasi Utama',
+                    },
                   ),
                 ),
               ),

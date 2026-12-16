@@ -15,55 +15,70 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// Halaman admin lokasi, tarif ongkir, dan ojek langganan (FR-A16, FR-A17).
 class LocationsPage extends ConsumerWidget {
-  const LocationsPage({super.key});
+  const LocationsPage({super.key, this.showOjekOnly = false});
+
+  final bool showOjekOnly;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final state = ref.watch(adminSettingsProvider);
 
-    return DefaultTabController(
-      length: 3,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Lokasi & Pengantaran', style: theme.textTheme.titleLarge),
-                const SizedBox(height: 4),
-                Text(
-                  'Atur jam operasional lokasi, tarif ongkir, dan status '
-                  'ojek langganan (FR-A16, FR-A17).',
-                  style: theme.textTheme.bodySmall,
-                ),
+    final tabContent = Expanded(
+      child: DefaultTabController(
+        length: 3,
+        child: Column(
+          children: [
+            TabBar(
+              labelColor: theme.colorScheme.primary,
+              unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
+              indicatorColor: theme.colorScheme.primary,
+              tabs: const [
+                Tab(icon: Icon(Icons.storefront_outlined), text: 'Lokasi'),
+                Tab(icon: Icon(Icons.local_shipping_outlined), text: 'Ongkir'),
+                Tab(icon: Icon(Icons.two_wheeler_outlined), text: 'Ojek'),
               ],
             ),
-          ),
-          if (state.loadError != null)
-            _LoadErrorBanner(
-              loadError: state.loadError!,
-              onRetry: () => ref.read(adminSettingsProvider.notifier).refresh(),
+            const Expanded(
+              child: TabBarView(
+                children: [_LocationsTab(), _RatesTab(), _OjekTab()],
+              ),
             ),
-          if (state.isLoading) const LinearProgressIndicator(),
-          TabBar(
-            labelColor: theme.colorScheme.primary,
-            unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
-            indicatorColor: theme.colorScheme.primary,
-            tabs: const [
-              Tab(icon: Icon(Icons.storefront_outlined), text: 'Lokasi'),
-              Tab(icon: Icon(Icons.local_shipping_outlined), text: 'Ongkir'),
-              Tab(icon: Icon(Icons.two_wheeler_outlined), text: 'Ojek'),
+          ],
+        ),
+      ),
+    );
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                showOjekOnly ? 'Manajemen Ojek' : 'Lokasi & Pengantaran',
+                style: theme.textTheme.titleLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                showOjekOnly
+                    ? 'Kelola data dan status ojek langganan.'
+                    : 'Atur jam operasional lokasi, tarif ongkir, dan status '
+                          'ojek langganan (FR-A16, FR-A17).',
+                style: theme.textTheme.bodySmall,
+              ),
             ],
           ),
-          const Expanded(
-            child: TabBarView(
-              children: [_LocationsTab(), _RatesTab(), _OjekTab()],
-            ),
+        ),
+        if (state.loadError != null)
+          _LoadErrorBanner(
+            loadError: state.loadError!,
+            onRetry: () => ref.read(adminSettingsProvider.notifier).refresh(),
           ),
-        ],
-      ),
+        if (state.isLoading) const LinearProgressIndicator(),
+        if (showOjekOnly) const Expanded(child: _OjekTab()) else tabContent,
+      ],
     );
   }
 }
@@ -127,7 +142,10 @@ class _LocationCard extends ConsumerWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text(location.name, style: theme.textTheme.titleMedium),
+                  child: Text(
+                    location.name,
+                    style: theme.textTheme.titleMedium,
+                  ),
                 ),
                 const SizedBox(width: 8),
                 _StatusChip(state: openState),
@@ -162,9 +180,14 @@ class _LocationCard extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Status aktif lokasi', style: theme.textTheme.titleSmall),
                       Text(
-                        location.isOpen ? 'Menerima pesanan' : 'Tidak menerima pesanan',
+                        'Status aktif lokasi',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      Text(
+                        location.isOpen
+                            ? 'Menerima pesanan'
+                            : 'Tidak menerima pesanan',
                         style: theme.textTheme.bodySmall,
                       ),
                     ],
@@ -206,6 +229,28 @@ class _LocationCard extends ConsumerWidget {
   }
 }
 
+class _DriverDetailRow extends StatelessWidget {
+  const _DriverDetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 2),
+          Text(value, style: Theme.of(context).textTheme.bodyMedium),
+        ],
+      ),
+    );
+  }
+}
+
 class _StatusChip extends StatelessWidget {
   const _StatusChip({required this.state});
 
@@ -217,11 +262,14 @@ class _StatusChip extends StatelessWidget {
     final (Color background, Color foreground) = switch (state) {
       LocationOpenState.open => (Colors.green.shade700, Colors.white),
       LocationOpenState.beforeOpening => (Colors.amber.shade800, Colors.white),
-      LocationOpenState.closedForToday => (Colors.blueGrey.shade400, Colors.white),
+      LocationOpenState.closedForToday => (
+        Colors.blueGrey.shade400,
+        Colors.white,
+      ),
       LocationOpenState.disabled => (
-          theme.colorScheme.surfaceContainerHighest,
-          theme.colorScheme.onSurfaceVariant,
-        ),
+        theme.colorScheme.surfaceContainerHighest,
+        theme.colorScheme.onSurfaceVariant,
+      ),
     };
 
     return Container(
@@ -260,7 +308,10 @@ class _RatesTab extends ConsumerWidget {
         Row(
           children: [
             Expanded(
-              child: Text('Zona & Tarif Ongkir', style: theme.textTheme.titleMedium),
+              child: Text(
+                'Zona & Tarif Ongkir',
+                style: theme.textTheme.titleMedium,
+              ),
             ),
             FilledButton.icon(
               onPressed: () => _rateDialog(context, ref),
@@ -342,8 +393,9 @@ class _RateCard extends ConsumerWidget {
                 ref,
                 subject: 'zona "${rate.zoneName}"',
                 detail: 'Zona ini akan dihapus dari daftar tarif ongkir.',
-                action: () =>
-                    ref.read(adminSettingsProvider.notifier).deleteRate(rate.id),
+                action: () => ref
+                    .read(adminSettingsProvider.notifier)
+                    .deleteRate(rate.id),
                 successMessage: 'Zona ongkir dihapus.',
               ),
             ),
@@ -433,6 +485,39 @@ class _OjekCard extends ConsumerWidget {
     final contact = driver.vehiclePlate == null
         ? driver.whatsappNumber
         : '${driver.whatsappNumber} • ${driver.vehiclePlate}';
+    final actions = <Widget>[
+      OutlinedButton.icon(
+        onPressed: () => _openWhatsApp(context),
+        icon: const Icon(Icons.chat_outlined, size: 18),
+        label: const Text('Chat WA'),
+      ),
+      IconButton(
+        key: Key('ojek-detail-${driver.id}'),
+        tooltip: 'Detail ojek',
+        onPressed: () => _showDriverDetails(context),
+        icon: const Icon(Icons.info_outline),
+      ),
+      IconButton(
+        tooltip: 'Edit ojek',
+        icon: const Icon(Icons.edit_outlined),
+        onPressed: () => _ojekDialog(context, ref, existing: driver),
+      ),
+      IconButton(
+        tooltip: 'Hapus ojek',
+        icon: const Icon(Icons.delete_outline),
+        onPressed: () => _confirmDelete(
+          context,
+          ref,
+          subject: 'ojek "${driver.name}"',
+          detail:
+              'Ojek dihapus dari daftar langganan. '
+              'Pesanan lama tetap tersimpan.',
+          action: () =>
+              ref.read(adminSettingsProvider.notifier).deleteDriver(driver.id),
+          successMessage: 'Ojek dihapus dari daftar.',
+        ),
+      ),
+    ];
 
     return Card(
       child: Padding(
@@ -471,38 +556,69 @@ class _OjekCard extends ConsumerWidget {
               value: driver.isOnline,
               onChanged: (_) => _toggleOnline(context, ref),
             ),
-            Row(
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () => _openWhatsApp(context),
-                  icon: const Icon(Icons.chat_outlined, size: 18),
-                  label: const Text('Chat WA'),
-                ),
-                const Spacer(),
-                IconButton(
-                  tooltip: 'Edit ojek',
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: () => _ojekDialog(context, ref, existing: driver),
-                ),
-                IconButton(
-                  tooltip: 'Hapus ojek',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => _confirmDelete(
-                    context,
-                    ref,
-                    subject: 'ojek "${driver.name}"',
-                    detail: 'Ojek dihapus dari daftar langganan. '
-                        'Pesanan lama tetap tersimpan.',
-                    action: () => ref
-                        .read(adminSettingsProvider.notifier)
-                        .deleteDriver(driver.id),
-                    successMessage: 'Ojek dihapus dari daftar.',
-                  ),
-                ),
-              ],
+            LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth < 360) {
+                  return Wrap(spacing: 4, runSpacing: 4, children: actions);
+                }
+                return Row(
+                  children: [
+                    actions[0],
+                    actions[1],
+                    const Spacer(),
+                    actions[2],
+                    actions[3],
+                  ],
+                );
+              },
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  void _showDriverDetails(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Detail Ojek'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _DriverDetailRow(label: 'Nama', value: driver.name),
+            _DriverDetailRow(
+              label: 'Nomor WhatsApp',
+              value: driver.whatsappNumber,
+            ),
+            _DriverDetailRow(
+              label: 'Nomor kendaraan',
+              value: driver.vehiclePlate?.isNotEmpty == true
+                  ? driver.vehiclePlate!
+                  : 'Belum diisi',
+            ),
+            _DriverDetailRow(
+              label: 'Status online',
+              value: driver.isOnline ? 'Online' : 'Offline',
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Row(
+                children: [
+                  const Expanded(child: Text('Ketersediaan')),
+                  _AvailabilityChip(availability: driver.availability),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Tutup'),
+          ),
+        ],
       ),
     );
   }
@@ -535,7 +651,8 @@ class _OjekCard extends ConsumerWidget {
         _showMessage(context, 'Tidak dapat membuka WhatsApp.');
       }
     } catch (_) {
-      if (context.mounted) _showMessage(context, 'Tidak dapat membuka WhatsApp.');
+      if (context.mounted)
+        _showMessage(context, 'Tidak dapat membuka WhatsApp.');
     }
   }
 }
@@ -552,9 +669,9 @@ class _AvailabilityChip extends StatelessWidget {
       OjekAvailability.ready => (Colors.green.shade700, Colors.white),
       OjekAvailability.busy => (Colors.orange.shade800, Colors.white),
       OjekAvailability.offline => (
-          theme.colorScheme.surfaceContainerHighest,
-          theme.colorScheme.onSurfaceVariant,
-        ),
+        theme.colorScheme.surfaceContainerHighest,
+        theme.colorScheme.onSurfaceVariant,
+      ),
     };
 
     return Container(
@@ -652,7 +769,9 @@ Future<void> _editHoursDialog(
   if (confirmed != true || !context.mounted) return;
 
   try {
-    await ref.read(adminSettingsProvider.notifier).updateLocationHours(
+    await ref
+        .read(adminSettingsProvider.notifier)
+        .updateLocationHours(
           location.id,
           openTime: _clockOf(open),
           closeTime: _clockOf(close),
@@ -688,7 +807,10 @@ class _TimeTile extends StatelessWidget {
         style: Theme.of(context).textTheme.titleMedium,
       ),
       onTap: () async {
-        final picked = await showTimePicker(context: context, initialTime: time);
+        final picked = await showTimePicker(
+          context: context,
+          initialTime: time,
+        );
         if (picked != null) onChanged(picked);
       },
     );
@@ -756,7 +878,8 @@ Future<void> _rateDialog(
                       'Zona nonaktif tidak muncul di checkout web',
                     ),
                     value: isActive,
-                    onChanged: (value) => setDialogState(() => isActive = value),
+                    onChanged: (value) =>
+                        setDialogState(() => isActive = value),
                   ),
                   if (errorText.isNotEmpty)
                     Padding(
@@ -808,7 +931,9 @@ Future<void> _rateDialog(
 
   final fee = double.tryParse(feeText) ?? existing?.fee ?? 0;
   try {
-    await ref.read(adminSettingsProvider.notifier).saveRate(
+    await ref
+        .read(adminSettingsProvider.notifier)
+        .saveRate(
           id: existing?.id,
           zoneName: zoneName,
           fee: fee,
@@ -826,121 +951,171 @@ Future<void> _ojekDialog(
   WidgetRef ref, {
   OjekDriverSetting? existing,
 }) async {
-  final nameController = TextEditingController(text: existing?.name);
-  final waController = TextEditingController(text: existing?.whatsappNumber);
-  final plateController = TextEditingController(text: existing?.vehiclePlate);
-  var isOnline = existing?.isOnline ?? false;
-  var errorText = '';
-
-  final confirmed = await showDialog<bool>(
+  final formData = await showDialog<_OjekFormData>(
     context: context,
-    builder: (dialogContext) {
-      return StatefulBuilder(
-        builder: (dialogContext, setDialogState) {
-          final theme = Theme.of(dialogContext);
-          return AlertDialog(
-            title: Text(existing == null ? 'Tambah Ojek' : 'Edit Ojek'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: nameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Nama ojek',
-                      hintText: 'Contoh: Pak Budi',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: waController,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Nomor WhatsApp',
-                      hintText: '6281234567890',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: plateController,
-                    decoration: const InputDecoration(
-                      labelText: 'Plat nomor (opsional)',
-                      hintText: 'AB 1234 CD',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Online'),
-                    subtitle: const Text('Menerima penugasan pengantaran'),
-                    value: isOnline,
-                    onChanged: (value) => setDialogState(() => isOnline = value),
-                  ),
-                  if (errorText.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        errorText,
-                        style: TextStyle(
-                          color: theme.colorScheme.error,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('Batal'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  final name = nameController.text.trim();
-                  if (name.isEmpty) {
-                    setDialogState(() => errorText = 'Nama ojek wajib diisi.');
-                    return;
-                  }
-                  final waError = validateWhatsappNumber(waController.text);
-                  if (waError != null) {
-                    setDialogState(() => errorText = waError);
-                    return;
-                  }
-                  Navigator.of(dialogContext).pop(true);
-                },
-                child: const Text('Simpan'),
-              ),
-            ],
-          );
-        },
-      );
-    },
+    builder: (_) => _OjekFormDialog(existing: existing),
   );
 
-  final name = nameController.text.trim();
-  final whatsappNumber = normalizeWhatsappNumber(waController.text);
-  final plate = plateController.text.trim();
-  nameController.dispose();
-  waController.dispose();
-  plateController.dispose();
-
-  if (confirmed != true || !context.mounted) return;
+  if (formData == null || !context.mounted) return;
 
   try {
-    await ref.read(adminSettingsProvider.notifier).saveDriver(
+    await ref
+        .read(adminSettingsProvider.notifier)
+        .saveDriver(
           id: existing?.id,
-          name: name,
-          whatsappNumber: whatsappNumber,
-          vehiclePlate: plate.isEmpty ? null : plate,
-          isOnline: isOnline,
+          name: formData.name,
+          whatsappNumber: formData.whatsappNumber,
+          vehiclePlate: formData.vehiclePlate,
+          isOnline: formData.isOnline,
         );
     if (context.mounted) _showMessage(context, 'Data ojek tersimpan.');
   } catch (error) {
     if (context.mounted) _showMessage(context, 'Gagal menyimpan: $error');
+  }
+}
+
+typedef _OjekFormData = ({
+  String name,
+  String whatsappNumber,
+  String vehiclePlate,
+  bool isOnline,
+});
+
+class _OjekFormDialog extends StatefulWidget {
+  const _OjekFormDialog({this.existing});
+
+  final OjekDriverSetting? existing;
+
+  @override
+  State<_OjekFormDialog> createState() => _OjekFormDialogState();
+}
+
+class _OjekFormDialogState extends State<_OjekFormDialog> {
+  late final TextEditingController _nameController;
+  late final TextEditingController _waController;
+  late final TextEditingController _plateController;
+  late bool _isOnline;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.existing?.name);
+    _waController = TextEditingController(
+      text: widget.existing?.whatsappNumber,
+    );
+    _plateController = TextEditingController(
+      text: widget.existing?.vehiclePlate,
+    );
+    _isOnline = widget.existing?.isOnline ?? false;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _waController.dispose();
+    _plateController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _nameController.text.trim();
+    final nameError = validateDriverName(name);
+    if (nameError != null) {
+      setState(() => _errorText = nameError);
+      return;
+    }
+
+    final waError = validateWhatsappNumber(_waController.text);
+    if (waError != null) {
+      setState(() => _errorText = waError);
+      return;
+    }
+
+    final vehiclePlate = _plateController.text.trim();
+    final vehicleError = validateVehiclePlate(vehiclePlate);
+    if (vehicleError != null) {
+      setState(() => _errorText = vehicleError);
+      return;
+    }
+
+    Navigator.of(context).pop((
+      name: name,
+      whatsappNumber: normalizeWhatsappNumber(_waController.text),
+      vehiclePlate: vehiclePlate,
+      isOnline: _isOnline,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: Text(widget.existing == null ? 'Tambah Ojek' : 'Edit Ojek'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _nameController,
+              maxLength: 100,
+              decoration: const InputDecoration(
+                labelText: 'Nama ojek',
+                hintText: 'Contoh: Pak Budi',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _waController,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Nomor WhatsApp',
+                hintText: '6281234567890',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _plateController,
+              maxLength: 30,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'Nomor kendaraan',
+                hintText: 'AB 1234 CD',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Online'),
+              subtitle: const Text('Menerima penugasan pengantaran'),
+              value: _isOnline,
+              onChanged: (value) => setState(() => _isOnline = value),
+            ),
+            if (_errorText != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _errorText!,
+                  style: TextStyle(
+                    color: theme.colorScheme.error,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Simpan')),
+      ],
+    );
   }
 }
 
@@ -1005,7 +1180,10 @@ class _LoadErrorBanner extends StatelessWidget {
         padding: const EdgeInsets.only(left: 16, top: 4, bottom: 4, right: 4),
         child: Row(
           children: [
-            Icon(Icons.cloud_off_outlined, color: theme.colorScheme.onErrorContainer),
+            Icon(
+              Icons.cloud_off_outlined,
+              color: theme.colorScheme.onErrorContainer,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Text(

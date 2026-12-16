@@ -97,6 +97,13 @@ String normalizeWhatsappNumber(String raw) {
   return cleaned;
 }
 
+String? validateDriverName(String raw) {
+  final name = raw.trim();
+  if (name.isEmpty) return 'Nama ojek wajib diisi.';
+  if (name.length > 100) return 'Nama ojek maksimal 100 karakter.';
+  return null;
+}
+
 /// Validasi nomor WA ojek sesuai format PRD `628...` (FR-A17).
 /// Mengembalikan pesan error, atau `null` bila valid.
 String? validateWhatsappNumber(String raw) {
@@ -110,6 +117,16 @@ String? validateWhatsappNumber(String raw) {
   }
   if (cleaned.length < 11 || cleaned.length > 15) {
     return 'Panjang nomor harus 11–15 digit (awalan 628).';
+  }
+  return null;
+}
+
+String? validateVehiclePlate(String raw) {
+  final plate = raw.trim();
+  if (plate.isEmpty) return 'Nomor kendaraan wajib diisi.';
+  if (plate.length > 30) return 'Nomor kendaraan maksimal 30 karakter.';
+  if (!RegExp(r'^(?=.*\d)[A-Za-z0-9][A-Za-z0-9 -]*$').hasMatch(plate)) {
+    return 'Nomor kendaraan hanya boleh berisi huruf, angka, spasi, atau tanda hubung.';
   }
   return null;
 }
