@@ -1,0 +1,119 @@
+## Logika Web Pelanggan (Load Menu/Topping Realtime, Keranjang & GPS Delivery)
+
+Pekerjaan ini berfokus pada pengembangan logika Web Pelanggan aplikasi Lapak Jajanan. Pengembangan mencakup integrasi data menu dan topping dari Supabase, pembaruan katalog secara realtime, pengelolaan keranjang belanja, perhitungan harga, serta pengelolaan lokasi pelanggan untuk kebutuhan pengantaran. Selain itu, dilakukan integrasi frontend dengan Supabase Edge Functions untuk mendukung proses pembuatan, pelacakan, dan pengambilan riwayat pesanan.
+
+### 1. Pengambilan Data Menu dan Kategori
+- Mengintegrasikan halaman katalog pelanggan dengan database Supabase.
+- Mengambil data menu dari tabel `menus`.
+- Mengambil data kategori dari tabel `categories`.
+- Mengolah dan menampilkan menu berdasarkan kategori.
+- Mengambil informasi nama, deskripsi, harga, gambar, dan status ketersediaan menu.
+- Menyesuaikan tampilan katalog berdasarkan data yang tersedia di database.
+- Menangani kondisi loading, data kosong, dan kegagalan pengambilan data.
+
+### 2. Pengambilan Data Topping
+- Mengambil data topping dari tabel `menu_toppings`.
+- Menghubungkan data topping dengan menu yang sesuai.
+- Mengolah informasi nama dan harga tambahan topping.
+- Menampilkan pilihan topping pada detail menu.
+- Menyesuaikan pilihan topping berdasarkan ketersediaannya.
+
+### 3. Integrasi Supabase Realtime
+- Mengintegrasikan Supabase Realtime untuk memantau perubahan data katalog.
+- Menghubungkan subscription dengan data menu, kategori, dan topping.
+- Memperbarui informasi katalog ketika terjadi perubahan data pada database.
+- Menyesuaikan tampilan ketersediaan menu dan topping berdasarkan perubahan terbaru.
+- Mengelola subscription dan pembersihan channel ketika komponen tidak lagi digunakan.
+
+### 4. Pengembangan Logika Detail Menu
+- Mengembangkan proses pemilihan menu sebelum dimasukkan ke keranjang.
+- Mengelola pilihan varian menu Reguler dan Jumbo sesuai aturan harga.
+- Mengelola pilihan topping berdasarkan menu yang dipilih.
+- Mengatur jumlah pesanan.
+- Menghitung harga menu berdasarkan varian dan topping.
+- Menghitung subtotal berdasarkan jumlah pesanan.
+- Menyesuaikan pilihan berdasarkan ketersediaan menu dan topping.
+
+### 5. Pengembangan Keranjang Belanja
+- Mengembangkan pengelolaan keranjang menggunakan React Context dan reducer.
+- Membuat fungsi penambahan menu ke keranjang.
+- Menyimpan informasi menu, varian, topping, jumlah, dan harga setiap item.
+- Mengatur penggabungan item berdasarkan kombinasi pilihan yang sama.
+- Mengelola penambahan dan pengurangan kuantitas.
+- Mengembangkan fungsi penghapusan item.
+- Menghitung ulang subtotal ketika isi keranjang berubah.
+- Mengelola kondisi keranjang kosong dan keranjang berisi pesanan.
+- Menggunakan localStorage untuk mempertahankan data keranjang ketika halaman dimuat ulang.
+
+### 6. Pengembangan Perhitungan Harga
+- Mengembangkan fungsi perhitungan harga pada keranjang.
+- Menghitung harga berdasarkan varian menu.
+- Menghitung tambahan harga topping.
+- Menghitung subtotal seluruh item.
+- Mengintegrasikan perhitungan PB1 sebesar 10%.
+- Mengambil biaya pengiriman berdasarkan data tarif pada database.
+- Menyesuaikan biaya pengiriman berdasarkan jenis pesanan Delivery atau Pickup.
+- Menggunakan perhitungan ulang di backend berdasarkan data database saat pesanan dibuat.
+
+### 7. Integrasi GPS dan Pengelolaan Alamat Delivery
+- Mengintegrasikan Geolocation API pada browser.
+- Mengembangkan permintaan izin akses lokasi kepada pelanggan.
+- Mengambil koordinat latitude dan longitude dari perangkat pelanggan.
+- Mengelola koordinat sebagai informasi pendukung alamat pengantaran.
+- Menangani kondisi ketika izin lokasi diberikan maupun ditolak.
+- Menangani kondisi perangkat atau browser tidak mendukung Geolocation.
+- Menangani kegagalan pengambilan lokasi dan timeout.
+- Menyediakan alternatif pengisian alamat secara manual.
+- Mengelola informasi alamat dan koordinat untuk proses checkout.
+- Menyiapkan informasi koordinat yang dapat digunakan untuk tautan Google Maps.
+
+### 8. Integrasi Checkout dengan Supabase
+- Mengintegrasikan halaman checkout dengan Supabase Edge Function `create-order`.
+- Menyiapkan data pelanggan, nomor WhatsApp, jenis pesanan, alamat, koordinat, dan detail item.
+- Mengirimkan data pesanan dari frontend ke backend.
+- Mengintegrasikan proses checkout dengan validasi backend.
+- Menggunakan mekanisme idempotency untuk mencegah pembuatan pesanan ganda akibat permintaan berulang.
+- Menyesuaikan penanganan respons berhasil dan kegagalan pembuatan pesanan.
+
+### 9. Integrasi Pelacakan Pesanan
+- Mengintegrasikan halaman pelacakan dengan Edge Function `track-order`.
+- Menggunakan kode tiket dan nomor WhatsApp untuk mencari pesanan.
+- Mengambil informasi pesanan berdasarkan data pelanggan.
+- Menangani kondisi pesanan ditemukan maupun tidak ditemukan.
+- Menampilkan informasi pesanan berdasarkan respons backend.
+
+### 10. Integrasi Riwayat Pesanan
+- Mengintegrasikan halaman riwayat pesanan dengan Edge Function `customer-order-history`.
+- Mengambil riwayat pesanan berdasarkan nomor WhatsApp.
+- Menggunakan pagination untuk pengambilan data secara bertahap.
+- Mengatur batas jumlah data yang ditampilkan dalam satu halaman.
+- Menangani kondisi ketika riwayat pesanan kosong atau tidak ditemukan.
+
+### 11. Validasi dan Penanganan Kesalahan
+- Memvalidasi data keranjang sebelum checkout.
+- Menangani data pesanan yang tidak lengkap.
+- Menangani kegagalan komunikasi dengan Supabase.
+- Menyesuaikan penanganan respons validasi dari backend.
+- Menangani kondisi pesanan tidak ditemukan.
+- Mengintegrasikan mekanisme idempotency dan rate limit pada layanan backend terkait proses pesanan.
+
+### 12. Pengujian dan Pemeriksaan Fungsional
+- Menjalankan pemeriksaan kode frontend menggunakan ESLint.
+- Menjalankan build aplikasi untuk memeriksa keberhasilan kompilasi.
+- Menjalankan unit test yang tersedia.
+- Memeriksa pengambilan data menu, kategori, dan topping.
+- Memeriksa koneksi Supabase Realtime.
+- Memeriksa respons layanan pembuatan pesanan.
+- Memeriksa respons layanan pelacakan dan riwayat pesanan.
+- Memeriksa akses data berdasarkan kebijakan keamanan database.
+- Memeriksa integrasi frontend dan backend.
+
+### Hasil Pekerjaan
+
+Pengembangan menghasilkan fungsionalitas Web Pelanggan yang terintegrasi dengan Supabase, meliputi pengambilan data menu dan topping, pembaruan katalog secara realtime, pengelolaan keranjang belanja, penyimpanan keranjang menggunakan localStorage, perhitungan harga, serta pengelolaan lokasi pelanggan melalui GPS dan alamat manual.
+
+Selain itu, Web Pelanggan telah diintegrasikan dengan layanan backend untuk mendukung pembuatan pesanan, pelacakan pesanan, dan pengambilan riwayat pesanan.
+
+Pemeriksaan kualitas kode yang tercatat menunjukkan ESLint berhasil tanpa peringatan maupun kesalahan, proses build berhasil, dan pengujian unit pada tahap pengembangan sebelumnya memperoleh hasil 8 dari 8 pengujian lulus.
+
+Catatan pengujian: Pengujian GPS melalui Chrome DevTools belum berhasil dilakukan karena kendala koneksi Chrome DevTools. Dengan demikian, pengujian GPS tersebut belum dapat dinyatakan berhasil.
