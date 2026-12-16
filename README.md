@@ -107,7 +107,7 @@ git push -u origin pbl
 
 ## Kontributor
 
-Terima kasih kepada seluruh anggota **Tim Warung Ceria** yang telah mengerjakan proyek ini:
+Terima kasih kepada seluruh anggota **TIM LAPAK JAJANAN** yang telah mengerjakan proyek ini:
 
 | Kontributor | GitHub | Fokus kontribusi |
 | :--- | :--- | :--- |
