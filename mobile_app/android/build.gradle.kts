@@ -24,7 +24,9 @@ tasks.register<Delete>("clean") {
 }
 
 subprojects {
-    tasks.matching { it.name.contains("lintVital", ignoreCase = true) }.configureEach {
-        enabled = false
+    project.afterEvaluate {
+        tasks.matching { it.name.contains("lintVital", ignoreCase = true) }.configureEach {
+            enabled = false
+        }
     }
 }
