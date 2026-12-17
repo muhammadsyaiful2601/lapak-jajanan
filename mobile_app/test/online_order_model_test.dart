@@ -114,6 +114,7 @@ void main() {
       'customer_name': 'Pelanggan Supabase',
       'customer_whatsapp': '6281234567890',
       'order_type': 'DELIVERY',
+      'ojek_id': 'ojek-1',
       'delivery_address': 'Jl. Contoh No. 12',
       'subtotal_amount': '47000.00',
       'shipping_fee': '10000.00',
@@ -141,6 +142,7 @@ void main() {
     expect(order.orderNumber, '#TKT-101');
     expect(order.customerName, 'Pelanggan Supabase');
     expect(order.type, OnlineOrderType.delivery);
+    expect(order.assignedDriverId, 'ojek-1');
     expect(order.paymentLabel, 'QRIS • Lunas');
     expect(order.status, OnlineOrderStatus.diproses);
     expect(order.subtotalMenu, 47000);

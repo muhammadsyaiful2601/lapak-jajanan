@@ -150,6 +150,7 @@ class OnlineOrder {
     required this.timestamps,
     this.pb1Amount,
     this.totalAmount,
+    this.assignedDriverId,
     this.address,
     this.driverNote,
     this.distanceKm,
@@ -172,6 +173,7 @@ class OnlineOrder {
   final int deliveryFee;
   final int? pb1Amount;
   final int? totalAmount;
+  final String? assignedDriverId;
   final OnlinePaymentMethod paymentMethod;
   final OnlinePaymentStatus paymentStatus;
   final OnlineOrderStatus status;
@@ -257,6 +259,7 @@ class OnlineOrder {
       deliveryFee: deliveryFee,
       pb1Amount: pb1Amount,
       totalAmount: totalAmount,
+      assignedDriverId: assignedDriverId,
       paymentMethod: paymentMethod,
       paymentStatus: paymentStatus,
       status: nextStatus,
@@ -290,6 +293,7 @@ class OnlineOrder {
       deliveryFee: _requiredInt(map, 'shipping_fee'),
       pb1Amount: _requiredInt(map, 'pb1_amount'),
       totalAmount: _requiredInt(map, 'total_amount'),
+      assignedDriverId: map['ojek_id'] as String?,
       paymentMethod: _parsePaymentMethod(
         _requiredString(map, 'payment_method'),
       ),

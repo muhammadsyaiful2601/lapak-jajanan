@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lapak_jajanan/data/models/admin_settings.dart';
 import 'package:lapak_jajanan/features/admin/models/online_order_model.dart';
 import 'package:lapak_jajanan/features/admin/orders_page.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,7 +13,12 @@ void main() {
     _setLargeViewport(tester);
     final completer = Completer<List<OnlineOrder>>();
     await tester.pumpWidget(
-      MaterialApp(home: OrdersPage(loadOrders: () => completer.future)),
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () => completer.future,
+          loadDrivers: () async => const [],
+        ),
+      ),
     );
 
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
@@ -27,7 +33,12 @@ void main() {
   testWidgets('remote loader handles empty state', (tester) async {
     _setLargeViewport(tester);
     await tester.pumpWidget(
-      MaterialApp(home: OrdersPage(loadOrders: () async => const [])),
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => const [],
+          loadDrivers: () async => const [],
+        ),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -48,6 +59,7 @@ void main() {
               }
               return [_remoteOrder()];
             },
+            loadDrivers: () async => const [],
           ),
         ),
       ),
@@ -59,6 +71,102 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('#TKT-101'), findsOneWidget);
+  });
+
+  testWidgets('delivery detail selects only online and available ojek', (
+    tester,
+  ) async {
+    _setLargeViewport(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => [_remoteOrder()],
+          loadDrivers: () async => _driverChoices(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('order-detail-#TKT-101')));
+    await tester.pumpAndSettle();
+
+    final selector = find.byKey(const Key('order-driver-select'));
+    expect(selector, findsOneWidget);
+    expect(
+      tester.widget<DropdownButtonFormField<String>>(selector).initialValue,
+      isNull,
+    );
+
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD'),
+      findsOneWidget,
+    );
+    expect(find.text('Ojek Offline • 6289876543210'), findsNothing);
+    expect(find.text('Ojek Sibuk • 6289876543210'), findsNothing);
+
+    await tester.tap(find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Nama Ojek'), findsOneWidget);
+    expect(find.text('Ojek Tersedia'), findsWidgets);
+    expect(find.text('Pilihan belum disimpan ke pesanan.'), findsOneWidget);
+  });
+
+  testWidgets('pickup detail does not show ojek selection', (tester) async {
+    _setLargeViewport(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => [_remoteOrder(type: OnlineOrderType.pickup)],
+          loadDrivers: () async => _driverChoices(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('order-detail-#TKT-101')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('order-driver-select')), findsNothing);
+    expect(find.text('Pemilihan Ojek'), findsNothing);
+  });
+
+  testWidgets('delivery detail handles no available ojek', (tester) async {
+    _setLargeViewport(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => [_remoteOrder()],
+          loadDrivers: () async => [
+            _driver(
+              id: 'offline',
+              name: 'Ojek Offline',
+              isOnline: false,
+              isBusy: false,
+            ),
+            _driver(
+              id: 'busy',
+              name: 'Ojek Sibuk',
+              isOnline: true,
+              isBusy: true,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('order-detail-#TKT-101')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('order-driver-select')), findsNothing);
+    expect(
+      find.text('Tidak ada ojek online yang tersedia saat ini.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('online orders dashboard filters its live table by search', (
@@ -267,11 +375,11 @@ void _setLargeViewport(WidgetTester tester) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-OnlineOrder _remoteOrder() => OnlineOrder(
+OnlineOrder _remoteOrder({OnlineOrderType? type}) => OnlineOrder(
   orderNumber: '#TKT-101',
   customerName: 'Pelanggan Supabase',
   whatsappNumber: '6281234567890',
-  type: OnlineOrderType.delivery,
+  type: type ?? OnlineOrderType.delivery,
   address: 'Jl. Contoh No. 12',
   items: const [
     OnlineOrderItem(
@@ -294,4 +402,31 @@ OnlineOrder _remoteOrder() => OnlineOrder(
     confirmedAt: DateTime.utc(2026, 12, 17, 10, 2),
     processedAt: DateTime.utc(2026, 12, 17, 10, 3),
   ),
+);
+
+List<OjekDriverSetting> _driverChoices() => [
+  _driver(
+    id: 'available',
+    name: 'Ojek Tersedia',
+    whatsappNumber: '6281234567890',
+    vehiclePlate: 'AB 1234 CD',
+  ),
+  _driver(id: 'offline', name: 'Ojek Offline', isOnline: false, isBusy: false),
+  _driver(id: 'busy', name: 'Ojek Sibuk', isOnline: true, isBusy: true),
+];
+
+OjekDriverSetting _driver({
+  required String id,
+  required String name,
+  String whatsappNumber = '6289876543210',
+  String? vehiclePlate,
+  bool isOnline = true,
+  bool isBusy = false,
+}) => OjekDriverSetting(
+  id: id,
+  name: name,
+  whatsappNumber: whatsappNumber,
+  vehiclePlate: vehiclePlate,
+  isOnline: isOnline,
+  isBusy: isBusy,
 );

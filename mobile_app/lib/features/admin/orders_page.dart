@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
 import 'package:lapak_jajanan/data/services/supabase_service.dart';
+import 'package:lapak_jajanan/data/models/admin_settings.dart';
 import 'package:lapak_jajanan/features/admin/models/online_order_model.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -25,9 +26,10 @@ enum _OrderTypeFilter { all, delivery, pickup }
 enum _PaymentFilter { all, qris, cash }
 
 class OrdersPage extends StatefulWidget {
-  const OrdersPage({super.key, this.loadOrders});
+  const OrdersPage({super.key, this.loadOrders, this.loadDrivers});
 
   final Future<List<OnlineOrder>> Function()? loadOrders;
+  final Future<List<OjekDriverSetting>> Function()? loadDrivers;
 
   @override
   State<OrdersPage> createState() => _OrdersPageState();
@@ -36,6 +38,7 @@ class OrdersPage extends StatefulWidget {
 class _OrdersPageState extends State<OrdersPage> {
   final TextEditingController _searchController = TextEditingController();
   List<OnlineOrder> _orders = const [];
+  List<OjekDriverSetting> _drivers = const [];
   late DateTime _lastRefreshedAt;
   Timer? _refreshTimer;
   OnlineOrderStatus? _statusFilter;
@@ -84,12 +87,19 @@ class _OrdersPageState extends State<OrdersPage> {
       _loadError = null;
     });
     try {
-      final orders = widget.loadOrders != null
-          ? await widget.loadOrders!()
-          : await _fetchSupabaseOrders();
+      final ordersFuture = widget.loadOrders != null
+          ? widget.loadOrders!()
+          : _fetchSupabaseOrders();
+      final driversFuture = widget.loadDrivers != null
+          ? widget.loadDrivers!()
+          : _fetchSupabaseDrivers();
+      final results = await Future.wait([ordersFuture, driversFuture]);
+      final orders = results[0] as List<OnlineOrder>;
+      final drivers = results[1] as List<OjekDriverSetting>;
       if (!mounted) return;
       setState(() {
         _orders = orders;
+        _drivers = drivers;
         _isLoading = false;
         _lastRefreshedAt = DateTime.now();
       });
@@ -116,6 +126,12 @@ class _OrdersPageState extends State<OrdersPage> {
     final rows = await SupabaseService(Supabase.instance.client)
         .fetchAdminOrders();
     return rows.map(OnlineOrder.fromMap).toList(growable: false);
+  }
+
+  Future<List<OjekDriverSetting>> _fetchSupabaseDrivers() async {
+    final rows = await SupabaseService(Supabase.instance.client)
+        .fetchOjekDrivers();
+    return rows.map(OjekDriverSetting.fromMap).toList(growable: false);
   }
 
   Future<void> _refreshNow() async {
@@ -196,7 +212,11 @@ class _OrdersPageState extends State<OrdersPage> {
       transitionDuration: const Duration(milliseconds: 280),
       pageBuilder: (context, animation, secondaryAnimation) => Align(
         alignment: Alignment.centerRight,
-        child: _OrderDetailDrawer(order: order, onOrderChanged: _updateOrder),
+        child: _OrderDetailDrawer(
+          order: order,
+          drivers: _drivers,
+          onOrderChanged: _updateOrder,
+        ),
       ),
       transitionBuilder: (context, animation, secondaryAnimation, child) {
         final curved = CurvedAnimation(
@@ -987,10 +1007,145 @@ class _OrdersLoadError extends StatelessWidget {
   }
 }
 
+class _OjekSelectionSection extends StatefulWidget {
+  const _OjekSelectionSection({
+    required this.drivers,
+    required this.assignedDriverId,
+  });
+
+  final List<OjekDriverSetting> drivers;
+  final String? assignedDriverId;
+
+  @override
+  State<_OjekSelectionSection> createState() => _OjekSelectionSectionState();
+}
+
+class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
+  String? _selectedDriverId;
+
+  @override
+  void initState() {
+    super.initState();
+    final assignedId = widget.assignedDriverId;
+    if (assignedId != null &&
+        _availableDrivers.any((driver) => driver.id == assignedId)) {
+      _selectedDriverId = assignedId;
+    }
+  }
+
+  List<OjekDriverSetting> get _availableDrivers => widget.drivers
+      .where((driver) => driver.isOnline && !driver.isBusy)
+      .toList(growable: false);
+
+  OjekDriverSetting? get _selectedDriver {
+    final id = _selectedDriverId;
+    if (id == null) return null;
+    for (final driver in _availableDrivers) {
+      if (driver.id == id) return driver;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final availableDrivers = _availableDrivers;
+    final assignedId = widget.assignedDriverId;
+    final assignedDriver = assignedId == null
+        ? null
+        : widget.drivers.where((driver) => driver.id == assignedId).firstOrNull;
+    final selectedDriver = _selectedDriver;
+
+    return _DetailSection(
+      title: 'Pemilihan Ojek',
+      children: [
+        const Text(
+          'Pilih ojek tersedia secara manual untuk pesanan DELIVERY.',
+          style: TextStyle(color: AdminColors.muted, fontSize: 12),
+        ),
+        const SizedBox(height: 10),
+        if (availableDrivers.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              'Tidak ada ojek online yang tersedia saat ini.',
+              style: TextStyle(
+                color: AdminColors.red,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          )
+        else
+          DropdownButtonFormField<String>(
+            key: const Key('order-driver-select'),
+            initialValue: _selectedDriverId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Ojek tersedia',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              for (final driver in availableDrivers)
+                DropdownMenuItem(
+                  value: driver.id,
+                  child: Text(
+                    '${driver.name} • ${driver.whatsappNumber}'
+                    '${driver.vehiclePlate == null ? '' : ' • ${driver.vehiclePlate}'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (value) => setState(() => _selectedDriverId = value),
+          ),
+        if (assignedId != null && assignedDriver == null)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'Ojek yang ditugaskan pada pesanan tidak ditemukan.',
+              style: TextStyle(color: AdminColors.red, fontSize: 12),
+            ),
+          )
+        else if (assignedId != null && assignedDriver != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              assignedDriver.isOnline && !assignedDriver.isBusy
+                  ? 'Ojek saat ini: ${assignedDriver.name}'
+                  : 'Ojek saat ini tidak tersedia untuk pemilihan baru.',
+              style: const TextStyle(color: AdminColors.muted, fontSize: 12),
+            ),
+          ),
+        if (selectedDriver != null) ...[
+          const SizedBox(height: 10),
+          _DetailLine(label: 'Nama Ojek', value: selectedDriver.name),
+          _DetailLine(
+            label: 'Nomor WhatsApp',
+            value: selectedDriver.whatsappNumber,
+          ),
+          _DetailLine(
+            label: 'Nomor kendaraan',
+            value: selectedDriver.vehiclePlate ?? 'Belum diisi',
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Pilihan belum disimpan ke pesanan.',
+            style: TextStyle(color: AdminColors.muted, fontSize: 11),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _OrderDetailDrawer extends StatefulWidget {
-  const _OrderDetailDrawer({required this.order, required this.onOrderChanged});
+  const _OrderDetailDrawer({
+    required this.order,
+    required this.drivers,
+    required this.onOrderChanged,
+  });
 
   final OnlineOrder order;
+  final List<OjekDriverSetting> drivers;
   final ValueChanged<OnlineOrder> onOrderChanged;
 
   @override
@@ -1125,6 +1280,13 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
                               const SizedBox(height: 16),
                               _buildCustomerSection(),
                               const SizedBox(height: 14),
+                              if (_order.type == OnlineOrderType.delivery) ...[
+                                _OjekSelectionSection(
+                                  drivers: widget.drivers,
+                                  assignedDriverId: _order.assignedDriverId,
+                                ),
+                                const SizedBox(height: 14),
+                              ],
                               _buildItemsSection(),
                               const SizedBox(height: 14),
                               _buildPaymentSection(),
