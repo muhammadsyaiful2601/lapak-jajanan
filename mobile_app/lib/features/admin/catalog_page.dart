@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/features/admin/menu_editor_dialog.dart';
 import 'package:lapak_jajanan/features/admin/menu_editor_models.dart';
@@ -300,6 +302,30 @@ class _CatalogPageState extends State<CatalogPage> {
     );
   }
 
+  /// Upload [imageBytes] ke Supabase Storage bucket `menu-images` dan
+  /// kembalikan URL publik-nya. Nama file menggunakan [menuId] agar tiap menu
+  /// hanya punya satu file (otomatis menimpa foto lama).
+  Future<String?> _uploadMenuImage(
+    String menuId,
+    Uint8List imageBytes,
+    String imageName,
+  ) async {
+    final client = Supabase.instance.client;
+    final ext = imageName.contains('.')
+        ? imageName.split('.').last.toLowerCase()
+        : 'jpg';
+    final path = 'menus/$menuId.$ext';
+    await client.storage.from('menu-images').uploadBinary(
+          path,
+          imageBytes,
+          fileOptions: FileOptions(
+            contentType: 'image/$ext',
+            upsert: true,
+          ),
+        );
+    return client.storage.from('menu-images').getPublicUrl(path);
+  }
+
   Future<void> _editMenu([MenuEntry? original]) async {
     final result = await showDialog<MenuEntry>(
       context: context,
@@ -320,6 +346,8 @@ class _CatalogPageState extends State<CatalogPage> {
       if (matchingCategories.isEmpty) {
         throw StateError('Kategori "${result.category}" tidak ditemukan.');
       }
+
+      // Simpan dulu tanpa image_url untuk mendapatkan ID menu.
       final payload = <String, dynamic>{
         'name': result.name,
         'description': result.description.isEmpty ? null : result.description,
@@ -336,6 +364,22 @@ class _CatalogPageState extends State<CatalogPage> {
                 .select('id')
                 .single();
       final menuId = (saved as Map)['id'].toString();
+
+      // Upload foto ke Storage dan simpan URL-nya ke kolom image_url.
+      if (result.imageBytes != null) {
+        final imageUrl = await _uploadMenuImage(
+          menuId,
+          result.imageBytes!,
+          result.imageName.isNotEmpty ? result.imageName : '$menuId.jpg',
+        );
+        if (imageUrl != null) {
+          await client
+              .from('menus')
+              .update({'image_url': imageUrl})
+              .eq('id', menuId);
+        }
+      }
+
       await client.from('menu_toppings').delete().eq('menu_id', menuId);
       if (result.addons.isNotEmpty) {
         await client.from('menu_toppings').insert([
