@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lapak_jajanan/core/logic/operational_logic.dart';
 import 'package:lapak_jajanan/data/models/admin_settings.dart';
 import 'package:lapak_jajanan/features/admin/admin_settings_controller.dart';
+import 'package:lapak_jajanan/features/shared/widgets/order_sound_settings_section.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -11,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 // Tab 1 "Lokasi" : jam buka/tutup + saklar status aktif per lokasi.
 // Tab 2 "Ongkir"  : CRUD zona/tarif ongkir + saklar Aktif (ditawarkan web).
 // Tab 3 "Ojek"   : CRUD ojek langganan + saklar Online/Offline + chat WA.
+// Tab 4 "Suara"  : suara notifikasi pesanan baru.
 // ============================================================================
 
 /// Halaman admin lokasi, tarif ongkir, dan ojek langganan (FR-A16, FR-A17).
@@ -21,9 +24,19 @@ class LocationsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final state = ref.watch(adminSettingsProvider);
+    final tabParam = GoRouter.maybeOf(context) == null
+        ? null
+        : GoRouterState.of(context).uri.queryParameters['tab'];
+    final initialTab = switch (tabParam) {
+      'ongkir' => 1,
+      'ojek' => 2,
+      'suara' => 3,
+      _ => 0,
+    };
 
     return DefaultTabController(
-      length: 3,
+      length: 4,
+      initialIndex: initialTab,
       child: Column(
         children: [
           Padding(
@@ -35,7 +48,7 @@ class LocationsPage extends ConsumerWidget {
                 const SizedBox(height: 4),
                 Text(
                   'Atur jam operasional lokasi, tarif ongkir, dan status '
-                  'ojek langganan (FR-A16, FR-A17).',
+                  'ojek langganan, serta suara notifikasi pesanan.',
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -55,11 +68,20 @@ class LocationsPage extends ConsumerWidget {
               Tab(icon: Icon(Icons.storefront_outlined), text: 'Lokasi'),
               Tab(icon: Icon(Icons.local_shipping_outlined), text: 'Ongkir'),
               Tab(icon: Icon(Icons.two_wheeler_outlined), text: 'Ojek'),
+              Tab(
+                icon: Icon(Icons.notifications_active_outlined),
+                text: 'Suara',
+              ),
             ],
           ),
           const Expanded(
             child: TabBarView(
-              children: [_LocationsTab(), _RatesTab(), _OjekTab()],
+              children: [
+                _LocationsTab(),
+                _RatesTab(),
+                _OjekTab(),
+                OrderSoundSettingsSection(),
+              ],
             ),
           ),
         ],

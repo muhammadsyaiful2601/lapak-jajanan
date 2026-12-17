@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import { Icon } from '../components/customer-ui'
@@ -88,6 +88,8 @@ export function PaymentPage() {
   const [pageError, setPageError] = useState('')
   const [simulating, setSimulating] = useState(false)
   const [now, setNow] = useState(() => Date.now())
+  // Ref menyimpan order_id setelah fetch pertama untuk filter Realtime.
+  const orderIdRef = useRef<string | null>(null)
 
   const load = useCallback(
     async (silent = false) => {

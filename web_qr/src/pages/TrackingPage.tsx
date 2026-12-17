@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../components/customer-ui'
 import { useToast } from '../components/useToast'
@@ -108,11 +108,14 @@ export function TrackingPage() {
   const [loading, setLoading] = useState(canLoadOrder)
   const [pageError, setPageError] = useState('')
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
+  const [realtime, setRealtime] = useState<RealtimeState>('connecting')
+  const orderIdRef = useRef<string | null>(null)
 
   const load = useCallback(
     async (silent = false) => {
       if (!supabase || !trackingToken) {
         setLoading(false)
+        setRealtime('offline')
         setPageError(
           supabase
             ? 'Token pelacakan pesanan tidak ditemukan pada tautan.'
@@ -127,6 +130,7 @@ export function TrackingPage() {
         setOrderItems(result.items)
         setPageError('')
         setLastUpdated(new Date())
+        orderIdRef.current = result.order.id
       } catch (caught) {
         if (!silent) {
           setPageError(
@@ -142,11 +146,50 @@ export function TrackingPage() {
     [trackingToken],
   )
 
+  // Fetch awal saat halaman dibuka.
   useEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect -- fetch awal saat halaman dibuka
+    // oxlint-disable-next-line react/set-state-in-effect
     void load()
   }, [load])
 
+  // Supabase Realtime — subscribe ke perubahan baris order setelah order_id diketahui.
+  useEffect(() => {
+    if (!supabase || !canLoadOrder) return
+    const client = supabase
+
+    const suffix =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+
+    const channel = client
+      .channel(`tracking-order-${suffix}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'orders',
+        },
+        (payload) => {
+          // Hanya reload bila baris yang berubah adalah pesanan yang sedang dilacak.
+          const changed = payload.new as { id?: string }
+          if (orderIdRef.current && changed?.id !== orderIdRef.current) return
+          void load(true)
+        },
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') setRealtime('live')
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT')
+          setRealtime('offline')
+      })
+
+    return () => {
+      void client.removeChannel(channel)
+    }
+  }, [canLoadOrder, load])
+
+  // Polling fallback tiap 8 detik bila realtime offline atau pesanan belum selesai.
   const orderStatus = order?.order_status
   useEffect(() => {
     if (!canLoadOrder || orderStatus === 'SELESAI') return
@@ -156,7 +199,7 @@ export function TrackingPage() {
     return () => window.clearInterval(timer)
   }, [canLoadOrder, orderStatus, load])
 
-  const currentIndex = order ? Math.max(0, STATUS_FLOW.indexOf(order.order_status)) : 0
+  const currentIndex = order ? Math.max(0, STATUS_FLOW.indexOf(order.order_status as OrderStatus)) : 0
   const displayTicket = order?.ticket_code || '-'
   const isPaid = order?.payment_status === 'PAID'
   const isExpired = order?.payment_status === 'EXPIRED'
@@ -166,6 +209,8 @@ export function TrackingPage() {
     order?.payment_method === 'QRIS' && order?.payment_status === 'PENDING'
   const isDelivery = order?.order_type !== 'PICKUP'
   const ojek = order?.ojek ?? null
+  // Status DITOLAK dari Edge Function (tidak ada di STATUS_FLOW normal).
+  const isRejected = (order?.order_status as string) === 'DITOLAK'
 
   const total = order ? Number(order.total_amount) : 0
   const subtotal = order ? Number(order.subtotal_amount) : 0
@@ -176,8 +221,12 @@ export function TrackingPage() {
 
   const itemsToDisplay = orderItems
 
-  const realtime: RealtimeState = canLoadOrder ? 'offline' : 'offline'
-  const realtimeLabel = canLoadOrder ? 'Polling 8 detik' : 'Offline'
+  const realtimeLabel =
+    realtime === 'live'
+      ? 'Realtime'
+      : realtime === 'connecting'
+        ? 'Menghubungkan...'
+        : 'Polling 8 detik'
 
   function copyTicket() {
     void navigator.clipboard
@@ -320,8 +369,7 @@ export function TrackingPage() {
                 <span className="c-badge">
                   <Icon name={order?.order_type === 'PICKUP' ? 'storefront' : 'two_wheeler'} />
                   {order?.order_type === 'PICKUP' ? 'Pickup' : 'Delivery'}
-                </span>
-              </div>
+                </span>              </div>
 
               <div className="c-info-tiles">
                 <div className="c-info-tile">
@@ -409,6 +457,25 @@ export function TrackingPage() {
               </div>
             </section>
 
+            {isRejected && (
+              <section className="c-track-card">
+                <div className="c-error-box" role="alert">
+                  <Icon name="cancel" />
+                  <span>
+                    <strong>Pesanan ditolak oleh gerai.</strong>
+                    {(order as unknown as { rejection_reason?: string | null })?.rejection_reason
+                      ? ` Alasan: ${(order as unknown as { rejection_reason: string }).rejection_reason}`
+                      : ' Silakan hubungi gerai atau buat pesanan baru.'}
+                  </span>
+                </div>
+                <button type="button" className="c-primary-button c-mt-12" onClick={() => navigate('/')}>
+                  <Icon name="restaurant_menu" />
+                  Buat Pesanan Baru
+                </button>
+              </section>
+            )}
+
+            {!isRejected && (
             <section className="c-track-card">
               <h3>
                 <Icon name="timeline" />
@@ -451,6 +518,7 @@ export function TrackingPage() {
                 )
               })}
             </section>
+            )}
 
             <section className="c-track-card">
               <div className="c-menu-head">

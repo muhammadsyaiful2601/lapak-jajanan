@@ -48,6 +48,8 @@ dependencies:
   pdf: ^3.13.1
   printing: ^5.15.1
   package_info_plus: ^10.2.2
+  audioplayers: ^6.8.1
+  file_picker: ^13.6.3
 
 dev_dependencies:
   flutter_test:

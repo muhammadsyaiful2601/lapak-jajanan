@@ -4,6 +4,20 @@ import 'package:lapak_jajanan/features/owner/owner_locations_page.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('owner can open order sound settings', (tester) async {
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: OwnerLocationsPage())),
+    );
+
+    await tester.tap(find.text('Suara'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Suara Notifikasi Pesanan'), findsOneWidget);
+    expect(find.text('Pilih & Upload Audio'), findsOneWidget);
+    expect(find.text('Tes Suara'), findsOneWidget);
+    expect(find.text('Hapus / Reset ke Bawaan'), findsOneWidget);
+  });
+
   testWidgets('owner can add a delivery zone from place settings', (
     tester,
   ) async {

@@ -38,7 +38,7 @@ void main() {
 
     expect(find.text('Lapak Jajanan'), findsWidgets);
     expect(find.text('Dashboard Admin'), findsOneWidget);
-    expect(find.text('Ringkasan operasional hari ini (FR-A01)'), findsOneWidget);
+    expect(find.text('Ringkasan operasional hari ini'), findsOneWidget);
     expect(find.text('Lokasi Buka'), findsOneWidget);
     expect(find.text('Ojek Online'), findsOneWidget);
     expect(find.byIcon(Icons.point_of_sale_outlined), findsWidgets);

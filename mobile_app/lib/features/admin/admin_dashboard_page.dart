@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/core/logic/operational_logic.dart';
 import 'package:lapak_jajanan/features/admin/admin_settings_controller.dart';
+import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 
 class AdminDashboardPage extends ConsumerWidget {
   const AdminDashboardPage({super.key});
@@ -14,77 +15,173 @@ class AdminDashboardPage extends ConsumerWidget {
     final settings = ref.watch(adminSettingsProvider);
     final now = DateTime.now();
     final openCount = settings.locations
-        .where((location) => location.openStateAt(now) == LocationOpenState.open)
+        .where(
+          (location) => location.openStateAt(now) == LocationOpenState.open,
+        )
         .length;
-    final onlineCount = settings.drivers.where((driver) => driver.isOnline).length;
+    final onlineCount = settings.drivers
+        .where((driver) => driver.isOnline)
+        .length;
+    final hasLocations = settings.locations.isNotEmpty;
+
+    final statusLabel = settings.isLoading
+        ? 'Memuat data'
+        : !AppConfig.isConfigured
+        ? 'Mode Pratinjau'
+        : settings.loadError != null
+        ? 'Koneksi Terputus'
+        : 'Sistem Online';
+    final isOnline = AppConfig.isConfigured && settings.loadError == null;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
-        Text('Dashboard Admin', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 4),
-        const Text('Ringkasan operasional hari ini (FR-A01)'),
-        const SizedBox(height: 16),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final crossAxisCount = constraints.maxWidth > 600 ? 2 : 1;
-            return GridView.count(
-              crossAxisCount: crossAxisCount,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 1.6,
-              children: [
-                _MetricCard(
-                  label: 'Lokasi Buka',
-                  value: '$openCount/${settings.locations.length}',
-                  icon: Icons.storefront_outlined,
-                ),
-                _MetricCard(
-                  label: 'Ojek Online',
-                  value: '$onlineCount',
-                  icon: Icons.two_wheeler_outlined,
-                ),
-                const _MetricCard(label: 'Pesanan Aktif', value: '—', icon: Icons.shopping_bag_outlined),
-                const _MetricCard(label: 'Omzet Hari Ini', value: '—', icon: Icons.attach_money_outlined),
-              ],
-            );
-          },
+        Text(
+          'Dashboard Admin',
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: AdminColors.text,
+          ),
         ),
-        const SizedBox(height: 20),
-        Text('Pintasan', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        const SizedBox(height: 4),
+        Row(
           children: [
-            _Shortcut(label: 'Kelola Menu', icon: Icons.restaurant_menu_outlined, onTap: () => context.go('/admin/menu')),
-            _Shortcut(label: 'Pesanan Masuk', icon: Icons.receipt_long_outlined, onTap: () => context.go('/admin/orders')),
-            _Shortcut(label: 'Lokasi & Ojek', icon: Icons.map_outlined, onTap: () => context.go('/admin/locations')),
-            _Shortcut(label: 'Kasir Walk-In', icon: Icons.point_of_sale_outlined, onTap: () => context.go('/pos')),
+            Expanded(
+              child: Text(
+                'Ringkasan operasional hari ini',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AdminColors.muted,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _SystemStatusBadge(label: statusLabel, isOnline: isOnline),
           ],
         ),
-        const SizedBox(height: 20),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.info_outline),
-            title: const Text('Status koneksi Supabase'),
-            subtitle: Text(
-              AppConfig.isConfigured
-                  ? 'Terhubung — data lokasi & ojek dimuat dari Supabase.'
-                  : 'Mode pratinjau — jalankan dengan --dart-define '
-                      'SUPABASE_URL & SUPABASE_PUBLISHABLE_KEY untuk data asli.',
+        const SizedBox(height: 16),
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          mainAxisExtent: 112,
+          children: [
+            _MetricCard(
+              label: 'Lokasi Buka',
+              value: hasLocations
+                  ? '$openCount/${settings.locations.length}'
+                  : '0',
+              icon: Icons.storefront_outlined,
             ),
+            _MetricCard(
+              label: 'Ojek Online',
+              value: '$onlineCount',
+              icon: Icons.two_wheeler_outlined,
+            ),
+            const _MetricCard(
+              label: 'Pesanan Aktif',
+              value: '0',
+              icon: Icons.shopping_bag_outlined,
+            ),
+            const _MetricCard(
+              label: 'Omzet Hari Ini',
+              value: 'Rp0',
+              icon: Icons.payments_outlined,
+            ),
+          ],
+        ),
+        const SizedBox(height: 22),
+        Text(
+          'Pintasan',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: AdminColors.text,
           ),
+        ),
+        const SizedBox(height: 10),
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          mainAxisExtent: 60,
+          children: [
+            _Shortcut(
+              label: 'Tambah Menu',
+              icon: Icons.add_box_outlined,
+              onTap: () => context.go('/admin/menu'),
+            ),
+            _Shortcut(
+              label: 'Status Gerai',
+              icon: Icons.storefront_outlined,
+              onTap: () => context.go('/admin/locations'),
+            ),
+            _Shortcut(
+              label: 'Atur Ojek',
+              icon: Icons.two_wheeler_outlined,
+              onTap: () => context.go('/admin/locations?tab=ojek'),
+            ),
+            _Shortcut(
+              label: 'Laporan Harian',
+              icon: Icons.receipt_long_outlined,
+              onTap: () => context.go('/admin/transactions'),
+            ),
+          ],
         ),
       ],
     );
   }
 }
 
+class _SystemStatusBadge extends StatelessWidget {
+  const _SystemStatusBadge({required this.label, required this.isOnline});
+
+  final String label;
+  final bool isOnline;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isOnline ? AdminColors.green : const Color(0xFFA9691C);
+    final background = isOnline
+        ? AdminColors.greenSoft
+        : const Color(0xFFFBF0E1);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _MetricCard extends StatelessWidget {
-  const _MetricCard({required this.label, required this.value, required this.icon});
+  const _MetricCard({
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
 
   final String label;
   final String value;
@@ -92,16 +189,59 @@ class _MetricCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: Theme.of(context).colorScheme.primary),
+            Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: AdminColors.soft,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Icon(icon, size: 17, color: AdminColors.primary),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AdminColors.muted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      height: 1.15,
+                    ),
+                  ),
+                ),
+              ],
+            ),
             const Spacer(),
-            Text(value, style: Theme.of(context).textTheme.headlineMedium),
-            Text(label, style: Theme.of(context).textTheme.bodySmall),
+            SizedBox(
+              width: double.infinity,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
+                    color: AdminColors.text,
+                    height: 1.05,
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -110,7 +250,11 @@ class _MetricCard extends StatelessWidget {
 }
 
 class _Shortcut extends StatelessWidget {
-  const _Shortcut({required this.label, required this.icon, required this.onTap});
+  const _Shortcut({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
 
   final String label;
   final IconData icon;
@@ -118,6 +262,42 @@ class _Shortcut extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ActionChip(label: Text(label), avatar: Icon(icon, size: 18), onPressed: onTap);
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AdminColors.soft,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 18, color: AdminColors.primary),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AdminColors.text,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

@@ -5,6 +5,7 @@ import 'package:lapak_jajanan/core/logic/operational_logic.dart';
 import 'package:lapak_jajanan/data/models/admin_settings.dart';
 import 'package:lapak_jajanan/features/owner/owner_settings_controller.dart';
 import 'package:lapak_jajanan/features/owner/widgets/owner_shell.dart';
+import 'package:lapak_jajanan/features/shared/widgets/order_sound_settings_section.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -31,7 +32,7 @@ class _OwnerSettingsContent extends ConsumerWidget {
     final state = ref.watch(ownerSettingsProvider);
 
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -39,7 +40,7 @@ class _OwnerSettingsContent extends ConsumerWidget {
           const SizedBox(height: 4),
           Text(
             'Atur informasi dan operasional lokasi, tarif pengantaran, '
-            'serta ojek langganan.',
+            'ojek langganan, dan suara notifikasi pesanan.',
             style: theme.textTheme.bodySmall,
           ),
           if (!AppConfig.isConfigured) ...[
@@ -67,6 +68,10 @@ class _OwnerSettingsContent extends ConsumerWidget {
               Tab(icon: Icon(Icons.storefront_outlined), text: 'Lokasi'),
               Tab(icon: Icon(Icons.local_shipping_outlined), text: 'Ongkir'),
               Tab(icon: Icon(Icons.two_wheeler_outlined), text: 'Ojek'),
+              Tab(
+                icon: Icon(Icons.notifications_active_outlined),
+                text: 'Suara',
+              ),
             ],
           ),
           SizedBox(
@@ -74,7 +79,12 @@ class _OwnerSettingsContent extends ConsumerWidget {
                 .clamp(320, 900)
                 .toDouble(),
             child: const TabBarView(
-              children: [_LocationsTab(), _RatesTab(), _OjekTab()],
+              children: [
+                _LocationsTab(),
+                _RatesTab(),
+                _OjekTab(),
+                OrderSoundSettingsSection(),
+              ],
             ),
           ),
         ],

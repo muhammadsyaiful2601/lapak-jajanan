@@ -19,12 +19,13 @@ void main() {
     );
   }
 
-  testWidgets('tiga tab dan data pratinjau ditampilkan', (tester) async {
+  testWidgets('empat tab dan data pratinjau ditampilkan', (tester) async {
     await pumpPage(tester);
 
     expect(find.text('Lokasi & Pengantaran'), findsOneWidget);
     expect(find.byType(TabBar), findsOneWidget);
     expect(find.byType(TabBarView), findsOneWidget);
+    expect(find.text('Suara'), findsOneWidget);
 
     // Tab 1 — Lokasi (FR-A16).
     expect(find.text('Lokasi Utama'), findsOneWidget);
