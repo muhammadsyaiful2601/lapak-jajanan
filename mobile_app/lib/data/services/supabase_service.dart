@@ -68,6 +68,17 @@ class SupabaseService {
     return _client.from('orders').select();
   }
 
+  /// Pesanan Web QR untuk halaman Admin/Kasir beserta itemnya.
+  Future<List<Map<String, dynamic>>> fetchAdminOrders() async {
+    await _requireAdmin();
+    final response = await _client
+        .from('orders')
+        .select('*, order_items(*)')
+        .eq('order_source', 'WEB_QR')
+        .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(response);
+  }
+
   /// Pesanan selesai dan lunas beserta itemnya untuk laporan owner (FR-O05–O07).
   Future<List<Map<String, dynamic>>> fetchOwnerAnalyticsOrders() async {
     return _client
@@ -131,7 +142,7 @@ class SupabaseService {
 
   /// Daftar ojek langganan beserta saklar Online/Offline (FR-A17).
   Future<List<Map<String, dynamic>>> fetchOjekDrivers() async {
-    await _requireOjekAdmin();
+    await _requireAdmin();
     return _client.from('ojek_drivers').select().order('created_at');
   }
 
@@ -140,7 +151,7 @@ class SupabaseService {
     Map<String, dynamic> values, {
     String? id,
   }) async {
-    await _requireOjekAdmin();
+    await _requireAdmin();
     if (id != null && id.isEmpty) {
       throw ArgumentError('ID ojek tidak valid.');
     }
@@ -166,7 +177,7 @@ class SupabaseService {
 
   /// Hapus ojek langganan dari daftar (pesanan lama tetap tersimpan).
   Future<void> deleteOjekDriver(String id) async {
-    await _requireOjekAdmin();
+    await _requireAdmin();
     try {
       final deleted = await _client
           .from('ojek_drivers')
@@ -200,7 +211,7 @@ class SupabaseService {
     }
   }
 
-  Future<void> _requireOjekAdmin() async {
+  Future<void> _requireAdmin() async {
     final session = await _client.auth.getSession();
     if (session == null ||
         session.isExpired ||

@@ -108,6 +108,51 @@ void main() {
     expect(orders[5].currentStatusLabel, 'Siap Diambil');
   });
 
+  test('Supabase order map includes item, payment, and status data', () {
+    final order = OnlineOrder.fromMap({
+      'ticket_code': 'TKT-101',
+      'customer_name': 'Pelanggan Supabase',
+      'customer_whatsapp': '6281234567890',
+      'order_type': 'DELIVERY',
+      'delivery_address': 'Jl. Contoh No. 12',
+      'subtotal_amount': '47000.00',
+      'shipping_fee': '10000.00',
+      'pb1_amount': '4700.00',
+      'total_amount': '61700.00',
+      'payment_method': 'QRIS',
+      'payment_status': 'PAID',
+      'order_status': 'DIPROSES',
+      'created_at': '2026-12-17T10:00:00Z',
+      'confirmed_at': '2026-12-17T10:02:00Z',
+      'processed_at': '2026-12-17T10:03:00Z',
+      'delivered_at': null,
+      'completed_at': null,
+      'order_items': [
+        {
+          'menu_name': 'Pentol Kuah',
+          'selected_toppings': ['Extra pentol'],
+          'quantity': 2,
+          'unit_price': '20000.00',
+          'item_note': 'Sambal dipisah',
+        },
+      ],
+    });
+
+    expect(order.orderNumber, '#TKT-101');
+    expect(order.customerName, 'Pelanggan Supabase');
+    expect(order.type, OnlineOrderType.delivery);
+    expect(order.paymentLabel, 'QRIS • Lunas');
+    expect(order.status, OnlineOrderStatus.diproses);
+    expect(order.subtotalMenu, 47000);
+    expect(order.deliveryFee, 10000);
+    expect(order.pb1, 4700);
+    expect(order.totalPayment, 61700);
+    expect(order.items.single.name, 'Pentol Kuah');
+    expect(order.items.single.toppings, ['Extra pentol']);
+    expect(order.items.single.kitchenNote, 'Sambal dipisah');
+    expect(order.timestamps.confirmedAt?.toUtc().hour, 10);
+  });
+
   test('time helpers format WIB and relative durations', () {
     final now = DateTime.utc(2026, 12, 8, 10);
 

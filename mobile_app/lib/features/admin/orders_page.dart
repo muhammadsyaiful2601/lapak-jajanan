@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
+import 'package:lapak_jajanan/data/services/supabase_service.dart';
 import 'package:lapak_jajanan/features/admin/models/online_order_model.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 final _rupiahFormatter = NumberFormat.currency(
   locale: 'id_ID',
@@ -22,7 +25,9 @@ enum _OrderTypeFilter { all, delivery, pickup }
 enum _PaymentFilter { all, qris, cash }
 
 class OrdersPage extends StatefulWidget {
-  const OrdersPage({super.key});
+  const OrdersPage({super.key, this.loadOrders});
+
+  final Future<List<OnlineOrder>> Function()? loadOrders;
 
   @override
   State<OrdersPage> createState() => _OrdersPageState();
@@ -30,7 +35,7 @@ class OrdersPage extends StatefulWidget {
 
 class _OrdersPageState extends State<OrdersPage> {
   final TextEditingController _searchController = TextEditingController();
-  late List<OnlineOrder> _orders;
+  List<OnlineOrder> _orders = const [];
   late DateTime _lastRefreshedAt;
   Timer? _refreshTimer;
   OnlineOrderStatus? _statusFilter;
@@ -38,15 +43,25 @@ class _OrdersPageState extends State<OrdersPage> {
   _PaymentFilter _paymentFilter = _PaymentFilter.all;
   String _searchQuery = '';
   bool _soundEnabled = true;
+  bool _isLoading = false;
+  String? _loadError;
+
+  bool get _usesSupabase => widget.loadOrders != null || AppConfig.isConfigured;
 
   @override
   void initState() {
     super.initState();
     _lastRefreshedAt = DateTime.now();
-    _orders = createDemoOnlineOrders(now: _lastRefreshedAt);
+    if (_usesSupabase) {
+      _isLoading = true;
+      unawaited(_loadSupabaseOrders());
+    } else {
+      _orders = createDemoOnlineOrders(now: _lastRefreshedAt);
+    }
     _refreshTimer = Timer.periodic(
       const Duration(seconds: 15),
-      (_) => _refreshLocally(),
+      (_) =>
+          _usesSupabase ? unawaited(_loadSupabaseOrders()) : _refreshLocally(),
     );
   }
 
@@ -62,11 +77,56 @@ class _OrdersPageState extends State<OrdersPage> {
     setState(() => _lastRefreshedAt = DateTime.now());
   }
 
-  void _refreshNow() {
-    _refreshLocally();
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Daftar pesanan diperbarui.')));
+  Future<void> _loadSupabaseOrders({bool notify = false}) async {
+    if (!mounted) return;
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
+    try {
+      final orders = widget.loadOrders != null
+          ? await widget.loadOrders!()
+          : await _fetchSupabaseOrders();
+      if (!mounted) return;
+      setState(() {
+        _orders = orders;
+        _isLoading = false;
+        _lastRefreshedAt = DateTime.now();
+      });
+      if (notify && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Daftar pesanan diperbarui.')),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = error.toString();
+      });
+      if (notify && mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Gagal memuat pesanan: $error')));
+      }
+    }
+  }
+
+  Future<List<OnlineOrder>> _fetchSupabaseOrders() async {
+    final rows = await SupabaseService(Supabase.instance.client)
+        .fetchAdminOrders();
+    return rows.map(OnlineOrder.fromMap).toList(growable: false);
+  }
+
+  Future<void> _refreshNow() async {
+    if (_usesSupabase) {
+      await _loadSupabaseOrders(notify: true);
+    } else {
+      _refreshLocally();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Daftar pesanan diperbarui.')),
+      );
+    }
   }
 
   List<OnlineOrder> get _visibleOrders {
@@ -491,7 +551,14 @@ class _OrdersPageState extends State<OrdersPage> {
       title: 'Daftar Pesanan Pelanggan',
       subtitle: '${orders.length} pesanan ditampilkan',
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
-      child: orders.isEmpty
+      child: _isLoading
+          ? const _LoadingOrders()
+          : _loadError != null
+          ? _OrdersLoadError(
+              message: _loadError!,
+              onRetry: () => _loadSupabaseOrders(notify: true),
+            )
+          : orders.isEmpty
           ? const _EmptyOrders()
           : SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -856,6 +923,62 @@ class _EmptyOrders extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: AdminColors.muted),
               textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LoadingOrders extends StatelessWidget {
+  const _LoadingOrders();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 40),
+      child: Center(child: CircularProgressIndicator()),
+    );
+  }
+}
+
+class _OrdersLoadError extends StatelessWidget {
+  const _OrdersLoadError({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 28),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.cloud_off_outlined,
+              size: 36,
+              color: AdminColors.red,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Pesanan gagal dimuat.',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              message,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: AdminColors.muted),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Coba lagi'),
             ),
           ],
         ),

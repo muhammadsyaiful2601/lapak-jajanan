@@ -104,6 +104,35 @@ class OnlineOrderItem {
   final String? kitchenNote;
 
   int get totalPrice => quantity * unitPrice;
+
+  factory OnlineOrderItem.fromMap(Map<String, dynamic> map) {
+    final rawToppings = map['selected_toppings'];
+    if (rawToppings != null && rawToppings is! List) {
+      throw const FormatException(
+        'selected_toppings harus berupa daftar string.',
+      );
+    }
+    final toppings = rawToppings == null
+        ? const <String>[]
+        : (rawToppings as List)
+              .map((topping) {
+                if (topping is! String) {
+                  throw const FormatException(
+                    'selected_toppings harus berupa daftar string.',
+                  );
+                }
+                return topping;
+              })
+              .toList(growable: false);
+
+    return OnlineOrderItem(
+      name: _requiredString(map, 'menu_name'),
+      quantity: _requiredInt(map, 'quantity'),
+      unitPrice: _requiredInt(map, 'unit_price'),
+      toppings: toppings,
+      kitchenNote: map['item_note'] as String?,
+    );
+  }
 }
 
 class OnlineOrder {
@@ -119,6 +148,8 @@ class OnlineOrder {
     required this.paymentStatus,
     required this.status,
     required this.timestamps,
+    this.pb1Amount,
+    this.totalAmount,
     this.address,
     this.driverNote,
     this.distanceKm,
@@ -139,13 +170,15 @@ class OnlineOrder {
   final List<OnlineOrderItem> items;
   final int subtotalMenu;
   final int deliveryFee;
+  final int? pb1Amount;
+  final int? totalAmount;
   final OnlinePaymentMethod paymentMethod;
   final OnlinePaymentStatus paymentStatus;
   final OnlineOrderStatus status;
   final StatusTimestamp timestamps;
 
-  int get pb1 => (subtotalMenu / 10).round();
-  int get totalPayment => subtotalMenu + deliveryFee + pb1;
+  int get pb1 => pb1Amount ?? (subtotalMenu / 10).round();
+  int get totalPayment => totalAmount ?? (subtotalMenu + deliveryFee + pb1);
 
   String get paymentLabel {
     final method = switch (paymentMethod) {
@@ -222,13 +255,130 @@ class OnlineOrder {
       items: items,
       subtotalMenu: subtotalMenu,
       deliveryFee: deliveryFee,
+      pb1Amount: pb1Amount,
+      totalAmount: totalAmount,
       paymentMethod: paymentMethod,
       paymentStatus: paymentStatus,
       status: nextStatus,
       timestamps: timestamps.recordTransition(nextStatus, changedAt),
     );
   }
+
+  factory OnlineOrder.fromMap(Map<String, dynamic> map) {
+    final rawItems = map['order_items'];
+    if (rawItems is! List) {
+      throw const FormatException('order_items harus berupa daftar.');
+    }
+
+    return OnlineOrder(
+      orderNumber: _orderNumberFromTicket(_requiredString(map, 'ticket_code')),
+      customerName: _requiredString(map, 'customer_name'),
+      whatsappNumber: map['customer_whatsapp'] as String? ?? '',
+      type: _parseOrderType(_requiredString(map, 'order_type')),
+      address: map['delivery_address'] as String?,
+      items: rawItems
+          .map((item) {
+            if (item is! Map) {
+              throw const FormatException(
+                'order_items harus berisi objek pesanan.',
+              );
+            }
+            return OnlineOrderItem.fromMap(Map<String, dynamic>.from(item));
+          })
+          .toList(growable: false),
+      subtotalMenu: _requiredInt(map, 'subtotal_amount'),
+      deliveryFee: _requiredInt(map, 'shipping_fee'),
+      pb1Amount: _requiredInt(map, 'pb1_amount'),
+      totalAmount: _requiredInt(map, 'total_amount'),
+      paymentMethod: _parsePaymentMethod(
+        _requiredString(map, 'payment_method'),
+      ),
+      paymentStatus: _parsePaymentStatus(
+        _requiredString(map, 'payment_status'),
+      ),
+      status: _parseOrderStatus(_requiredString(map, 'order_status')),
+      timestamps: StatusTimestamp(
+        createdAt: _requiredDateTime(map, 'created_at'),
+        confirmedAt: _optionalDateTime(map, 'confirmed_at'),
+        processedAt: _optionalDateTime(map, 'processed_at'),
+        deliveredAt: _optionalDateTime(map, 'delivered_at'),
+        completedAt: _optionalDateTime(map, 'completed_at'),
+      ),
+    );
+  }
 }
+
+String _requiredString(Map<String, dynamic> map, String field) {
+  final value = map[field];
+  if (value is! String || value.trim().isEmpty) {
+    throw FormatException('$field harus berupa teks.');
+  }
+  return value;
+}
+
+int _requiredInt(Map<String, dynamic> map, String field) {
+  final value = map[field];
+  if (value is int) return value;
+  if (value is num) return value.round();
+  if (value is String) {
+    final parsed = int.tryParse(value);
+    if (parsed != null) return parsed;
+    final decimal = double.tryParse(value);
+    if (decimal != null) return decimal.round();
+  }
+  throw FormatException('$field harus berupa angka.');
+}
+
+DateTime _requiredDateTime(Map<String, dynamic> map, String field) {
+  final value = _requiredString(map, field);
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null) {
+    throw FormatException('$field harus berupa tanggal ISO 8601.');
+  }
+  return parsed;
+}
+
+DateTime? _optionalDateTime(Map<String, dynamic> map, String field) {
+  final value = map[field];
+  if (value == null) return null;
+  if (value is! String) {
+    throw FormatException('$field harus berupa tanggal ISO 8601.');
+  }
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null) {
+    throw FormatException('$field harus berupa tanggal ISO 8601.');
+  }
+  return parsed;
+}
+
+String _orderNumberFromTicket(String ticketCode) =>
+    ticketCode.startsWith('#') ? ticketCode : '#$ticketCode';
+
+OnlineOrderType _parseOrderType(String value) => switch (value) {
+  'DELIVERY' => OnlineOrderType.delivery,
+  'PICKUP' => OnlineOrderType.pickup,
+  _ => throw FormatException('order_type tidak didukung: $value'),
+};
+
+OnlinePaymentMethod _parsePaymentMethod(String value) => switch (value) {
+  'QRIS' => OnlinePaymentMethod.qris,
+  'CASH' => OnlinePaymentMethod.cash,
+  _ => throw FormatException('payment_method tidak didukung: $value'),
+};
+
+OnlinePaymentStatus _parsePaymentStatus(String value) => switch (value) {
+  'PAID' => OnlinePaymentStatus.lunas,
+  'PENDING' => OnlinePaymentStatus.kasir,
+  _ => throw FormatException('payment_status tidak didukung: $value'),
+};
+
+OnlineOrderStatus _parseOrderStatus(String value) => switch (value) {
+  'MENUNGGU_KONFIRMASI' => OnlineOrderStatus.menungguKonfirmasi,
+  'DIPROSES' => OnlineOrderStatus.diproses,
+  'DIANTAR' => OnlineOrderStatus.diantar,
+  'SELESAI' => OnlineOrderStatus.selesai,
+  _ => throw FormatException('order_status tidak didukung: $value'),
+};
 
 String formatWibTime(DateTime dateTime) {
   final wibTime = dateTime.toUtc().add(const Duration(hours: 7));
