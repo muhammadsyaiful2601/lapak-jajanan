@@ -27,6 +27,8 @@ enum _OrderTypeFilter { all, delivery, pickup }
 
 enum _PaymentFilter { all, qris, cash }
 
+enum _DriverResponseStatus { waiting, accepted, rejected }
+
 class OrdersPage extends StatefulWidget {
   const OrdersPage({super.key, this.loadOrders, this.loadDrivers});
 
@@ -1021,6 +1023,8 @@ class _OjekSelectionSection extends StatefulWidget {
 
 class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
   String? _selectedDriverId;
+  _DriverResponseStatus _responseStatus = _DriverResponseStatus.waiting;
+  bool _isResponding = false;
 
   @override
   void initState() {
@@ -1043,6 +1047,51 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
       if (driver.id == id) return driver;
     }
     return null;
+  }
+
+  Future<void> _recordResponse(_DriverResponseStatus response) async {
+    final driver = _selectedDriver;
+    if (driver == null || _isResponding) return;
+    setState(() => _isResponding = true);
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          response == _DriverResponseStatus.accepted
+              ? 'Konfirmasi respons TERIMA?'
+              : 'Konfirmasi respons TOLAK?',
+        ),
+        content: Text(
+          response == _DriverResponseStatus.accepted
+              ? 'Catat bahwa ${driver.name} menerima pesanan ini?'
+              : 'Catat bahwa ${driver.name} menolak pesanan ini?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            key: const Key('confirm-driver-response'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(
+              response == _DriverResponseStatus.accepted ? 'TERIMA' : 'TOLAK',
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _isResponding = false;
+      if (confirmed == true) {
+        _responseStatus = response;
+        if (response == _DriverResponseStatus.rejected) {
+          _selectedDriverId = null;
+        }
+      }
+    });
   }
 
   @override
@@ -1094,7 +1143,12 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
                   ),
                 ),
             ],
-            onChanged: (value) => setState(() => _selectedDriverId = value),
+            onChanged: _responseStatus == _DriverResponseStatus.accepted
+                ? null
+                : (value) => setState(() {
+                    _selectedDriverId = value;
+                    _responseStatus = _DriverResponseStatus.waiting;
+                  }),
           ),
         if (assignedId != null && assignedDriver == null)
           const Padding(
@@ -1136,7 +1190,65 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
                 style: TextStyle(color: AdminColors.red, fontSize: 12),
               ),
             ),
+          if (selectedDriver != null &&
+              _responseStatus == _DriverResponseStatus.waiting) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton(
+                  key: const Key('order-driver-accept'),
+                  onPressed: _isResponding
+                      ? null
+                      : () => _recordResponse(_DriverResponseStatus.accepted),
+                  child: const Text('TERIMA'),
+                ),
+                OutlinedButton(
+                  key: const Key('order-driver-reject'),
+                  onPressed: _isResponding
+                      ? null
+                      : () => _recordResponse(_DriverResponseStatus.rejected),
+                  child: const Text('TOLAK'),
+                ),
+              ],
+            ),
+          ],
         ],
+        if (_responseStatus == _DriverResponseStatus.waiting &&
+            selectedDriver != null)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'Status: Menunggu Respons',
+              style: TextStyle(
+                color: AdminColors.primary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          )
+        else if (_responseStatus == _DriverResponseStatus.accepted)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'Status: TERIMA dicatat lokal — belum disimpan ke Supabase.',
+              style: TextStyle(
+                color: AdminColors.green,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          )
+        else if (_responseStatus == _DriverResponseStatus.rejected)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'Status: TOLAK dicatat lokal — pilih ojek pengganti.',
+              style: TextStyle(
+                color: AdminColors.red,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
         if (selectedDriver != null) ...[
           const SizedBox(height: 10),
           _DetailLine(label: 'Nama Ojek', value: selectedDriver.name),

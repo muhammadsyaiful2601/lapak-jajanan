@@ -117,6 +117,9 @@ void main() {
     expect(find.text('Nama Ojek'), findsOneWidget);
     expect(find.text('Ojek Tersedia'), findsWidgets);
     expect(find.text('Pilihan belum disimpan ke pesanan.'), findsOneWidget);
+    expect(find.text('Status: Menunggu Respons'), findsOneWidget);
+    expect(find.byKey(const Key('order-driver-accept')), findsOneWidget);
+    expect(find.byKey(const Key('order-driver-reject')), findsOneWidget);
     expect(tester.widget<FilledButton>(whatsappButton).onPressed, isNotNull);
     expect(find.text('Buka WhatsApp untuk mengirim'), findsOneWidget);
     expect(find.byKey(const Key('order-open-maps')), findsNothing);
@@ -149,6 +152,108 @@ void main() {
     expect(find.text('Buka Lokasi Google Maps'), findsOneWidget);
   });
 
+  testWidgets(
+    'driver response acceptance is local and prevents double assignment',
+    (tester) async {
+      _setLargeViewport(tester);
+      final drivers = _driverChoices();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdersPage(
+            loadOrders: () async => [_remoteOrder()],
+            loadDrivers: () async => drivers,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('order-detail-#TKT-101')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('order-driver-select')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('order-driver-accept')));
+      await tester.pumpAndSettle();
+      expect(find.text('Konfirmasi respons TERIMA?'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('order-driver-accept')))
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.byKey(const Key('confirm-driver-response')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Status: TERIMA dicatat lokal — belum disimpan ke Supabase.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('order-driver-accept')), findsNothing);
+      expect(find.byKey(const Key('order-driver-reject')), findsNothing);
+      expect(
+        tester
+            .widget<DropdownButtonFormField<String>>(
+              find.byKey(const Key('order-driver-select')),
+            )
+            .onChanged,
+        isNull,
+      );
+      expect(drivers.first.isBusy, isFalse);
+    },
+  );
+
+  testWidgets('driver rejection allows selecting a replacement', (
+    tester,
+  ) async {
+    _setLargeViewport(tester);
+    final drivers = _driverChoices();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => [_remoteOrder()],
+          loadDrivers: () async => drivers,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('order-detail-#TKT-101')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('order-driver-select')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('order-driver-reject')));
+    await tester.pumpAndSettle();
+    expect(find.text('Konfirmasi respons TOLAK?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('confirm-driver-response')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Status: TOLAK dicatat lokal — pilih ojek pengganti.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('order-driver-accept')), findsNothing);
+    expect(find.byKey(const Key('order-driver-reject')), findsNothing);
+    expect(drivers.first.isBusy, isFalse);
+
+    await tester.tap(find.byKey(const Key('order-driver-select')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Ojek Pengganti • 6281111111111'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Status: Menunggu Respons'), findsOneWidget);
+    expect(find.byKey(const Key('order-driver-accept')), findsOneWidget);
+    expect(find.byKey(const Key('order-driver-reject')), findsOneWidget);
+  });
+
   testWidgets('pickup detail does not show ojek selection', (tester) async {
     _setLargeViewport(tester);
     await tester.pumpWidget(
@@ -166,6 +271,8 @@ void main() {
 
     expect(find.byKey(const Key('order-driver-select')), findsNothing);
     expect(find.text('Pemilihan Ojek'), findsNothing);
+    expect(find.byKey(const Key('order-driver-accept')), findsNothing);
+    expect(find.byKey(const Key('order-driver-reject')), findsNothing);
   });
 
   testWidgets('delivery detail handles no available ojek', (tester) async {
@@ -450,6 +557,11 @@ List<OjekDriverSetting> _driverChoices() => [
     name: 'Ojek Tersedia',
     whatsappNumber: '6281234567890',
     vehiclePlate: 'AB 1234 CD',
+  ),
+  _driver(
+    id: 'replacement',
+    name: 'Ojek Pengganti',
+    whatsappNumber: '6281111111111',
   ),
   _driver(id: 'offline', name: 'Ojek Offline', isOnline: false, isBusy: false),
   _driver(id: 'busy', name: 'Ojek Sibuk', isOnline: true, isBusy: true),
