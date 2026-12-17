@@ -1,9 +1,16 @@
 pluginManagement {
     val flutterSdkPath = System.getenv("FLUTTER_ROOT")
         ?: System.getenv("flutter.sdk")
+        ?: run {
+            val properties = java.util.Properties()
+            val localPropsFile = java.io.File("local.properties")
+            if (localPropsFile.exists()) {
+                localPropsFile.inputStream().use { properties.load(it) }
+                properties.getProperty("flutter.sdk")
+            } else null
+        }
         ?: throw IllegalStateException(
-            "FLUTTER_ROOT environment variable not set. " +
-                "Pastikan Flutter SDK terinstall dan FLUTTER_ROOT di-set."
+            "Flutter SDK tidak ditemukan. Set FLUTTER_ROOT env var atau flutter.sdk di local.properties."
         )
 
     includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
