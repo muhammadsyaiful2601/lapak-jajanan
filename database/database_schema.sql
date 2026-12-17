@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS orders (
     CHECK (order_status IN ('MENUNGGU_KONFIRMASI', 'DIPROSES', 'DIANTAR', 'SELESAI', 'DITOLAK')),
   subtotal_amount NUMERIC(12, 2) NOT NULL CHECK (subtotal_amount >= 0), -- Pendapatan bersih produk & topping
   pb1_amount NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (pb1_amount >= 0),
-  total_amount NUMERIC(12, 2) NOT NULL CHECK (total_amount >= 0),      -- subtotal + PB1 + shipping_fee
+  total_amount NUMERIC(12, 2) NOT NULL CHECK (total_amount >= 0),      -- subtotal + shipping_fee
   cash_received NUMERIC(12, 2) DEFAULT 0,
   cash_change NUMERIC(12, 2) DEFAULT 0,
   wa_receipt_sent BOOLEAN DEFAULT FALSE,

@@ -20,7 +20,11 @@ import 'widgets/pos_sidebar.dart';
 import 'widgets/pos_top_bar.dart';
 
 class PosPage extends ConsumerStatefulWidget {
-  const PosPage({super.key});
+  /// Opsional: daftar menu awal (mis. untuk pengujian atau pratinjau).
+  /// Saat Supabase terkonfigurasi, data tetap dimuat ulang dari database.
+  final List<PosMenuItem>? initialMenus;
+
+  const PosPage({super.key, this.initialMenus});
   @override
   ConsumerState<PosPage> createState() => _PosPageState();
 }
@@ -31,7 +35,6 @@ class _PosPageState extends ConsumerState<PosPage> {
   final _cashCtrl = TextEditingController();
   final _tableCtrl = TextEditingController();
   final _guestCtrl = TextEditingController();
-  final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   String _category = 'Semua Menu';
   String _query = '';
@@ -49,6 +52,7 @@ class _PosPageState extends ConsumerState<PosPage> {
   @override
   void initState() {
     super.initState();
+    _menus = widget.initialMenus ?? const [];
     _loadNextOrderNumber();
     _loadMenus();
   }
@@ -105,8 +109,7 @@ class _PosPageState extends ConsumerState<PosPage> {
   }
 
   int get _subtotal => _cart.fold(0, (s, l) => s + l.total);
-  int get _tax => (_subtotal * kTaxRate).round();
-  int get _total => _subtotal + _tax;
+  int get _total => _subtotal;
   int get _itemCount => _cart.fold(0, (s, l) => s + l.quantity);
   int get _quickCash90Amount =>
       _total == 0 ? 90000 : ((_total + 89999) ~/ 90000) * 90000;
@@ -200,10 +203,6 @@ class _PosPageState extends ConsumerState<PosPage> {
       Navigator.of(context).maybePop();
       return;
     }
-    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
-      _scaffoldKey.currentState?.closeDrawer();
-      return;
-    }
     FocusManager.instance.primaryFocus?.unfocus();
   }
 
@@ -233,7 +232,6 @@ class _PosPageState extends ConsumerState<PosPage> {
     final orderNo = _orderNo;
     final lines = List<PosCartItem>.of(_cart);
     final subtotal = _subtotal;
-    final tax = _tax;
     final total = _total;
     final isQris = _isQris;
     final received = _received;
@@ -289,7 +287,6 @@ class _PosPageState extends ConsumerState<PosPage> {
           ),
       ],
       subtotal: subtotal,
-      tax: tax,
       total: total,
       cashReceived: isQris ? total : received,
       cashChange: change,
@@ -314,7 +311,6 @@ class _PosPageState extends ConsumerState<PosPage> {
         orderNo: orderNo,
         lines: lines,
         subtotal: subtotal,
-        tax: tax,
         total: total,
         method: isQris ? 'QRIS Dinamis' : 'Tunai',
         received: isQris ? total : received,
@@ -377,19 +373,9 @@ class _PosPageState extends ConsumerState<PosPage> {
           builder: (context, c) {
             final wide = c.maxWidth >= 1100;
             return Scaffold(
-              key: _scaffoldKey,
-              drawer: wide
-                  ? null
-                  : Drawer(child: PosSidebar(onNav: _handlePosNav)),
-              floatingActionButton: wide
-                  ? null
-                  : FloatingActionButton.extended(
-                      backgroundColor: PosAppColors.primary,
-                      foregroundColor: Colors.white,
-                      onPressed: _openCartSheet,
-                      icon: const Icon(Icons.shopping_cart),
-                      label: Text('$_itemCount item • ${rp(_total)}'),
-                    ),
+              bottomNavigationBar: !wide && _itemCount > 0
+                  ? _mobileCartBar()
+                  : null,
               body: Row(
                 children: [
                   if (wide)
@@ -402,7 +388,6 @@ class _PosPageState extends ConsumerState<PosPage> {
                       children: [
                         PosTopBar(
                           wide: wide,
-                          onMenu: () => _scaffoldKey.currentState?.openDrawer(),
                           searchFocusNode: _searchFocus,
                           searchController: _searchCtrl,
                           query: _query,
@@ -431,15 +416,25 @@ class _PosPageState extends ConsumerState<PosPage> {
                                           24,
                                           16,
                                         ),
-                                        child: Container(
-                                          decoration: BoxDecoration(
-                                            color: PosAppColors.white,
-                                            borderRadius: BorderRadius.circular(
-                                              24,
-                                            ),
-                                            boxShadow: posShadow,
-                                          ),
-                                          child: _cartPanel(),
+                                        child: LayoutBuilder(
+                                          builder: (context, cartBox) {
+                                            // Layar pendek: seluruh panel ikut
+                                            // menggulir agar ringkasan &
+                                            // pembayaran tidak terpotong.
+                                            final compactHeight =
+                                                cartBox.maxHeight < 700;
+                                            return Container(
+                                              decoration: BoxDecoration(
+                                                color: PosAppColors.white,
+                                                borderRadius:
+                                                    BorderRadius.circular(24),
+                                                boxShadow: posShadow,
+                                              ),
+                                              child: _cartPanel(
+                                                scrollable: compactHeight,
+                                              ),
+                                            );
+                                          },
                                         ),
                                       ),
                                     ),
@@ -473,7 +468,7 @@ class _PosPageState extends ConsumerState<PosPage> {
     }).toList();
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(24, 16, wide ? 16 : 24, 16),
+      padding: EdgeInsets.fromLTRB(wide ? 24 : 16, 12, 16, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -513,28 +508,101 @@ class _PosPageState extends ConsumerState<PosPage> {
                             ],
                           ),
                   )
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      final maxCrossAxisExtent = constraints.maxWidth < 360
-                          ? constraints.maxWidth
-                          : 240.0;
-                      return GridView.builder(
-                        itemCount: items.length,
-                        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: maxCrossAxisExtent,
-                          mainAxisExtent: 258,
-                          crossAxisSpacing: 16,
-                          mainAxisSpacing: 16,
+                : GridView.builder(
+                    key: const Key('pos-menu-grid'),
+                    padding: EdgeInsets.only(bottom: _itemCount > 0 ? 76 : 16),
+                    itemCount: items.length,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          mainAxisExtent: 188,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
                         ),
-                        itemBuilder: (_, i) => MenuCard(
-                          item: items[i],
-                          onTap: () => _onTapMenu(items[i]),
-                        ),
-                      );
-                    },
+                    itemBuilder: (_, i) => MenuCard(
+                      item: items[i],
+                      onTap: () => _onTapMenu(items[i]),
+                    ),
                   ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Sticky bar ramping di atas bottom navigation; hanya tampil saat
+  /// keranjang berisi minimal satu item.
+  Widget _mobileCartBar() {
+    return Container(
+      key: const Key('pos-cart-bar'),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      decoration: BoxDecoration(
+        color: PosAppColors.white,
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF2C1E16).withValues(alpha: .08),
+            blurRadius: 12,
+            offset: const Offset(0, -2),
+          ),
+        ],
+      ),
+      child: Align(
+        alignment: Alignment.center,
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Material(
+            color: PosAppColors.primary,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              key: const Key('pos-cart-bar-button'),
+              borderRadius: BorderRadius.circular(14),
+              onTap: _openCartSheet,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.shopping_cart,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '$_itemCount item • ${rp(_total)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Text(
+                      'Lihat',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -737,8 +805,6 @@ class _PosPageState extends ConsumerState<PosPage> {
                 child: Column(
                   children: [
                     _row('Subtotal ($_itemCount Item)', rp(_subtotal)),
-                    const SizedBox(height: 6),
-                    _row('PB1 Restoran (10%)', rp(_tax)),
                     const SizedBox(height: 10),
                     LayoutBuilder(
                       builder: (context, constraints) {

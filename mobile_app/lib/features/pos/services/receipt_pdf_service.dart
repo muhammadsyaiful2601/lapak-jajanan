@@ -300,8 +300,6 @@ class ReceiptPdfService {
                         '-${rp(transaction.discount)}',
                         valueColor: _red,
                       ),
-                    if (transaction.tax > 0)
-                      _totalRow('PB1 (10%)', rp(transaction.tax)),
                     if (transaction.shippingFee > 0)
                       _totalRow('Ongkos kirim', rp(transaction.shippingFee)),
                     pw.Container(
@@ -537,9 +535,6 @@ class ReceiptPdfService {
     keyValue('Subtotal', rp(transaction.subtotal));
     if (transaction.discount > 0) {
       keyValue('Diskon', '-${rp(transaction.discount)}');
-    }
-    if (transaction.tax > 0) {
-      keyValue('PB1 (10%)', rp(transaction.tax));
     }
     if (transaction.shippingFee > 0) {
       keyValue('Ongkir', rp(transaction.shippingFee));

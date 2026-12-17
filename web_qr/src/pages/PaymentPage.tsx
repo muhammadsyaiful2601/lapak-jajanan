@@ -564,10 +564,6 @@ export function PaymentPage() {
                     : formatRupiah(order.shipping_fee)}
                 </strong>
               </div>
-              <div className="c-price-row">
-                <span>PB1 Resto (10%)</span>
-                <strong>{formatRupiah(order.pb1_amount)}</strong>
-              </div>
               <div className="c-total-box">
                 <div>
                   <h4>Total Pembayaran</h4>

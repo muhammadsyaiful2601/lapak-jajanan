@@ -14,14 +14,13 @@ import {
   calculateCartSubtotal,
   calculateGrandTotal,
   calculateItemSubtotal,
-  calculatePb1,
   calculateUnitPrice,
   formatRupiah,
 } from '../src/lib/pricing'
 import type { CartItem, Menu, Topping } from '../src/types'
 
 describe('Pricing calculations', () => {
-  it('computes unit price, item subtotal, PB1 10%, and grand total consistently', () => {
+  it('computes unit price, item subtotal, and grand total with shipping only', () => {
     const unitPrice = calculateUnitPrice(15000, 5000, [
       { price: 3000 },
       { price: 2000 },
@@ -36,15 +35,14 @@ describe('Pricing calculations', () => {
       { unitPrice: 5000, quantity: 1 },
     ])
     assert.equal(cartSubtotal, 55000)
-    assert.equal(calculatePb1(cartSubtotal), 5500)
-    assert.equal(calculateGrandTotal(cartSubtotal, 7000), 67500)
-    assert.equal(formatRupiah(67500), 'Rp67.500')
+    assert.equal(calculateGrandTotal(cartSubtotal, 7000), 62000)
+    assert.equal(formatRupiah(62000), 'Rp62.000')
   })
 
   it('prevents negative or non-integer quantities and floating-point drift', () => {
     assert.equal(calculateItemSubtotal(10000, 0), 0)
     assert.equal(calculateItemSubtotal(10000, -3), 0)
-    assert.equal(calculatePb1(12345), 1235)
+    assert.equal(calculateGrandTotal(12345), 12345)
   })
 })
 

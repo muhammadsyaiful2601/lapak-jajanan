@@ -49,8 +49,7 @@ void main() {
       confirmedAt.add(const Duration(minutes: 10)),
     );
     expect(completedOrder.timestamps.completedAt, completedAt);
-    expect(deliveryOrder.totalPayment, 65000);
-    expect(deliveryOrder.pb1, 5000);
+    expect(deliveryOrder.totalPayment, 60000);
   });
 
   test('rejects invalid transitions and transitions before order creation', () {

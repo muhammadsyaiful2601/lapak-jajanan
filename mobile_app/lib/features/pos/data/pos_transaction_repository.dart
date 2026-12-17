@@ -150,7 +150,7 @@ class PosTransactionRepository {
             'paid_at': isPaid ? createdAt : null,
             'order_status': isPaid ? 'SELESAI' : 'MENUNGGU_KONFIRMASI',
             'subtotal_amount': transaction.subtotal,
-            'pb1_amount': transaction.tax,
+            'pb1_amount': 0,
             'total_amount': transaction.total,
             'cash_received': transaction.cashReceived,
             'cash_change': transaction.cashChange,

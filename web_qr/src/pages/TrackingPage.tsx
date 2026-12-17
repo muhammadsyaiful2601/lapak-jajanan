@@ -215,9 +215,6 @@ export function TrackingPage() {
   const total = order ? Number(order.total_amount) : 0
   const subtotal = order ? Number(order.subtotal_amount) : 0
   const shipping = order ? Number(order.shipping_fee) : 0
-  const pb1 = Number(
-    order?.pb1_amount ?? Math.max(0, total - subtotal - shipping),
-  )
 
   const itemsToDisplay = orderItems
 
@@ -552,10 +549,6 @@ export function TrackingPage() {
                 <div className="c-cost-row">
                   <span>{order?.order_type === 'PICKUP' ? 'Biaya Layanan Pickup' : 'Ongkos Kirim Delivery'}</span>
                   <strong>{shipping === 0 ? 'Gratis' : formatRupiah(shipping)}</strong>
-                </div>
-                <div className="c-cost-row">
-                  <span>PB1 (10%)</span>
-                  <strong>{formatRupiah(pb1)}</strong>
                 </div>
                 <div className="c-cost-row total">
                   <span>Total Pembayaran</span>

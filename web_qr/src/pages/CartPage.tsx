@@ -4,7 +4,6 @@ import { MenuDetailSheet } from '../components/catalog/MenuDetailSheet'
 import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
 import { toCatalogMenu, type CatalogMenu } from '../data/catalogMenu'
-import { calculatePb1 } from '../lib/pricing'
 import { formatRupiah, supabase } from '../lib/supabase'
 import type { CartItem, CartMenuSnapshot, Menu, Topping } from '../types'
 
@@ -160,8 +159,7 @@ export function CartPage() {
     }
   }, [])
 
-  const pb1 = calculatePb1(subtotal)
-  const estimateTotal = subtotal + pb1
+  const estimateTotal = subtotal
 
   const suggestion = useMemo(() => {
     const cartMenuIds = new Set(items.map((item) => item.menuId))
@@ -367,15 +365,10 @@ export function CartPage() {
             <em>Dihitung di checkout</em>
           </div>
 
-          <div className="cart-summary-row">
-            <span>PB1 Resto (10%)</span>
-            <span>{formatRupiah(pb1)}</span>
-          </div>
-
           <div className="cart-total-box">
             <div>
               <strong>Estimasi Total</strong>
-              <small>Termasuk pajak resto</small>
+              <small>Belum termasuk ongkir</small>
             </div>
             <span>{formatRupiah(estimateTotal)}</span>
           </div>

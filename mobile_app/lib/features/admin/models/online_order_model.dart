@@ -158,8 +158,7 @@ class OnlineOrder {
   final OnlineOrderStatus status;
   final StatusTimestamp timestamps;
 
-  int get pb1 => (subtotalMenu / 10).round();
-  int get totalPayment => subtotalMenu + deliveryFee + pb1;
+  int get totalPayment => subtotalMenu + deliveryFee;
 
   String get paymentLabel {
     final method = switch (paymentMethod) {

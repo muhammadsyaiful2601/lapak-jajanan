@@ -1,8 +1,5 @@
 import type { CartTopping, VariantId } from '../types'
 
-/** PB1 (Pajak Barang dan Jasa Restoran) yang ditampilkan di keranjang & checkout. */
-export const PB1_RATE = 0.1
-
 export interface MenuVariantOption {
   id: VariantId
   label: string
@@ -56,12 +53,8 @@ export function calculateCartSubtotal(
   )
 }
 
-export function calculatePb1(subtotal: number): number {
-  return Math.round(toMoneyInt(subtotal) * PB1_RATE)
-}
-
 export function calculateGrandTotal(subtotal: number, shippingFee = 0): number {
   const safeSubtotal = toMoneyInt(subtotal)
   const safeShipping = toMoneyInt(shippingFee)
-  return safeSubtotal + calculatePb1(safeSubtotal) + safeShipping
+  return safeSubtotal + safeShipping
 }

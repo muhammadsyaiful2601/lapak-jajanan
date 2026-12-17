@@ -4,14 +4,13 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
 import 'package:lapak_jajanan/features/admin/data/online_order_repository.dart';
 import 'package:lapak_jajanan/features/admin/models/online_order_model.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 
 final _rupiahFormatter = NumberFormat.currency(
   locale: 'id_ID',
-  symbol: 'Rp ',
+  symbol: 'Rp',
   decimalDigits: 0,
 );
 
@@ -35,7 +34,6 @@ class OrdersPage extends StatefulWidget {
 
 class _OrdersPageState extends State<OrdersPage> {
   final TextEditingController _searchController = TextEditingController();
-  final ScrollController _ordersTableScrollController = ScrollController();
   final OnlineOrderRepository _repository = const OnlineOrderRepository();
   late List<OnlineOrder> _orders;
   late DateTime _lastRefreshedAt;
@@ -77,7 +75,6 @@ class _OrdersPageState extends State<OrdersPage> {
   void dispose() {
     _refreshTimer?.cancel();
     _searchController.dispose();
-    _ordersTableScrollController.dispose();
     if (_orderChannel != null) {
       unawaited(_repository.client.removeChannel(_orderChannel!));
     }
@@ -238,8 +235,16 @@ class _OrdersPageState extends State<OrdersPage> {
       (total, order) => total + order.totalPayment,
     );
 
+    final compact = MediaQuery.sizeOf(context).width < 480;
+    final horizontalPadding = compact ? 16.0 : 22.0;
     return ListView(
-      padding: const EdgeInsets.all(22),
+      key: const Key('orders-scroll-view'),
+      padding: EdgeInsets.fromLTRB(
+        horizontalPadding,
+        18,
+        horizontalPadding,
+        32,
+      ),
       children: [
         _buildHeader(),
         const SizedBox(height: 18),
@@ -252,10 +257,10 @@ class _OrdersPageState extends State<OrdersPage> {
           const SizedBox(height: 12),
         ],
         _buildMetrics(completedToday.length, completedRevenue),
-        const SizedBox(height: 8),
+        const SizedBox(height: 14),
         _buildFilters(),
-        const SizedBox(height: 8),
-        _buildOrdersTable(),
+        const SizedBox(height: 14),
+        _buildOrdersList(),
       ],
     );
   }
@@ -356,39 +361,89 @@ class _OrdersPageState extends State<OrdersPage> {
                   ?.copyWith(color: AdminColors.muted),
             ),
             const SizedBox(height: 14),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                OutlinedButton.icon(
-                  key: const Key('order-sound-toggle'),
-                  onPressed: () =>
-                      setState(() => _soundEnabled = !_soundEnabled),
-                  icon: Icon(
-                    _soundEnabled ? Icons.volume_up_outlined : Icons.volume_off,
-                    size: 18,
-                  ),
-                  label: Text(
-                    'Suara Notifikasi: ${_soundEnabled ? 'Nyala' : 'Mati'}',
-                  ),
-                ),
-                FilledButton.icon(
-                  key: const Key('order-refresh'),
-                  onPressed: _refreshNow,
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: const Text('Segarkan Sekarang'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AdminColors.primary,
-                    foregroundColor: Colors.white,
-                  ),
-                ),
-                Text(
-                  'Terakhir diperbarui ${formatWibTime(_lastRefreshedAt)}',
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: AdminColors.muted),
-                ),
-              ],
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final denseActions = constraints.maxWidth < 460;
+                final shortLabels = constraints.maxWidth < 330;
+                final buttonPadding = EdgeInsets.symmetric(
+                  horizontal: denseActions ? 10 : 14,
+                  vertical: 10,
+                );
+                final buttonTextStyle = TextStyle(
+                  fontSize: denseActions ? 12 : 13,
+                  fontWeight: FontWeight.w700,
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Tooltip(
+                            message:
+                                'Suara Notifikasi: ${_soundEnabled ? 'Nyala' : 'Mati'}',
+                            child: OutlinedButton.icon(
+                              key: const Key('order-sound-toggle'),
+                              onPressed: () => setState(
+                                () => _soundEnabled = !_soundEnabled,
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                padding: buttonPadding,
+                                textStyle: buttonTextStyle,
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              icon: Icon(
+                                _soundEnabled
+                                    ? Icons.volume_up_outlined
+                                    : Icons.volume_off,
+                                size: 17,
+                              ),
+                              label: Text(
+                                shortLabels
+                                    ? (_soundEnabled
+                                          ? 'Suara: Nyala'
+                                          : 'Suara: Mati')
+                                    : 'Suara Notifikasi: ${_soundEnabled ? 'Nyala' : 'Mati'}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Tooltip(
+                            message: 'Segarkan Sekarang',
+                            child: FilledButton.icon(
+                              key: const Key('order-refresh'),
+                              onPressed: _refreshNow,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AdminColors.primary,
+                                foregroundColor: Colors.white,
+                                padding: buttonPadding,
+                                textStyle: buttonTextStyle,
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              icon: const Icon(Icons.refresh, size: 17),
+                              label: Text(
+                                shortLabels ? 'Segarkan' : 'Segarkan Sekarang',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      'Terakhir diperbarui ${formatWibTime(_lastRefreshedAt)}',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: AdminColors.muted),
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         );
@@ -432,29 +487,21 @@ class _OrdersPageState extends State<OrdersPage> {
       ),
     ];
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const spacing = 12.0;
-        final columns = constraints.maxWidth >= 1120
-            ? 4
-            : constraints.maxWidth >= 600
-            ? 2
-            : 1;
-        final cardWidth =
-            (constraints.maxWidth - spacing * (columns - 1)) / columns;
-        return Wrap(
-          spacing: spacing,
-          runSpacing: spacing,
-          children: [
-            for (var index = 0; index < metrics.length; index++)
-              SizedBox(
-                key: Key('order-metric-$index'),
-                width: cardWidth,
-                child: _OrderMetricCard(metric: metrics[index]),
-              ),
-          ],
-        );
-      },
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      itemCount: metrics.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        mainAxisExtent: 112,
+      ),
+      itemBuilder: (context, index) => SizedBox(
+        key: Key('order-metric-$index'),
+        child: _OrderMetricCard(metric: metrics[index]),
+      ),
     );
   }
 
@@ -471,76 +518,57 @@ class _OrdersPageState extends State<OrdersPage> {
       title: 'Filter & Pencarian',
       subtitle:
           'Cari pesanan berdasarkan nomor, nama pelanggan, atau WhatsApp.',
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (label, status) in filters)
-                ChoiceChip(
-                  key: Key('order-filter-${status?.name ?? 'all'}'),
-                  label: Text(
-                    '$label · ${status == null ? _orders.length : _countForStatus(status)}',
+          SingleChildScrollView(
+            key: const Key('order-status-filter-scroll'),
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var index = 0; index < filters.length; index++) ...[
+                  Builder(
+                    builder: (context) {
+                      final (label, status) = filters[index];
+                      final selected = _statusFilter == status;
+                      return ChoiceChip(
+                        key: Key('order-filter-${status?.name ?? 'all'}'),
+                        label: Text(
+                          '$label · ${status == null ? _orders.length : _countForStatus(status)}',
+                        ),
+                        selected: selected,
+                        onSelected: (_) =>
+                            setState(() => _statusFilter = status),
+                        selectedColor: AdminColors.primary,
+                        labelStyle: TextStyle(
+                          color: selected ? Colors.white : AdminColors.text,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        side: BorderSide(
+                          color: selected
+                              ? AdminColors.primary
+                              : AdminColors.border,
+                        ),
+                      );
+                    },
                   ),
-                  selected: _statusFilter == status,
-                  onSelected: (_) => setState(() => _statusFilter = status),
-                  selectedColor: AdminColors.primary,
-                  labelStyle: TextStyle(
-                    color: _statusFilter == status
-                        ? Colors.white
-                        : AdminColors.text,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  side: BorderSide(
-                    color: _statusFilter == status
-                        ? AdminColors.primary
-                        : AdminColors.border,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final fields = [
-                Expanded(child: _buildSearchField()),
-                SizedBox(
-                  width: constraints.maxWidth < 800
-                      ? constraints.maxWidth
-                      : 250,
-                  child: _buildTypeDropdown(),
-                ),
-                SizedBox(
-                  width: constraints.maxWidth < 800
-                      ? constraints.maxWidth
-                      : 240,
-                  child: _buildPaymentDropdown(),
-                ),
-              ];
-              if (constraints.maxWidth < 800) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildSearchField(),
-                    const SizedBox(height: 10),
-                    _buildTypeDropdown(),
-                    const SizedBox(height: 10),
-                    _buildPaymentDropdown(),
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  fields[0],
-                  const SizedBox(width: 10),
-                  fields[1],
-                  const SizedBox(width: 10),
-                  fields[2],
+                  if (index < filters.length - 1) const SizedBox(width: 8),
                 ],
-              );
-            },
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          _buildSearchField(),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: _buildTypeDropdown()),
+              const SizedBox(width: 10),
+              Expanded(child: _buildPaymentDropdown()),
+            ],
           ),
         ],
       ),
@@ -573,19 +601,35 @@ class _OrdersPageState extends State<OrdersPage> {
     return DropdownButtonFormField<_OrderTypeFilter>(
       key: const Key('order-type-filter'),
       initialValue: _typeFilter,
-      decoration: const InputDecoration(labelText: 'Jenis Pesanan'),
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Jenis Pesanan',
+        isDense: true,
+      ),
       items: const [
         DropdownMenuItem(
           value: _OrderTypeFilter.all,
-          child: Text('Semua Jenis'),
+          child: Text(
+            'Semua Jenis',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
         DropdownMenuItem(
           value: _OrderTypeFilter.delivery,
-          child: Text('Delivery Saja'),
+          child: Text(
+            'Delivery Saja',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
         DropdownMenuItem(
           value: _OrderTypeFilter.pickup,
-          child: Text('Pickup Saja'),
+          child: Text(
+            'Pickup Saja',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
       ],
       onChanged: (value) {
@@ -598,14 +642,28 @@ class _OrdersPageState extends State<OrdersPage> {
     return DropdownButtonFormField<_PaymentFilter>(
       key: const Key('order-payment-filter'),
       initialValue: _paymentFilter,
-      decoration: const InputDecoration(labelText: 'Metode Bayar'),
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Metode Bayar',
+        isDense: true,
+      ),
       items: const [
         DropdownMenuItem(
           value: _PaymentFilter.all,
-          child: Text('Semua Metode'),
+          child: Text(
+            'Semua Metode',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
-        DropdownMenuItem(value: _PaymentFilter.qris, child: Text('QRIS')),
-        DropdownMenuItem(value: _PaymentFilter.cash, child: Text('Cash')),
+        DropdownMenuItem(
+          value: _PaymentFilter.qris,
+          child: Text('QRIS', maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+        DropdownMenuItem(
+          value: _PaymentFilter.cash,
+          child: Text('Cash', maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
       ],
       onChanged: (value) {
         if (value != null) setState(() => _paymentFilter = value);
@@ -613,165 +671,276 @@ class _OrdersPageState extends State<OrdersPage> {
     );
   }
 
-  Widget _buildOrdersTable() {
+  Widget _buildOrdersList() {
     final orders = _visibleOrders;
     return AdminSectionCard(
       title: 'Daftar Pesanan Pelanggan',
       subtitle: '${orders.length} pesanan ditampilkan',
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
+      padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
       child: orders.isEmpty
           ? const _EmptyOrders()
-          : Scrollbar(
-              key: const Key('orders-table-scrollbar'),
-              controller: _ordersTableScrollController,
-              thumbVisibility: true,
-              trackVisibility: true,
-              child: SingleChildScrollView(
-                key: const Key('orders-table-horizontal-scroll'),
-                controller: _ordersTableScrollController,
-                scrollDirection: Axis.horizontal,
-                child: DataTable(
-                  headingRowHeight: 46,
-                  dataRowMinHeight: 68,
-                  dataRowMaxHeight: 84,
-                  horizontalMargin: 12,
-                  columnSpacing: 20,
-                  headingTextStyle: const TextStyle(
-                    color: AdminColors.muted,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+          : Column(
+              children: [
+                for (var index = 0; index < orders.length; index++) ...[
+                  _OrderCard(
+                    order: orders[index],
+                    refreshedAt: _lastRefreshedAt,
+                    onDetail: () => _showOrderDetail(orders[index]),
+                    onProcess:
+                        orders[index].status ==
+                            OnlineOrderStatus.menungguKonfirmasi
+                        ? () => _showOrderDetail(orders[index])
+                        : null,
                   ),
-                  columns: const [
-                    DataColumn(label: Text('No. Pesanan')),
-                    DataColumn(label: Text('Waktu Masuk')),
-                    DataColumn(label: Text('Pelanggan & Kontak')),
-                    DataColumn(label: Text('Jenis Pesanan')),
-                    DataColumn(label: Text('Total Bayar'), numeric: true),
-                    DataColumn(label: Text('Metode & Status Bayar')),
-                    DataColumn(label: Text('Status Pesanan')),
-                    DataColumn(label: Text('')),
-                  ],
-                  rows: [
-                    for (final order in orders)
-                      DataRow(
-                        color: WidgetStateProperty.resolveWith(
-                          (states) =>
-                              order.status ==
-                                  OnlineOrderStatus.menungguKonfirmasi
-                              ? PosAppColors.primaryFixed.withValues(alpha: 0.2)
-                              : null,
-                        ),
-                        cells: [
-                          DataCell(_orderNumberCell(order)),
-                          DataCell(_orderTimeCell(order)),
-                          DataCell(_customerCell(order)),
-                          DataCell(_OrderTypeBadge(type: order.type)),
-                          DataCell(
-                            Text(
-                              _formatRupiah(order.totalPayment),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
+                  if (index < orders.length - 1) const SizedBox(height: 10),
+                ],
+              ],
+            ),
+    );
+  }
+}
+
+class _OrderCard extends StatelessWidget {
+  const _OrderCard({
+    required this.order,
+    required this.refreshedAt,
+    required this.onDetail,
+    this.onProcess,
+  });
+
+  final OnlineOrder order;
+  final DateTime refreshedAt;
+  final VoidCallback onDetail;
+  final VoidCallback? onProcess;
+
+  String get _itemSummary {
+    if (order.items.isEmpty) return 'Belum ada rincian item';
+    final shown = order.items
+        .take(3)
+        .map((item) => '${item.quantity}x ${item.name}')
+        .toList();
+    final remaining = order.items.length - shown.length;
+    return remaining > 0
+        ? '${shown.join(', ')} +$remaining lainnya'
+        : shown.join(', ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isPending = order.status == OnlineOrderStatus.menungguKonfirmasi;
+    final createdAt = order.timestamps.createdAt;
+    final timeLabel =
+        '${formatWibTime(createdAt)} · '
+        '${formatRelativeDuration(createdAt, now: refreshedAt)}';
+
+    return Card(
+      key: Key('order-card-${order.orderNumber}'),
+      margin: EdgeInsets.zero,
+      color: isPending ? const Color(0xFFFFF8F1) : AdminColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: isPending ? const Color(0xFFF1D4BD) : AdminColors.border,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final maxBadgeWidth = constraints.maxWidth * 0.65;
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          if (isPending) ...[
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: const BoxDecoration(
+                                color: AdminColors.primary,
+                                shape: BoxShape.circle,
                               ),
                             ),
-                          ),
-                          DataCell(Text(order.paymentLabel)),
-                          DataCell(_OrderStatusBadge(order: order)),
-                          DataCell(
-                            TextButton(
-                              key: Key('order-detail-${order.orderNumber}'),
-                              onPressed: () => _showOrderDetail(order),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text('Detail'),
-                                  SizedBox(width: 3),
-                                  Icon(Icons.chevron_right, size: 18),
-                                ],
+                            const SizedBox(width: 6),
+                          ],
+                          Flexible(
+                            child: Text(
+                              order.orderNumber,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AdminColors.primary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                           ),
                         ],
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxBadgeWidth),
+                      child: _OrderStatusBadge(order: order),
+                    ),
                   ],
+                );
+              },
+            ),
+            const SizedBox(height: 9),
+            Row(
+              children: [
+                const Icon(
+                  Icons.person_outline,
+                  size: 15,
+                  color: AdminColors.muted,
                 ),
-              ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    order.customerName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AdminColors.text,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                _OrderTypeBadge(type: order.type),
+              ],
             ),
-    );
-  }
-
-  Widget _orderNumberCell(OnlineOrder order) {
-    return SizedBox(
-      width: 125,
-      child: Row(
-        children: [
-          if (order.status == OnlineOrderStatus.menungguKonfirmasi) ...[
-            Container(
-              width: 8,
-              height: 8,
-              decoration: const BoxDecoration(
-                color: AdminColors.primary,
-                shape: BoxShape.circle,
-              ),
+            const SizedBox(height: 5),
+            Row(
+              children: [
+                const Icon(
+                  Icons.payments_outlined,
+                  size: 14,
+                  color: AdminColors.muted,
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    order.paymentLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AdminColors.muted,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 7),
+            const SizedBox(height: 4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 1),
+                  child: Icon(
+                    Icons.receipt_long_outlined,
+                    size: 14,
+                    color: AdminColors.muted,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    _itemSummary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AdminColors.muted,
+                      fontSize: 11.5,
+                      height: 1.3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 9),
+            const Divider(height: 1, color: AdminColors.border),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _formatRupiah(order.totalPayment),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AdminColors.text,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        timeLabel,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AdminColors.muted,
+                          fontSize: 10.5,
+                          height: 1.25,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                OutlinedButton(
+                  key: Key('order-detail-${order.orderNumber}'),
+                  onPressed: onDetail,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AdminColors.primary,
+                    side: const BorderSide(color: AdminColors.border),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(0, 34),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                    textStyle: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  child: const Text('Detail'),
+                ),
+                if (onProcess != null) ...[
+                  const SizedBox(width: 6),
+                  FilledButton(
+                    key: Key('order-process-${order.orderNumber}'),
+                    onPressed: onProcess,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AdminColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      minimumSize: const Size(0, 34),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      textStyle: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    child: const Text('Proses'),
+                  ),
+                ],
+              ],
+            ),
           ],
-          Flexible(
-            child: Text(
-              order.orderNumber,
-              style: const TextStyle(
-                color: AdminColors.primary,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _orderTimeCell(OnlineOrder order) {
-    return SizedBox(
-      width: 120,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            formatWibTime(order.timestamps.createdAt),
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            formatRelativeDuration(
-              order.timestamps.createdAt,
-              now: _lastRefreshedAt,
-            ),
-            style: const TextStyle(color: AdminColors.muted, fontSize: 11),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _customerCell(OnlineOrder order) {
-    return SizedBox(
-      width: 160,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            order.customerName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            order.whatsappNumber,
-            style: const TextStyle(color: AdminColors.muted, fontSize: 12),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -803,63 +972,71 @@ class _OrderMetricCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 Container(
-                  width: 42,
-                  height: 42,
+                  width: 30,
+                  height: 30,
                   decoration: BoxDecoration(
                     color: metric.background,
-                    borderRadius: BorderRadius.circular(13),
+                    borderRadius: BorderRadius.circular(9),
                   ),
-                  child: Icon(metric.icon, color: metric.color, size: 21),
+                  child: Icon(metric.icon, color: metric.color, size: 16),
                 ),
-                const Spacer(),
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: metric.background,
-                      borderRadius: BorderRadius.circular(30),
-                    ),
-                    child: Text(
-                      metric.badge,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: metric.color,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: metric.background,
+                        borderRadius: BorderRadius.circular(30),
+                      ),
+                      child: Text(
+                        metric.badge,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: metric.color,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 6),
             Text(
               metric.label,
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: AdminColors.muted,
-                fontSize: 12,
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
+                height: 1.15,
               ),
             ),
-            const SizedBox(height: 2),
+            const Spacer(),
             Text(
               metric.value,
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+              style: const TextStyle(
                 color: AdminColors.text,
+                fontSize: 20,
                 fontWeight: FontWeight.w800,
+                height: 1.05,
               ),
             ),
           ],
@@ -952,13 +1129,15 @@ class _OrderStatusBadge extends StatelessWidget {
       OnlineOrderStatus.ditolak => (AdminColors.red, AdminColors.redSoft),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(30),
       ),
       child: Text(
         order.currentStatusLabel,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: foreground,
           fontSize: 11,
@@ -1348,7 +1527,6 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
           label: 'Ongkos Kirim',
           value: _formatRupiah(_order.deliveryFee),
         ),
-        _DetailLine(label: 'PB1 (10%)', value: _formatRupiah(_order.pb1)),
         _DetailLine(
           label: 'Total Pembayaran',
           value: _formatRupiah(_order.totalPayment),

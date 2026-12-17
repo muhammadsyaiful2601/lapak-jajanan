@@ -51,7 +51,9 @@ void main() {
 
     expect(find.text('Terminal POS #01'), findsOneWidget);
     expect(find.text('ONLINE'), findsOneWidget);
-    expect(find.text('F1'), findsOneWidget);
+    expect(find.text('F1'), findsNothing);
+    expect(find.byKey(const Key('pos-shortcut-badges')), findsNothing);
+    expect(find.text('Cari menu atau SKU...'), findsOneWidget);
     final allMenuChip = tester.widget<ChoiceChip>(
       find.byKey(const Key('pos-category-Semua Menu')),
     );
@@ -172,10 +174,10 @@ void main() {
     await addMentaiWithSameSelection();
     await addMentaiWithDifferentSelection();
 
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
     expect(find.text('Rp24.000 / porsi'), findsOneWidget);
-    expect(find.text('3 item • Rp78.100'), findsOneWidget);
+    expect(find.text('3 item • Rp71.000'), findsOneWidget);
     await tester.dragUntilVisible(
       find.text('Rp23.000 / porsi'),
       find.byType(ListView).last,
@@ -184,7 +186,7 @@ void main() {
     expect(find.text('Rp23.000 / porsi'), findsOneWidget);
     expect(find.text('Catatan: Saus dipisah'), findsOneWidget);
     expect(find.text('Catatan: Jangan tambah saus'), findsOneWidget);
-    expect(find.text('3 item • Rp78.100'), findsOneWidget);
+    expect(find.text('3 item • Rp71.000'), findsOneWidget);
   });
 
   testWidgets('POS cart shows table details and live cash change', (
@@ -203,7 +205,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tambahkan ke Keranjang (Rp20.000)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
 
     expect(find.text('ANTRIAN AKTIF'), findsOneWidget);
@@ -214,7 +216,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField).last, '1000');
     await tester.pumpAndSettle();
-    expect(find.text('-Rp21.000'), findsOneWidget);
+    expect(find.text('-Rp19.000'), findsOneWidget);
     expect(tester.widget<FilledButton>(processButton).onPressed, isNull);
 
     await tester.tap(find.text('Uang Pas'));
@@ -224,12 +226,12 @@ void main() {
 
     await tester.tap(find.text('Rp90.000'));
     await tester.pumpAndSettle();
-    expect(find.text('Rp68.000'), findsOneWidget);
+    expect(find.text('Rp70.000'), findsOneWidget);
 
     await tester.tap(find.text('QRIS Instant [F9]'));
     await tester.pumpAndSettle();
     expect(find.text('Pratinjau QRIS Dinamis'), findsOneWidget);
-    expect(find.text('Transaksi #0045 • Rp22.000'), findsOneWidget);
+    expect(find.text('Transaksi #0045 • Rp20.000'), findsOneWidget);
     expect(find.text('Menunggu Pembayaran'), findsOneWidget);
 
     final decreaseQuantity = find.byIcon(Icons.remove).first;
@@ -250,14 +252,128 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: PosPage())),
+      ProviderScope(
+        child: MaterialApp(home: PosPage(initialMenus: _layoutMenus())),
+      ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.text('Bakso Urat Spesial Jumbo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tambahkan ke Keranjang (Rp180.000)'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pos-cart-bar')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
 
     expect(find.text('ANTRIAN AKTIF'), findsOneWidget);
     expect(find.text('Meja 03'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('POS mobile menu grid is compact, two-column, and not obscured', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.devicePixelRatio = 1;
+
+    for (final size in const [
+      Size(320, 640),
+      Size(390, 844),
+      Size(768, 1024),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: PosPage(key: ValueKey(size), initialMenus: _layoutMenus()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('pos-shortcut-badges')), findsNothing);
+      expect(find.text('F1'), findsNothing);
+      expect(find.byIcon(Icons.menu), findsNothing);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.byKey(const Key('pos-cart-bar')), findsNothing);
+      expect(find.text('Cari menu atau SKU...'), findsOneWidget);
+
+      final gridFinder = find.byKey(const Key('pos-menu-grid'));
+      expect(gridFinder, findsOneWidget);
+      final grid = tester.widget<GridView>(gridFinder);
+      final delegate =
+          grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+      expect(delegate.crossAxisCount, 2);
+      expect(delegate.mainAxisExtent, lessThanOrEqualTo(200));
+      expect(
+        (grid.padding as EdgeInsets?)?.bottom ?? 0,
+        greaterThanOrEqualTo(12),
+      );
+
+      final title = tester.widget<Text>(
+        find.text('Bakso Urat Spesial Jumbo').first,
+      );
+      expect(title.maxLines, 2);
+      expect(title.overflow, TextOverflow.ellipsis);
+      expect(find.text('Rp180.000'), findsWidgets);
+
+      await tester.tap(find.text('Bakso Urat Spesial Jumbo').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tambahkan ke Keranjang (Rp180.000)'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('pos-cart-bar')), findsOneWidget);
+      expect(find.text('1 item • Rp180.000'), findsOneWidget);
+      final gridAfter = tester.widget<GridView>(
+        find.byKey(const Key('pos-menu-grid')),
+      );
+      expect(
+        (gridAfter.padding as EdgeInsets?)?.bottom ?? 0,
+        greaterThanOrEqualTo(64),
+      );
+      final barBottom = tester.getBottomLeft(
+        find.byKey(const Key('pos-cart-bar')),
+      );
+      expect(barBottom.dy, lessThanOrEqualTo(size.height));
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('POS wide desktop shows shortcut badges beside cart panel', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(home: PosPage(initialMenus: _layoutMenus())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('pos-shortcut-badges')), findsOneWidget);
+    expect(find.text('F1'), findsOneWidget);
+    expect(find.text('Cari Menu'), findsOneWidget);
+    expect(find.text('F4'), findsOneWidget);
+    expect(find.text('F8'), findsOneWidget);
+    expect(find.text('F9'), findsOneWidget);
+    expect(find.text('Cari menu atau SKU...'), findsOneWidget);
+    expect(find.byKey(const Key('pos-cart-bar')), findsNothing);
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.text('ANTRIAN AKTIF'), findsOneWidget);
+
+    final grid = tester.widget<GridView>(
+      find.byKey(const Key('pos-menu-grid')),
+    );
+    final delegate =
+        grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+    expect(delegate.crossAxisCount, 2);
     expect(tester.takeException(), isNull);
   });
 
@@ -277,7 +393,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tambahkan ke Keranjang (Rp20.000)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('QRIS Instant [F9]'));
     await tester.pumpAndSettle();
@@ -302,7 +418,7 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.f2);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
     expect(find.text('Transaksi Baru #0046'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -324,7 +440,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tambahkan ke Keranjang (Rp20.000)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('QRIS Instant [F9]'));
     await tester.pumpAndSettle();
@@ -338,7 +454,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('QRIS DINAMIS'), findsNothing);
     expect(find.text('Transaksi Baru #0045'), findsOneWidget);
-    expect(find.text('1 item • Rp22.000'), findsOneWidget);
+    expect(find.text('1 item • Rp20.000'), findsOneWidget);
 
     await tester.tap(find.text('PROSES TRANSAKSI'));
     await tester.pumpAndSettle();
@@ -346,7 +462,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.text('QRIS • GPN'), findsNothing);
-    expect(find.text('1 item • Rp22.000'), findsOneWidget);
+    expect(find.text('1 item • Rp20.000'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -366,7 +482,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tambahkan ke Keranjang (Rp20.000)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Uang Pas'));
     await tester.pumpAndSettle();
@@ -386,7 +502,7 @@ void main() {
 
     await tester.tap(find.text('Transaksi Baru [F2]'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
     expect(find.text('Transaksi Baru #0046'), findsOneWidget);
     expect(
@@ -415,7 +531,7 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.f9);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
     expect(find.text('Pratinjau QRIS Dinamis'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -423,7 +539,7 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.f8);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
     expect(find.text('Diterima (Rp)'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -431,7 +547,7 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.f4);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
     expect(
       find.text('Keranjang kosong. Pilih menu di sisi kiri.'),
@@ -442,7 +558,7 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.f2);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
     expect(find.text('Transaksi Baru #0046'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -478,3 +594,57 @@ PosMenuItem _menuFixture() => PosMenuItem(
   ],
   optionalToppings: const [PosTopping(name: 'Topping uji', price: 3000)],
 );
+
+List<PosMenuItem> _layoutMenus() => const [
+  PosMenuItem(
+    id: 'layout-1',
+    name: 'Bakso Urat Spesial Jumbo',
+    description: 'Kuah sapi gurih dengan urat dan tetelan melimpah',
+    category: 'Makanan',
+    basePrice: 180000,
+    placeholderIcon: Icons.ramen_dining,
+    portionLabel: 'Porsi Jumbo',
+  ),
+  PosMenuItem(
+    id: 'layout-2',
+    name: 'Dimsum Mentai',
+    description: 'Dimsum ayam dengan saus mentai torched',
+    category: 'Dimsum',
+    basePrice: 20000,
+    placeholderIcon: Icons.dining,
+    statusBadge: 'Favorit',
+  ),
+  PosMenuItem(
+    id: 'layout-3',
+    name: 'Mie Pedas Level 5',
+    description: 'Mie kenyal dengan bumbu pedas manis',
+    category: 'Makanan',
+    basePrice: 15000,
+    placeholderIcon: Icons.lunch_dining,
+  ),
+  PosMenuItem(
+    id: 'layout-4',
+    name: 'Es Teh Manis Jumbo',
+    description: 'Teh melati dingin dengan gula batu',
+    category: 'Minuman',
+    basePrice: 8000,
+    placeholderIcon: Icons.local_cafe,
+    isAvailable: false,
+  ),
+  PosMenuItem(
+    id: 'layout-5',
+    name: 'Pangsit Goreng',
+    description: 'Pangsit renyah isi ayam cincang',
+    category: 'Dimsum',
+    basePrice: 12000,
+    placeholderIcon: Icons.fastfood,
+  ),
+  PosMenuItem(
+    id: 'layout-6',
+    name: 'Es Jeruk Peras',
+    description: 'Perasan jeruk segar tanpa pemanis',
+    category: 'Minuman',
+    basePrice: 10000,
+    placeholderIcon: Icons.local_drink,
+  ),
+];

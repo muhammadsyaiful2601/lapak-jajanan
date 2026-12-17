@@ -218,7 +218,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('orders table scrolls horizontally on narrow screens', (
+  testWidgets('orders render as vertical order cards on narrow screens', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -230,28 +230,31 @@ void main() {
       MaterialApp(home: OrdersPage(initialOrders: [_scrollTestOrder()])),
     );
     await tester.pumpAndSettle();
+    final verticalScrollable = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(
       find.text('Daftar Pesanan Pelanggan'),
       250,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: verticalScrollable,
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('order-card-#TKT-116')),
+      250,
+      scrollable: verticalScrollable,
     );
 
-    final horizontalScroll = find.byKey(
-      const Key('orders-table-horizontal-scroll'),
+    expect(find.byType(DataTable), findsNothing);
+    expect(
+      find.byKey(const Key('orders-table-horizontal-scroll')),
+      findsNothing,
     );
-    expect(horizontalScroll, findsOneWidget);
-    await tester.ensureVisible(horizontalScroll);
-    await tester.pumpAndSettle();
-    final scrollController = tester
-        .widget<SingleChildScrollView>(horizontalScroll)
-        .controller!;
-    expect(scrollController.position.maxScrollExtent, greaterThan(0));
-    expect(find.byKey(const Key('orders-table-scrollbar')), findsOneWidget);
-
-    await tester.drag(horizontalScroll, const Offset(-300, 0));
-    await tester.pumpAndSettle();
-
-    expect(scrollController.position.pixels, greaterThan(0));
+    expect(find.byKey(const Key('order-card-#TKT-116')), findsOneWidget);
+    expect(find.byKey(const Key('order-detail-#TKT-116')), findsOneWidget);
+    expect(find.byKey(const Key('order-process-#TKT-116')), findsOneWidget);
+    expect(find.text('Rp22.000'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('order-card-#TKT-116'))).width,
+      lessThanOrEqualTo(390),
+    );
     expect(tester.takeException(), isNull);
   });
 }

@@ -7,7 +7,6 @@ import { DeliveryLocationMap } from '../components/DeliveryLocationMap'
 import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
 import { createOnlineOrder } from '../lib/payments'
-import { calculatePb1 } from '../lib/pricing'
 import { validateCheckoutInput } from '../lib/checkout-validation'
 import { formatRupiah, isSupabaseConfigured, supabase } from '../lib/supabase'
 import {
@@ -140,8 +139,7 @@ export function CheckoutPage() {
 
   const selectedRate = rates.find((rate) => rate.id === selectedRateId) ?? null
   const shippingFee = orderType === 'DELIVERY' ? Number(selectedRate?.fee ?? 0) : 0
-  const pb1 = calculatePb1(subtotal)
-  const total = subtotal + pb1 + shippingFee
+  const total = subtotal + shippingFee
 
   const mapsUrl = useMemo(
     () =>
@@ -722,18 +720,13 @@ export function CheckoutPage() {
                     : 'Tidak tersedia'}
             </strong>
           </div>
-          <div className="c-price-row">
-            <span>PB1 Resto (10%)</span>
-            <strong>{formatRupiah(pb1)}</strong>
-          </div>
-
           <div className="c-total-box">
             <div>
               <h4>Total Pembayaran</h4>
               <p>
                 {orderType === 'DELIVERY'
-                  ? 'Termasuk pajak & ongkir'
-                  : 'Termasuk pajak • Bebas biaya pickup'}
+                  ? 'Termasuk ongkir'
+                  : 'Bebas biaya pickup'}
               </p>
             </div>
             <span>{formatRupiah(total)}</span>

@@ -1,7 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-const double kTaxRate = 0.10;
-
 String rp(int value) {
   final digits = value.abs().toString();
   final buffer = StringBuffer();

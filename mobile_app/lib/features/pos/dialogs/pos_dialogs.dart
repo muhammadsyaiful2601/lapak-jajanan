@@ -76,6 +76,8 @@ class _PosCustomizeDialogState extends State<PosCustomizeDialog> {
                         ),
                         Text(
                           item.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w700,
@@ -250,9 +252,13 @@ class _PosCustomizeDialogState extends State<PosCustomizeDialog> {
                             )
                           : null,
                       icon: const Icon(Icons.shopping_cart),
-                      label: Text(
-                        'Tambahkan ke Keranjang (${rp(_unit * _qty)})',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      label: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Tambahkan ke Keranjang (${rp(_unit * _qty)})',
+                          maxLines: 1,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ),
                     ),
                   ),
@@ -605,7 +611,7 @@ class _PosQrisDialogState extends State<PosQrisDialog> {
 }
 
 class PosReceiptDialog extends StatelessWidget {
-  final int orderNo, subtotal, tax, total, received, change;
+  final int orderNo, subtotal, total, received, change;
   final List<PosCartItem> lines;
   final String method;
   final bool dineIn;
@@ -619,7 +625,6 @@ class PosReceiptDialog extends StatelessWidget {
     required this.orderNo,
     required this.lines,
     required this.subtotal,
-    required this.tax,
     required this.total,
     required this.method,
     required this.received,
@@ -644,7 +649,7 @@ class PosReceiptDialog extends StatelessWidget {
             content: Text(
               started
                   ? 'Struk thermal ${paper.label} disiapkan. '
-                      'Lanjutkan dari dialog cetak.'
+                        'Lanjutkan dari dialog cetak.'
                   : 'Cetak struk dibatalkan.',
             ),
             behavior: SnackBarBehavior.floating,
@@ -843,7 +848,6 @@ class PosReceiptDialog extends StatelessWidget {
                           ],
                           div,
                           r('Subtotal', rp(subtotal)),
-                          r('PB1 Restoran (10%)', rp(tax)),
                           r(
                             'TOTAL AKHIR',
                             rp(total),

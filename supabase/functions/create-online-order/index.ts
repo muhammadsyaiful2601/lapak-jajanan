@@ -284,7 +284,7 @@ Deno.serve(async (req) => {
       })
     }
 
-    // ---------- Ongkir & pajak dihitung server ----------
+    // ---------- Ongkir dihitung server ----------
     let shippingFee = 0
     let shippingName = 'Ongkos Kirim'
     const rawLat = payload.delivery_lat
@@ -326,8 +326,7 @@ Deno.serve(async (req) => {
     }
 
     const subtotal = orderItems.reduce((sum, item) => sum + item.subtotal, 0)
-    const pb1 = Math.round(subtotal * 0.1)
-    const total = subtotal + pb1 + shippingFee
+    const total = subtotal + shippingFee
     if (total < 1) throw new BadRequest('Total pembayaran tidak valid.')
 
     // ---------- Simpan order + item secara atomik via RPC ----------
@@ -354,7 +353,7 @@ Deno.serve(async (req) => {
           payment_status: 'PENDING',
           order_status: 'MENUNGGU_KONFIRMASI',
           subtotal_amount: subtotal,
-          pb1_amount: pb1,
+          pb1_amount: 0,
           total_amount: total,
           payment_gateway: isQris ? (isMockMode() ? 'MOCK' : 'MIDTRANS') : null,
           gateway_order_id: gatewayOrderId,
@@ -395,7 +394,7 @@ Deno.serve(async (req) => {
             payment_method: paymentMethod,
             payment_status: 'PENDING',
             subtotal_amount: subtotal,
-            pb1_amount: pb1,
+            pb1_amount: 0,
             shipping_fee: shippingFee,
             total_amount: total,
           },
@@ -415,9 +414,6 @@ Deno.serve(async (req) => {
         price: item.unit_price,
         quantity: item.quantity,
       })),
-      ...(pb1 > 0
-        ? [{ id: 'PB1', name: 'PB1 Resto (10%)', price: pb1, quantity: 1 }]
-        : []),
       ...(shippingFee > 0
         ? [{ id: 'SHIPPING', name: shippingName, price: shippingFee, quantity: 1 }]
         : []),
@@ -481,7 +477,7 @@ Deno.serve(async (req) => {
           payment_method: 'QRIS',
           payment_status: 'PENDING',
           subtotal_amount: subtotal,
-          pb1_amount: pb1,
+          pb1_amount: 0,
           shipping_fee: shippingFee,
           total_amount: total,
         },

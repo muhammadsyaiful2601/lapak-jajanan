@@ -154,7 +154,7 @@ class OrderModel {
   /// Pendapatan produk & topping (di luar ongkir).
   final double subtotalAmount;
 
-  /// `subtotalAmount + shippingFee` (termasuk PB1 bila dihitung di aplikasi).
+  /// `subtotalAmount + shippingFee`.
   final double totalAmount;
 
   final double cashReceived;

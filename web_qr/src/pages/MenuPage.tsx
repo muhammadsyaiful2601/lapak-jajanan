@@ -5,7 +5,6 @@ import { MenuDetailSheet } from '../components/catalog/MenuDetailSheet'
 import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
 import { toCatalogMenu, type CatalogMenu } from '../data/catalogMenu'
-import { calculatePb1 } from '../lib/pricing'
 import { formatRupiah, isSupabaseConfigured, supabase } from '../lib/supabase'
 import type { CartItem, Category, Menu, Topping } from '../types'
 
@@ -64,7 +63,6 @@ export function MenuPage() {
     hasUnavailableItems,
     syncWithCatalog,
   } = useCart()
-  const cartPb1 = calculatePb1(subtotal)
   const connectedOnce = useRef(false)
 
   useEffect(() => {
@@ -458,13 +456,9 @@ export function MenuPage() {
                   <span>Subtotal</span>
                   <span>{formatRupiah(subtotal)}</span>
                 </div>
-                <div className="catalog-cart-row">
-                  <span>PB1 Resto (10%)</span>
-                  <span>{formatRupiah(cartPb1)}</span>
-                </div>
                 <div className="catalog-cart-row total">
                   <span>Estimasi Total</span>
-                  <strong>{formatRupiah(subtotal + cartPb1)}</strong>
+                  <strong>{formatRupiah(subtotal)}</strong>
                 </div>
                 <small className="catalog-cart-hint">Ongkir dihitung di halaman checkout.</small>
                 {hasUnavailableItems && (

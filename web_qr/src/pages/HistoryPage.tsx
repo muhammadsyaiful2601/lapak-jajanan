@@ -212,12 +212,8 @@ export function HistoryPage() {
   const activeOjek = activeOrder?.ojek ?? null
 
   const items = activeOrder ? (itemsByOrder[activeOrder.id] ?? []) : []
-  const subtotal = activeOrder ? Number(activeOrder.subtotal_amount) : 0
-  const shipping = activeOrder ? Number(activeOrder.shipping_fee) : 0
   const total = activeOrder ? Number(activeOrder.total_amount) : 0
-  const pb1 = Number(
-    activeOrder?.pb1_amount ?? Math.max(0, total - subtotal - shipping),
-  )
+  const shipping = activeOrder ? Number(activeOrder.shipping_fee) : 0
 
   function openWhatsApp(phone: string, message?: string) {
     const text = message ? `?text=${encodeURIComponent(message)}` : ''
@@ -518,10 +514,6 @@ export function HistoryPage() {
                             : 'Ongkir Delivery (Share Loc)'}
                         </span>
                         <strong>{shipping === 0 ? 'Gratis' : formatRupiah(shipping)}</strong>
-                      </div>
-                      <div className="c-cost-row">
-                        <span>PB1 (10%)</span>
-                        <strong>{formatRupiah(pb1)}</strong>
                       </div>
                       <div className="c-cost-row total">
                         <span>Total Tagihan</span>

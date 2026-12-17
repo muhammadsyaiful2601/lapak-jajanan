@@ -1826,11 +1826,6 @@ class _PosTransactionDetailDialogState
                                   value: '-${rp(_transaction.discount)}',
                                   color: AdminColors.red,
                                 ),
-                              if (_transaction.tax > 0)
-                                _TotalRow(
-                                  label: 'PB1 (10%)',
-                                  value: rp(_transaction.tax),
-                                ),
                               if (_transaction.shippingFee > 0)
                                 _TotalRow(
                                   label: 'Ongkos kirim',

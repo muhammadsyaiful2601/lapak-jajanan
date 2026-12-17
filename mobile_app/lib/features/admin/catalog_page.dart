@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/features/admin/menu_editor_dialog.dart';
 import 'package:lapak_jajanan/features/admin/menu_editor_models.dart';
@@ -7,6 +8,14 @@ import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 import 'package:lapak_jajanan/data/services/supabase_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:lapak_jajanan/data/models/menu_model.dart';
+
+final _rupiahFormatter = NumberFormat.currency(
+  locale: 'id_ID',
+  symbol: 'Rp',
+  decimalDigits: 0,
+);
+
+String _formatRupiah(int amount) => _rupiahFormatter.format(amount);
 
 class CatalogPage extends StatefulWidget {
   const CatalogPage({super.key});
@@ -118,60 +127,47 @@ class _CatalogPageState extends State<CatalogPage> {
     final availableCount = _menus.where((menu) => menu.isAvailable).length;
     final categories = _menus.map((menu) => menu.category).toSet().toList();
 
-    return ListView(
-      key: const Key('catalog-scroll-view'),
-      padding: const EdgeInsets.all(22),
+    return Stack(
       children: [
-        AdminPageTitle(
-          eyebrow: 'Manajemen dapur & menu',
-          title: 'Katalog & Pengelolaan Menu',
-          description: 'Kelola menu, variasi, topping, dan kustomisasi dalam satu tempat.',
-          action: AdminPrimaryButton(
-            label: 'Tambah Menu Baru',
-            icon: Icons.add,
-            onPressed: () {
-              if (!_isLoading) _editMenu();
-            },
-          ),
-        ),
-        if (_loadError != null)
-          Card(
-            color: Theme.of(context).colorScheme.errorContainer,
-            child: ListTile(
-              leading: const Icon(Icons.cloud_off_outlined),
-              title: const Text('Katalog gagal dimuat dari Supabase'),
-              subtitle: Text(_loadError!),
-              trailing: TextButton(
-                onPressed: _isLoading ? null : _loadCatalog,
-                child: const Text('Coba lagi'),
-              ),
+        ListView(
+          key: const Key('catalog-scroll-view'),
+          padding: const EdgeInsets.fromLTRB(22, 22, 22, 104),
+          children: [
+            const AdminPageTitle(
+              eyebrow: 'Manajemen dapur & menu',
+              title: 'Katalog & Pengelolaan Menu',
+              description: 'Kelola menu, variasi, topping, dan kustomisasi dalam satu tempat.',
             ),
-          ),
-        if (_isLoading) const LinearProgressIndicator(),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            const spacing = 12.0;
-            final columns = constraints.maxWidth >= 1000
-                ? 4
-                : constraints.maxWidth >= 560
-                ? 2
-                : 1;
-            final cardWidth =
-                (constraints.maxWidth - spacing * (columns - 1)) / columns;
-            return Wrap(
-              spacing: spacing,
-              runSpacing: spacing,
+            if (_loadError != null)
+              Card(
+                color: Theme.of(context).colorScheme.errorContainer,
+                child: ListTile(
+                  leading: const Icon(Icons.cloud_off_outlined),
+                  title: const Text('Katalog gagal dimuat dari Supabase'),
+                  subtitle: Text(_loadError!),
+                  trailing: TextButton(
+                    onPressed: _isLoading ? null : _loadCatalog,
+                    child: const Text('Coba lagi'),
+                  ),
+                ),
+              ),
+            if (_isLoading) const LinearProgressIndicator(),
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              mainAxisExtent: 76,
               children: [
-                AdminMetricCard(
+                _CatalogMetricCard(
                   key: const Key('catalog-metric-total'),
-                  width: cardWidth,
                   label: 'Total hidangan',
                   value: '${_menus.length}',
                   detail: 'Item terdaftar',
                   icon: Icons.restaurant_menu_outlined,
                 ),
-                AdminMetricCard(
-                  width: cardWidth,
+                _CatalogMetricCard(
                   label: 'Siap dipesan',
                   value: '$availableCount',
                   detail: 'Aktif',
@@ -179,8 +175,7 @@ class _CatalogPageState extends State<CatalogPage> {
                   tint: AdminColors.green,
                   background: AdminColors.greenSoft,
                 ),
-                AdminMetricCard(
-                  width: cardWidth,
+                _CatalogMetricCard(
                   label: 'Habis / kosong',
                   value: '${_menus.length - availableCount}',
                   detail: 'Perlu restock',
@@ -188,8 +183,7 @@ class _CatalogPageState extends State<CatalogPage> {
                   tint: AdminColors.red,
                   background: AdminColors.redSoft,
                 ),
-                AdminMetricCard(
-                  width: cardWidth,
+                _CatalogMetricCard(
                   label: 'Kategori aktif',
                   value: '${categories.length}',
                   detail: 'Grup menu',
@@ -197,108 +191,123 @@ class _CatalogPageState extends State<CatalogPage> {
                   background: const Color(0xFFF5DBCD),
                 ),
               ],
-            );
-          },
+            ),
+            const SizedBox(height: 18),
+            AdminSectionCard(
+              title: 'Daftar menu',
+              subtitle:
+                  '${_visibleMenus.length} dari ${_menus.length} hidangan',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: _searchController,
+                    decoration: const InputDecoration(
+                      hintText: 'Cari nama menu atau kategori...',
+                      prefixIcon: Icon(Icons.search),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Kategori',
+                    style: TextStyle(
+                      color: AdminColors.muted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final category in ['Semua', ...categories])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(category),
+                              selected: _selectedCategory == category,
+                              onSelected: (_) =>
+                                  setState(() => _selectedCategory = category),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Ketersediaan',
+                    style: TextStyle(
+                      color: AdminColors.muted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final availability in [
+                          'Semua status',
+                          'Tersedia',
+                          'Habis',
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(availability),
+                              selected: _selectedAvailability == availability,
+                              onSelected: (_) => setState(
+                                () => _selectedAvailability = availability,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (_isLoading && _menus.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_visibleMenus.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'Belum ada menu yang tersimpan di Supabase.',
+                        style: TextStyle(color: AdminColors.muted),
+                      ),
+                    )
+                  else
+                    for (final menu in _visibleMenus)
+                      _MenuRow(
+                        menu: menu,
+                        onAvailabilityChanged: (value) =>
+                            _changeAvailability(menu, value),
+                        onEdit: () => _editMenu(menu),
+                        onDelete: () => _deleteMenu(menu),
+                      ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
         ),
-        const SizedBox(height: 18),
-        AdminSectionCard(
-          title: 'Daftar menu',
-          subtitle: '${_visibleMenus.length} dari ${_menus.length} hidangan',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _searchController,
-                decoration: const InputDecoration(
-                  hintText: 'Cari nama menu atau kategori...',
-                  prefixIcon: Icon(Icons.search),
-                ),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Kategori',
-                style: TextStyle(
-                  color: AdminColors.muted,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final category in ['Semua', ...categories])
-                      ChoiceChip(
-                        label: Text(category),
-                        selected: _selectedCategory == category,
-                        onSelected: (_) =>
-                            setState(() => _selectedCategory = category),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Ketersediaan',
-                style: TextStyle(
-                  color: AdminColors.muted,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final availability in [
-                      'Semua status',
-                      'Tersedia',
-                      'Habis',
-                    ])
-                      ChoiceChip(
-                        label: Text(availability),
-                        selected: _selectedAvailability == availability,
-                        onSelected: (_) => setState(
-                          () => _selectedAvailability = availability,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (_isLoading && _menus.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_visibleMenus.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text(
-                    'Belum ada menu yang tersimpan di Supabase.',
-                    style: TextStyle(color: AdminColors.muted),
-                  ),
-                )
-              else
-                for (final menu in _visibleMenus)
-                  _MenuRow(
-                    menu: menu,
-                    onAvailabilityChanged: (value) =>
-                        _changeAvailability(menu, value),
-                    onEdit: () => _editMenu(menu),
-                    onDelete: () => _deleteMenu(menu),
-                  ),
-            ],
+        Positioned(
+          right: 20,
+          bottom: 20,
+          child: FloatingActionButton.extended(
+            heroTag: 'catalog-add-menu',
+            onPressed: _isLoading ? null : () => _editMenu(),
+            backgroundColor: AdminColors.primary,
+            foregroundColor: Colors.white,
+            icon: const Icon(Icons.add),
+            label: const Text('Tambah Menu Baru'),
           ),
         ),
-        const SizedBox(height: 14),
       ],
     );
   }
@@ -334,7 +343,9 @@ class _CatalogPageState extends State<CatalogPage> {
       _ => 'jpg',
     };
     final path = 'menus/$menuId.$safeExt';
-    await client.storage.from('menu-images').uploadBinary(
+    await client.storage
+        .from('menu-images')
+        .uploadBinary(
           path,
           imageBytes,
           fileOptions: FileOptions(contentType: mime, upsert: true),
@@ -456,6 +467,91 @@ class _CatalogPageState extends State<CatalogPage> {
   }
 }
 
+class _CatalogMetricCard extends StatelessWidget {
+  const _CatalogMetricCard({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.detail,
+    required this.icon,
+    this.tint = AdminColors.primary,
+    this.background = AdminColors.soft,
+  });
+
+  final String label;
+  final String value;
+  final String detail;
+  final IconData icon;
+  final Color tint;
+  final Color background;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: background,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 19, color: tint),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AdminColors.muted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      value,
+                      style: const TextStyle(
+                        color: AdminColors.text,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        height: 1.1,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    detail,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: tint,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _MenuRow extends StatelessWidget {
   const _MenuRow({
     required this.menu,
@@ -469,18 +565,39 @@ class _MenuRow extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
+  List<String> get _toppingLabels {
+    final labels = <String>[];
+    for (final raw in menu.toppings.split(',')) {
+      final label = raw.trim();
+      if (label.isNotEmpty && !labels.contains(label)) labels.add(label);
+    }
+    for (final group in menu.variationGroups) {
+      final label = group.name.trim();
+      if (label.isNotEmpty && !labels.contains(label)) labels.add(label);
+    }
+    for (final group in menu.choiceGroups) {
+      final label = group.name.trim();
+      if (label.isNotEmpty && !labels.contains(label)) labels.add(label);
+    }
+    return labels;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final toppings = _toppingLabels;
+    final photo = menu.imageBytes;
+    final description = menu.description.trim();
+
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 14),
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AdminColors.border)),
       ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 680;
-          final photo = menu.imageBytes;
-          final details = Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
                 width: 54,
@@ -489,6 +606,7 @@ class _MenuRow extends StatelessWidget {
                   color: AdminColors.soft,
                   borderRadius: BorderRadius.circular(13),
                 ),
+                clipBehavior: Clip.antiAlias,
                 child: photo == null
                     ? Icon(
                         menu.category == 'Minuman'
@@ -496,14 +614,11 @@ class _MenuRow extends StatelessWidget {
                             : Icons.restaurant_outlined,
                         color: AdminColors.primary,
                       )
-                    : ClipRRect(
-                        borderRadius: BorderRadius.circular(13),
-                        child: Image.memory(
-                          photo,
-                          width: 54,
-                          height: 54,
-                          fit: BoxFit.cover,
-                        ),
+                    : Image.memory(
+                        photo,
+                        width: 54,
+                        height: 54,
+                        fit: BoxFit.cover,
                       ),
               ),
               const SizedBox(width: 12),
@@ -513,96 +628,140 @@ class _MenuRow extends StatelessWidget {
                   children: [
                     Text(
                       menu.name,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: AdminColors.text,
+                      ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      menu.description,
+                    if (description.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AdminColors.muted,
+                          fontSize: 12,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 110),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AdminColors.soft,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    menu.category,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AdminColors.primary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (toppings.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final topping in toppings)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AdminColors.soft,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      topping,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: AdminColors.muted,
-                        fontSize: 12,
-                      ),
-                    ),
-                    Text(
-                      menu.category,
-                      style: const TextStyle(
-                        color: AdminColors.primary,
                         fontSize: 11,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ],
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _formatRupiah(menu.price),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                      color: AdminColors.primary,
+                    ),
+                  ),
                 ),
               ),
-            ],
-          );
-          final actions = Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 6,
-            children: [
-              Text(
-                'Rp${menu.price}',
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-              Switch(
-                value: menu.isAvailable,
-                activeTrackColor: AdminColors.green,
-                onChanged: onAvailabilityChanged,
+              SizedBox(
+                height: 32,
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: Switch(
+                    value: menu.isAvailable,
+                    activeTrackColor: AdminColors.green,
+                    onChanged: onAvailabilityChanged,
+                  ),
+                ),
               ),
               IconButton(
                 tooltip: 'Edit menu ${menu.name}',
                 onPressed: onEdit,
                 icon: const Icon(Icons.edit_outlined),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints.tightFor(
+                  width: 36,
+                  height: 36,
+                ),
+                padding: EdgeInsets.zero,
               ),
               IconButton(
                 tooltip: 'Hapus menu ${menu.name}',
                 onPressed: onDelete,
                 color: AdminColors.red,
                 icon: const Icon(Icons.delete_outline),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints.tightFor(
+                  width: 36,
+                  height: 36,
+                ),
+                padding: EdgeInsets.zero,
               ),
             ],
-          );
-          if (compact) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                details,
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        menu.toppings,
-                        style: const TextStyle(
-                          color: AdminColors.muted,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                    actions,
-                  ],
-                ),
-              ],
-            );
-          }
-          return Row(
-            children: [
-              Expanded(flex: 4, child: details),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  menu.toppings,
-                  style: const TextStyle(
-                    color: AdminColors.muted,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-              actions,
-            ],
-          );
-        },
+          ),
+        ],
       ),
     );
   }

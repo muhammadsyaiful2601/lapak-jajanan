@@ -8,7 +8,10 @@ import 'pos_shared.dart';
 
 class PosTopBar extends StatelessWidget {
   final bool wide;
-  final VoidCallback onMenu;
+
+  /// Dipertahankan untuk kompatibilitas pemanggil lama. Ikon menu di top bar
+  /// sengaja dihapus karena drawer sudah disediakan oleh AppBar utama.
+  final VoidCallback? onMenu;
   final FocusNode searchFocusNode;
   final TextEditingController searchController;
   final String query;
@@ -20,7 +23,7 @@ class PosTopBar extends StatelessWidget {
   const PosTopBar({
     super.key,
     required this.wide,
-    required this.onMenu,
+    this.onMenu,
     required this.searchFocusNode,
     required this.searchController,
     required this.query,
@@ -57,12 +60,6 @@ class PosTopBar extends StatelessWidget {
         children: [
           Row(
             children: [
-              if (!wide)
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  onPressed: onMenu,
-                  icon: const Icon(Icons.menu),
-                ),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -115,29 +112,32 @@ class PosTopBar extends StatelessWidget {
               ],
             ],
           ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 28,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: const [
-                _ShortcutBadge(keyLabel: 'F1', label: 'Cari Menu'),
-                SizedBox(width: 6),
-                _ShortcutBadge(keyLabel: 'F4', label: 'Kosongkan'),
-                SizedBox(width: 6),
-                _ShortcutBadge(keyLabel: 'F8', label: 'Cash'),
-                SizedBox(width: 6),
-                _ShortcutBadge(keyLabel: 'F9', label: 'QRIS'),
-              ],
+          if (wide) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              key: const Key('pos-shortcut-badges'),
+              height: 28,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: const [
+                  _ShortcutBadge(keyLabel: 'F1', label: 'Cari Menu'),
+                  SizedBox(width: 6),
+                  _ShortcutBadge(keyLabel: 'F4', label: 'Kosongkan'),
+                  SizedBox(width: 6),
+                  _ShortcutBadge(keyLabel: 'F8', label: 'Cash'),
+                  SizedBox(width: 6),
+                  _ShortcutBadge(keyLabel: 'F9', label: 'QRIS'),
+                ],
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 10),
           TextField(
             focusNode: searchFocusNode,
             controller: searchController,
             onChanged: onQueryChanged,
             decoration: InputDecoration(
-              hintText: 'Cari menu atau SKU... (F1 / /)',
+              hintText: 'Cari menu atau SKU...',
               prefixIcon: const Icon(Icons.search, color: PosAppColors.outline),
               suffixIcon: query.isEmpty
                   ? null

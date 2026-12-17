@@ -37,11 +37,11 @@ class PosSidebar extends StatelessWidget {
           onTap: active
               ? null
               : path != null
-                  ? () => context.go(path)
-                  : () => onNav(
-                      'Modul "$label" masih dalam pengembangan. '
-                      'Estimasi pengerjaan minggu ke-2–5 sesuai roadmap PBL.',
-                    ),
+              ? () => context.go(path)
+              : () => onNav(
+                  'Modul "$label" masih dalam pengembangan. '
+                  'Estimasi pengerjaan minggu ke-2–5 sesuai roadmap PBL.',
+                ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
@@ -52,14 +52,18 @@ class PosSidebar extends StatelessWidget {
                   color: active ? Colors.white : PosAppColors.onSurfaceVariant,
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: active
-                        ? Colors.white
-                        : PosAppColors.onSurfaceVariant,
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: active
+                          ? Colors.white
+                          : PosAppColors.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
@@ -69,7 +73,7 @@ class PosSidebar extends StatelessWidget {
       ),
     );
 
-    return Container(
+    return Material(
       color: PosAppColors.white,
       child: SafeArea(
         child: Column(
@@ -82,24 +86,30 @@ class PosSidebar extends StatelessWidget {
                     children: [
                       posIconBox(Icons.coffee),
                       const SizedBox(width: 10),
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Lapak Jajan',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Lapak Jajan',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
-                          Text(
-                            'Admin Portal & Kasir',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: PosAppColors.onSurfaceVariant,
+                            Text(
+                              'Admin Portal & Kasir',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: PosAppColors.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -111,25 +121,24 @@ class PosSidebar extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Row(
-                          children: [
-                            Icon(
-                              Icons.store,
-                              size: 18,
+                        const Icon(
+                          Icons.store,
+                          size: 18,
+                          color: PosAppColors.tertiary,
+                        ),
+                        const SizedBox(width: 6),
+                        const Expanded(
+                          child: Text(
+                            'Lokasi Utama',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
                               color: PosAppColors.tertiary,
                             ),
-                            SizedBox(width: 6),
-                            Text(
-                              'Lokasi Utama',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: PosAppColors.tertiary,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                         posPill(
                           'Buka',
