@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/core/logic/driver_assignment_logic.dart';
+import 'package:lapak_jajanan/core/logic/operational_logic.dart';
 import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
 import 'package:lapak_jajanan/data/services/supabase_service.dart';
 import 'package:lapak_jajanan/data/models/admin_settings.dart';
@@ -1008,13 +1010,10 @@ class _OrdersLoadError extends StatelessWidget {
 }
 
 class _OjekSelectionSection extends StatefulWidget {
-  const _OjekSelectionSection({
-    required this.drivers,
-    required this.assignedDriverId,
-  });
+  const _OjekSelectionSection({required this.drivers, required this.order});
 
   final List<OjekDriverSetting> drivers;
-  final String? assignedDriverId;
+  final OnlineOrder order;
 
   @override
   State<_OjekSelectionSection> createState() => _OjekSelectionSectionState();
@@ -1026,7 +1025,7 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
   @override
   void initState() {
     super.initState();
-    final assignedId = widget.assignedDriverId;
+    final assignedId = widget.order.assignedDriverId;
     if (assignedId != null &&
         _availableDrivers.any((driver) => driver.id == assignedId)) {
       _selectedDriverId = assignedId;
@@ -1049,7 +1048,7 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
   @override
   Widget build(BuildContext context) {
     final availableDrivers = _availableDrivers;
-    final assignedId = widget.assignedDriverId;
+    final assignedId = widget.order.assignedDriverId;
     final assignedDriver = assignedId == null
         ? null
         : widget.drivers.where((driver) => driver.id == assignedId).firstOrNull;
@@ -1115,6 +1114,29 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
               style: const TextStyle(color: AdminColors.muted, fontSize: 12),
             ),
           ),
+        if (availableDrivers.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            key: const Key('order-open-driver-whatsapp'),
+            onPressed:
+                selectedDriver != null &&
+                    validateWhatsappNumber(selectedDriver.whatsappNumber) ==
+                        null
+                ? () => _openDriverWhatsapp(selectedDriver)
+                : null,
+            icon: const Icon(Icons.chat_outlined),
+            label: const Text('Buka WhatsApp untuk mengirim'),
+          ),
+          if (selectedDriver != null &&
+              validateWhatsappNumber(selectedDriver.whatsappNumber) != null)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'Nomor WhatsApp ojek tidak valid.',
+                style: TextStyle(color: AdminColors.red, fontSize: 12),
+              ),
+            ),
+        ],
         if (selectedDriver != null) ...[
           const SizedBox(height: 10),
           _DetailLine(label: 'Nama Ojek', value: selectedDriver.name),
@@ -1131,9 +1153,93 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
             'Pilihan belum disimpan ke pesanan.',
             style: TextStyle(color: AdminColors.muted, fontSize: 11),
           ),
+          if (_googleMapsUri != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const Key('order-open-maps'),
+              onPressed: _openGoogleMaps,
+              icon: const Icon(Icons.map_outlined),
+              label: const Text('Buka Lokasi Google Maps'),
+            ),
+          ],
         ],
       ],
     );
+  }
+
+  Uri? get _googleMapsUri {
+    final latitude = widget.order.deliveryLatitude;
+    final longitude = widget.order.deliveryLongitude;
+    if (latitude == null || longitude == null) return null;
+    try {
+      return buildGoogleMapsUri(latitude: latitude, longitude: longitude);
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  Future<void> _openDriverWhatsapp(OjekDriverSetting driver) async {
+    try {
+      final mapsUri = _googleMapsUri;
+      final message = buildDriverAssignmentMessage(
+        ticketCode: widget.order.orderNumber,
+        customerName: widget.order.customerName,
+        customerWhatsapp: widget.order.whatsappNumber,
+        address: widget.order.address,
+        items: [
+          for (final item in widget.order.items)
+            DriverAssignmentItem(
+              name: item.name,
+              quantity: item.quantity,
+              toppings: item.toppings,
+              note: item.kitchenNote,
+            ),
+        ],
+        totalPayment: widget.order.totalPayment,
+        googleMapsUri: mapsUri,
+      );
+      final opened = await launchUrl(
+        buildDriverWhatsappUri(
+          whatsappNumber: driver.whatsappNumber,
+          message: message,
+        ),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!mounted) return;
+      if (!opened) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('WhatsApp tidak dapat dibuka.')),
+        );
+      }
+    } on ArgumentError catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message.toString())));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('WhatsApp tidak dapat dibuka.')),
+      );
+    }
+  }
+
+  Future<void> _openGoogleMaps() async {
+    final uri = _googleMapsUri;
+    if (uri == null) return;
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!mounted) return;
+      if (!opened) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Google Maps tidak dapat dibuka.')),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Google Maps tidak dapat dibuka.')),
+      );
+    }
   }
 }
 
@@ -1283,7 +1389,7 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
                               if (_order.type == OnlineOrderType.delivery) ...[
                                 _OjekSelectionSection(
                                   drivers: widget.drivers,
-                                  assignedDriverId: _order.assignedDriverId,
+                                  order: _order,
                                 ),
                                 const SizedBox(height: 14),
                               ],

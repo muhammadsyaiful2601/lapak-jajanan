@@ -116,6 +116,8 @@ void main() {
       'order_type': 'DELIVERY',
       'ojek_id': 'ojek-1',
       'delivery_address': 'Jl. Contoh No. 12',
+      'delivery_lat': -6.2241,
+      'delivery_lng': 106.8095,
       'subtotal_amount': '47000.00',
       'shipping_fee': '10000.00',
       'pb1_amount': '4700.00',
@@ -143,6 +145,8 @@ void main() {
     expect(order.customerName, 'Pelanggan Supabase');
     expect(order.type, OnlineOrderType.delivery);
     expect(order.assignedDriverId, 'ojek-1');
+    expect(order.deliveryLatitude, -6.2241);
+    expect(order.deliveryLongitude, 106.8095);
     expect(order.paymentLabel, 'QRIS • Lunas');
     expect(order.status, OnlineOrderStatus.diproses);
     expect(order.subtotalMenu, 47000);

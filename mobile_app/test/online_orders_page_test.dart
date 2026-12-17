@@ -92,6 +92,10 @@ void main() {
 
     final selector = find.byKey(const Key('order-driver-select'));
     expect(selector, findsOneWidget);
+    final whatsappButton = find.byKey(const Key('order-open-driver-whatsapp'));
+    expect(whatsappButton, findsOneWidget);
+    expect(tester.widget<FilledButton>(whatsappButton).onPressed, isNull);
+    expect(find.byKey(const Key('order-open-maps')), findsNothing);
     expect(
       tester.widget<DropdownButtonFormField<String>>(selector).initialValue,
       isNull,
@@ -113,6 +117,36 @@ void main() {
     expect(find.text('Nama Ojek'), findsOneWidget);
     expect(find.text('Ojek Tersedia'), findsWidgets);
     expect(find.text('Pilihan belum disimpan ke pesanan.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(whatsappButton).onPressed, isNotNull);
+    expect(find.text('Buka WhatsApp untuk mengirim'), findsOneWidget);
+    expect(find.byKey(const Key('order-open-maps')), findsNothing);
+  });
+
+  testWidgets('delivery detail opens maps when GPS coordinates exist', (
+    tester,
+  ) async {
+    _setLargeViewport(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => [
+            _remoteOrder(latitude: -6.2241, longitude: 106.8095),
+          ],
+          loadDrivers: () async => _driverChoices(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('order-detail-#TKT-101')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('order-driver-select')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('order-open-maps')), findsOneWidget);
+    expect(find.text('Buka Lokasi Google Maps'), findsOneWidget);
   });
 
   testWidgets('pickup detail does not show ojek selection', (tester) async {
@@ -375,7 +409,11 @@ void _setLargeViewport(WidgetTester tester) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-OnlineOrder _remoteOrder({OnlineOrderType? type}) => OnlineOrder(
+OnlineOrder _remoteOrder({
+  OnlineOrderType? type,
+  double? latitude,
+  double? longitude,
+}) => OnlineOrder(
   orderNumber: '#TKT-101',
   customerName: 'Pelanggan Supabase',
   whatsappNumber: '6281234567890',
@@ -397,6 +435,8 @@ OnlineOrder _remoteOrder({OnlineOrderType? type}) => OnlineOrder(
   paymentMethod: OnlinePaymentMethod.qris,
   paymentStatus: OnlinePaymentStatus.lunas,
   status: OnlineOrderStatus.diproses,
+  deliveryLatitude: latitude,
+  deliveryLongitude: longitude,
   timestamps: StatusTimestamp(
     createdAt: DateTime.utc(2026, 12, 17, 10),
     confirmedAt: DateTime.utc(2026, 12, 17, 10, 2),

@@ -151,6 +151,8 @@ class OnlineOrder {
     this.pb1Amount,
     this.totalAmount,
     this.assignedDriverId,
+    this.deliveryLatitude,
+    this.deliveryLongitude,
     this.address,
     this.driverNote,
     this.distanceKm,
@@ -174,6 +176,8 @@ class OnlineOrder {
   final int? pb1Amount;
   final int? totalAmount;
   final String? assignedDriverId;
+  final double? deliveryLatitude;
+  final double? deliveryLongitude;
   final OnlinePaymentMethod paymentMethod;
   final OnlinePaymentStatus paymentStatus;
   final OnlineOrderStatus status;
@@ -260,6 +264,8 @@ class OnlineOrder {
       pb1Amount: pb1Amount,
       totalAmount: totalAmount,
       assignedDriverId: assignedDriverId,
+      deliveryLatitude: deliveryLatitude,
+      deliveryLongitude: deliveryLongitude,
       paymentMethod: paymentMethod,
       paymentStatus: paymentStatus,
       status: nextStatus,
@@ -294,6 +300,8 @@ class OnlineOrder {
       pb1Amount: _requiredInt(map, 'pb1_amount'),
       totalAmount: _requiredInt(map, 'total_amount'),
       assignedDriverId: map['ojek_id'] as String?,
+      deliveryLatitude: _optionalDouble(map, 'delivery_lat'),
+      deliveryLongitude: _optionalDouble(map, 'delivery_lng'),
       paymentMethod: _parsePaymentMethod(
         _requiredString(map, 'payment_method'),
       ),
@@ -353,6 +361,17 @@ DateTime? _optionalDateTime(Map<String, dynamic> map, String field) {
     throw FormatException('$field harus berupa tanggal ISO 8601.');
   }
   return parsed;
+}
+
+double? _optionalDouble(Map<String, dynamic> map, String field) {
+  final value = map[field];
+  if (value == null) return null;
+  if (value is num) return value.toDouble();
+  if (value is String) {
+    final parsed = double.tryParse(value);
+    if (parsed != null) return parsed;
+  }
+  throw FormatException('$field harus berupa koordinat numerik.');
 }
 
 String _orderNumberFromTicket(String ticketCode) =>
