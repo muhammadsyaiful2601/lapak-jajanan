@@ -21,81 +21,93 @@ class LoginPage extends StatelessWidget {
       body: LayoutBuilder(
         builder: (context, constraints) {
           if (constraints.maxWidth >= 760) {
-            return Row(
-              children: [
-                Expanded(
-                  flex: 5,
-                  child: Container(
-                    margin: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFF8A4A2A), Color(0xFFB8643D)],
+            return SafeArea(
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 5,
+                    child: Container(
+                      margin: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF8A4A2A), Color(0xFFB8643D)],
+                        ),
+                        borderRadius: BorderRadius.circular(24),
                       ),
-                      borderRadius: BorderRadius.circular(24),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(48),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            width: 64,
-                            height: 64,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(18),
+                      child: Padding(
+                        padding: const EdgeInsets.all(48),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            // Logo asli di panel kiri dengan wadah putih bersih
+                            // agar tetap kontras terhadap latar cokelat.
+                            Container(
+                              width: 64,
+                              height: 64,
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(16),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Colors.black26,
+                                    blurRadius: 10,
+                                    offset: Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: Image.asset(
+                                'assets/icon/app_icon.png',
+                                fit: BoxFit.contain,
+                                semanticLabel: 'Logo Lapak Jajanan',
+                              ),
                             ),
-                            child: const Icon(
-                              Icons.storefront_outlined,
-                              size: 34,
-                              color: Color(0xFF8A4A2A),
+                            const SizedBox(height: 28),
+                            Text(
+                              'Lapak Jajanan',
+                              style: theme.textTheme.headlineMedium?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 28),
-                          Text(
-                            'Lapak Jajanan',
-                            style: theme.textTheme.headlineMedium?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800,
+                            const SizedBox(height: 10),
+                            Text(
+                              'Portal Admin dan Owner',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                color: Colors.white70,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            'Portal Admin dan Owner',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              color: Colors.white70,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-                Expanded(
-                  flex: 4,
-                  child: Center(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(32),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 440),
-                        child: pageChooser,
+                  Expanded(
+                    flex: 4,
+                    child: Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(24),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 400),
+                          child: pageChooser,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             );
           }
 
           return SafeArea(
             child: Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(24),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440),
+                  constraints: const BoxConstraints(maxWidth: 400),
                   child: pageChooser,
                 ),
               ),
@@ -185,16 +197,6 @@ class _LoginFormState extends State<_LoginForm> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Center(
-                child: Image.asset(
-                  'assets/icon/app_icon.png',
-                  key: const Key('login-logo'),
-                  width: 170,
-                  fit: BoxFit.contain,
-                  semanticLabel: 'Logo Lapak Jajanan',
-                ),
-              ),
-              const SizedBox(height: 10),
               Text(
                 'Masuk ke Portal',
                 textAlign: TextAlign.center,
@@ -204,7 +206,7 @@ class _LoginFormState extends State<_LoginForm> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Gunakan akun kasir/admin yang dibuat di Supabase Auth.',
+                'Silakan masuk menggunakan akun kasir atau admin Anda.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Color(0xFF81766D)),
               ),
@@ -215,9 +217,16 @@ class _LoginFormState extends State<_LoginForm> {
                 keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email],
                 textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Email',
-                  prefixIcon: Icon(Icons.mail_outline),
+                  prefixIcon: const Icon(Icons.mail_outline),
+                  border: const OutlineInputBorder(),
+                  enabledBorder: const OutlineInputBorder(
+                    borderSide: BorderSide(color: Color(0xFFD8CBC0)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: Color(0xFF8A4A2A), width: 2),
+                  ),
                 ),
                 validator: (value) {
                   final text = value?.trim() ?? '';
@@ -237,6 +246,13 @@ class _LoginFormState extends State<_LoginForm> {
                 decoration: InputDecoration(
                   labelText: 'Kata Sandi',
                   prefixIcon: const Icon(Icons.lock_outline),
+                  border: const OutlineInputBorder(),
+                  enabledBorder: const OutlineInputBorder(
+                    borderSide: BorderSide(color: Color(0xFFD8CBC0)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: Color(0xFF8A4A2A), width: 2),
+                  ),
                   suffixIcon: IconButton(
                     tooltip: _obscure
                         ? 'Tampilkan kata sandi'
@@ -300,6 +316,16 @@ class _LoginFormState extends State<_LoginForm> {
                   minimumSize: const Size.fromHeight(52),
                   backgroundColor: const Color(0xFF8A4A2A),
                   foregroundColor: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Lupa password? Hubungi Owner',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Color(0xFF81766D),
+                  fontSize: 13,
+                  fontStyle: FontStyle.italic,
                 ),
               ),
             ],
