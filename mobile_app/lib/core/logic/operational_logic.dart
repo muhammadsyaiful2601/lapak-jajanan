@@ -72,11 +72,11 @@ LocationOpenState computeLocationOpenState({
 extension LocationOpenStateLabel on LocationOpenState {
   /// Label singkat untuk chip status di UI admin.
   String get label => switch (this) {
-        LocationOpenState.disabled => 'Nonaktif',
-        LocationOpenState.beforeOpening => 'Belum buka',
-        LocationOpenState.open => 'Buka sekarang',
-        LocationOpenState.closedForToday => 'Sudah tutup',
-      };
+    LocationOpenState.disabled => 'Nonaktif',
+    LocationOpenState.beforeOpening => 'Belum buka',
+    LocationOpenState.open => 'Buka sekarang',
+    LocationOpenState.closedForToday => 'Sudah tutup',
+  };
 }
 
 /// Validasi jam operasional saat admin menyimpan (FR-A16).
@@ -90,10 +90,15 @@ String? validateOperatingHours(String openClock, String closeClock) {
   return null;
 }
 
-/// Bersihkan input nomor WA: buang spasi/tanda hubung dan prefix `+`.
+/// Bersihkan input nomor WA dan ubah format lokal Indonesia ke `628...`.
 String normalizeWhatsappNumber(String raw) {
   var cleaned = raw.replaceAll(RegExp(r'[\s\-().]'), '');
   if (cleaned.startsWith('+')) cleaned = cleaned.substring(1);
+  if (cleaned.startsWith('08')) {
+    cleaned = '62${cleaned.substring(1)}';
+  } else if (cleaned.startsWith('8')) {
+    cleaned = '62$cleaned';
+  }
   return cleaned;
 }
 
@@ -177,10 +182,10 @@ OjekAvailability computeOjekAvailability({
 extension OjekAvailabilityLabel on OjekAvailability {
   /// Label singkat untuk chip status ojek di UI admin.
   String get label => switch (this) {
-        OjekAvailability.offline => 'Offline',
-        OjekAvailability.ready => 'Siap antar',
-        OjekAvailability.busy => 'Sibuk',
-      };
+    OjekAvailability.offline => 'Offline',
+    OjekAvailability.ready => 'Siap antar',
+    OjekAvailability.busy => 'Sibuk',
+  };
 }
 
 /// Format rupiah ringkas tanpa dependensi locale: `5000` → `Rp 5.000`.

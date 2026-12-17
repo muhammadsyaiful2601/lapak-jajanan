@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lapak_jajanan/core/auth/auth_session.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 
 class AppShell extends StatelessWidget {
@@ -134,6 +135,11 @@ class AppShell extends StatelessWidget {
                     },
                   ),
                 ),
+              ),
+              IconButton(
+                tooltip: 'Keluar',
+                onPressed: () => logoutToLogin(context),
+                icon: const Icon(Icons.logout),
               ),
             ],
           ),
@@ -359,7 +365,7 @@ class _DesktopSidebar extends StatelessWidget {
               ),
             ),
             TextButton.icon(
-              onPressed: () => context.go('/login'),
+              onPressed: () => logoutToLogin(context),
               icon: const Icon(Icons.logout, color: AdminColors.red),
               label: const Text(
                 'Keluar (Logout)',

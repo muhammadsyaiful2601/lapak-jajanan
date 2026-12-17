@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
+import 'package:lapak_jajanan/core/auth/auth_session.dart';
 
 import '../../../core/theme/owner_theme.dart';
 
@@ -285,11 +285,7 @@ class OwnerShell extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: TextButton.icon(
-                  onPressed:
-                      onLogout ??
-                      () {
-                        context.go('/login');
-                      },
+                  onPressed: onLogout ?? () => logoutToLogin(context),
                   style: TextButton.styleFrom(
                     backgroundColor: OwnerColors.surfaceContainerHigh,
                     foregroundColor: OwnerColors.onSurface,

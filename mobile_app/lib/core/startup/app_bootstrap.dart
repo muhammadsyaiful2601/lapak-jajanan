@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/app.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/core/auth/secure_auth_session_storage.dart';
 import 'package:lapak_jajanan/core/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -30,6 +32,14 @@ class _AppBootstrapState extends State<AppBootstrap> {
       await Supabase.initialize(
         url: AppConfig.supabaseUrl,
         publishableKey: AppConfig.apiKey,
+        authOptions: kIsWeb
+            ? const FlutterAuthClientOptions()
+            : FlutterAuthClientOptions(
+                localStorage: SecureAuthSessionStorage(
+                  persistSessionKey:
+                      'sb-${Uri.parse(AppConfig.supabaseUrl).host.split('.').first}-auth-token',
+                ),
+              ),
       );
     } catch (error, stackTrace) {
       FlutterError.reportError(

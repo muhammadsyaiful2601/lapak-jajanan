@@ -138,8 +138,18 @@ void main() {
       expect(normalizeWhatsappNumber('62 8123-4567-890'), '6281234567890');
     });
 
-    test('format lokal 08... ditolak', () {
-      expect(validateWhatsappNumber('081234567890'), isNotNull);
+    test('format lokal 08... dinormalkan ke 628...', () {
+      expect(normalizeWhatsappNumber('081234567890'), '6281234567890');
+      expect(validateWhatsappNumber('081234567890'), isNull);
+    });
+
+    test('format lokal 8... dinormalkan ke 628...', () {
+      expect(normalizeWhatsappNumber('81234567890'), '6281234567890');
+      expect(validateWhatsappNumber('81234567890'), isNull);
+    });
+
+    test('format 628... tetap dipertahankan', () {
+      expect(normalizeWhatsappNumber('6281234567890'), '6281234567890');
     });
 
     test('non-digit dan nomor kosong ditolak', () {
@@ -325,6 +335,28 @@ void main() {
 
       expect(driver.availability, OjekAvailability.ready);
       expect(driver.waLink.toString(), 'https://wa.me/6281234567890');
+    });
+
+    test('perubahan ojek hanya mengirim kolom yang benar-benar berubah', () {
+      final current = OjekDriverSetting.fromMap(const {
+        'id': 'ojek-1',
+        'name': 'Pak Budi',
+        'whatsapp_number': '6281234567890',
+        'vehicle_plate': 'AB 1234 CD',
+        'is_online': false,
+        'is_busy': true,
+      });
+
+      final values = buildOjekDriverUpdateValues(
+        current: current,
+        name: 'Pak Budi',
+        whatsappNumber: '6281234567891',
+        vehiclePlate: 'AB 1234 CD',
+        isOnline: false,
+      );
+
+      expect(values, {'whatsapp_number': '6281234567891'});
+      expect(values.containsKey('is_busy'), isFalse);
     });
 
     test('data pratinjau meniru isi seed.sql', () {
