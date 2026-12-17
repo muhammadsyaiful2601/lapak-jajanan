@@ -9,7 +9,7 @@ import {
   simulateQrisPayment,
   type PaymentOrderStatus,
 } from '../lib/payments'
-import { formatRupiah } from '../lib/supabase'
+import { formatRupiah, supabase } from '../lib/supabase'
 import {
   buildTrackingPath,
   getTrackingTokenForTicket,
@@ -88,8 +88,8 @@ export function PaymentPage() {
   const [pageError, setPageError] = useState('')
   const [simulating, setSimulating] = useState(false)
   const [now, setNow] = useState(() => Date.now())
-  // Ref menyimpan order_id setelah fetch pertama untuk filter Realtime.
-  const orderIdRef = useRef<string | null>(null)
+  // Simpan ticket_code setelah fetch pertama agar Realtime bisa filter per pesanan.
+  const orderTicketRef = useRef<string | null>(null)
 
   const load = useCallback(
     async (silent = false) => {
@@ -103,6 +103,7 @@ export function PaymentPage() {
         const next = await fetchPaymentStatus(ticketCode)
         setOrder(next)
         setPageError('')
+        orderTicketRef.current = next.ticket_code
       } catch (caught) {
         if (!silent) {
           setPageError(
@@ -118,14 +119,46 @@ export function PaymentPage() {
     [ticketCode],
   )
 
+  // Fetch awal saat halaman dibuka.
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- fetch awal saat halaman dibuka
     void load()
   }, [load])
 
+  // Supabase Realtime — langsung reload saat status pembayaran berubah di database.
+  useEffect(() => {
+    if (!supabase || !ticketCode) return
+    const client = supabase
+
+    const suffix =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+
+    const channel = client
+      .channel(`payment-order-${suffix}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'orders',
+          filter: `ticket_code=eq.${ticketCode}`,
+        },
+        () => {
+          void load(true)
+        },
+      )
+      .subscribe()
+
+    return () => {
+      void client.removeChannel(channel)
+    }
+  }, [ticketCode, load])
+
   const paymentStatus = order?.payment_status
 
-  // Polling otomatis setiap 10 detik selama masih PENDING (di bawah batas rate limit).
+  // Polling fallback tiap 10 detik selama masih PENDING.
   useEffect(() => {
     if (paymentStatus !== 'PENDING') return
     const timer = window.setInterval(() => {
