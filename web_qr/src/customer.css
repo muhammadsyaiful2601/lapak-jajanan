@@ -1645,3 +1645,12 @@
   .c-info-tile { height: auto; }
   .c-pay-total-row { align-items: flex-start; flex-direction: column; }
 }
+
+/* Riwayat memakai top header & kontainer desktop yang sama dengan katalog. */
+@media (min-width: 1024px) {
+  .history-shell .c-brand-header { display: none; }
+  .history-shell .c-body {
+    max-width: 1040px;
+    padding: 24px 24px 56px;
+  }
+}

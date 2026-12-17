@@ -37,12 +37,73 @@ function OrdersIcon() {
   )
 }
 
+function LogoIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M4 11h16a8 8 0 0 1-8 8 8 8 0 0 1-8-8Z" strokeLinejoin="round" />
+      <path d="M9 7c0-1.2 1.4-1.8 1.4-3M13.5 7c0-1.2 1.4-1.8 1.4-3" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+export function DesktopHeader() {
+  const { totalQuantity } = useCart()
+
+  return (
+    <header className="desktop-header">
+      <div className="desktop-header-inner">
+        <Link to="/" className="desktop-brand" aria-label="Lapak Jajanan — Beranda">
+          <span className="desktop-logo-mark">
+            <LogoIcon />
+          </span>
+          <span className="desktop-brand-copy">
+            <span className="desktop-brand-name">Lapak Jajanan</span>
+            <span className="desktop-brand-sub">Rasa Nusantara</span>
+          </span>
+        </Link>
+
+        <nav className="desktop-nav" aria-label="Navigasi utama desktop">
+          <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : '')}>
+            Menu
+          </NavLink>
+          <NavLink to="/riwayat" className={({ isActive }) => (isActive ? 'active' : '')}>
+            Pesanan Saya
+          </NavLink>
+        </nav>
+
+        <div className="desktop-actions">
+          <NavLink
+            to="/cart"
+            className={({ isActive }) =>
+              isActive ? 'desktop-cart-button active' : 'desktop-cart-button'
+            }
+            aria-label={`Keranjang, ${totalQuantity} item`}
+          >
+            <span className="desktop-cart-icon">
+              <CartIcon />
+            </span>
+            <span>Keranjang</span>
+            <span className={totalQuantity > 0 ? 'desktop-cart-badge' : 'desktop-cart-badge empty'}>
+              {totalQuantity}
+            </span>
+          </NavLink>
+          <button type="button" className="avatar-button desktop-avatar" aria-label="Profil pelanggan">
+            <PersonIcon />
+          </button>
+        </div>
+      </div>
+    </header>
+  )
+}
+
 export function Layout() {
   const { totalQuantity } = useCart()
   const { location: activeLocation, label } = useActiveLocation()
 
   return (
     <div className="app-shell">
+      <DesktopHeader />
+
       <header className="app-header">
         <div className="header-inner">
           <div className="header-row">

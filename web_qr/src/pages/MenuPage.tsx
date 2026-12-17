@@ -4,10 +4,8 @@ import { MenuCard } from '../components/catalog/MenuCard'
 import { MenuDetailSheet } from '../components/catalog/MenuDetailSheet'
 import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
-import {
-  toCatalogMenu,
-  type CatalogMenu,
-} from '../data/catalogMenu'
+import { toCatalogMenu, type CatalogMenu } from '../data/catalogMenu'
+import { calculatePb1 } from '../lib/pricing'
 import { formatRupiah, isSupabaseConfigured, supabase } from '../lib/supabase'
 import type { CartItem, Category, Menu, Topping } from '../types'
 
@@ -56,7 +54,17 @@ export function MenuPage() {
   const [loading, setLoading] = useState(isSupabaseConfigured)
   const [loadError, setLoadError] = useState('')
   const { location: activeLocation, label: locationLabel } = useActiveLocation()
-  const { addItem, totalQuantity, subtotal, syncWithCatalog } = useCart()
+  const {
+    items,
+    subtotal,
+    totalQuantity,
+    addItem,
+    changeQuantity,
+    removeItem,
+    hasUnavailableItems,
+    syncWithCatalog,
+  } = useCart()
+  const cartPb1 = calculatePb1(subtotal)
   const connectedOnce = useRef(false)
 
   useEffect(() => {
@@ -216,134 +224,265 @@ export function MenuPage() {
 
   return (
     <div className="catalog-page">
-      <section className="store-banner">
-        <div className="store-icon" aria-hidden="true">🏪</div>
-        <div className="store-copy">
-          <div className="store-title">
-            <strong>Gerai Aktif Hari Ini: {locationLabel}</strong>
-            <span
-              className={
-                activeLocation
-                  ? activeLocation.is_open
-                    ? 'status-pill'
-                    : 'status-pill closed'
-                  : 'status-pill offline'
-              }
-            >
-              {activeLocation ? (activeLocation.is_open ? 'Buka' : 'Tutup') : 'Offline'}
-            </span>
-          </div>
-          <p>
-            {activeLocation
-              ? `${activeLocation.open_time.slice(0, 5).replace(':', '.')}–${activeLocation.close_time.slice(0, 5).replace(':', '.')} WIB`
-              : 'Jam operasional mengikuti gerai'}
-            {' • Delivery & Pickup '}{activeLocation?.is_open === false ? 'ditutup' : 'dibuka'}
-          </p>
-          <small>
-            {activeLocation?.address || 'Ditetapkan otomatis oleh sistem kasir admin'}
-          </small>
-        </div>
-        <span className="speed-pill"><span aria-hidden="true">⚡</span> Cepat</span>
-      </section>
+      <div className="catalog-layout">
+        <div className="catalog-main">
+          <section className="store-banner">
+            <div className="store-icon" aria-hidden="true">🏪</div>
+            <div className="store-copy">
+              <div className="store-title">
+                <strong>Gerai Aktif Hari Ini: {locationLabel}</strong>
+                <span
+                  className={
+                    activeLocation
+                      ? activeLocation.is_open
+                        ? 'status-pill'
+                        : 'status-pill closed'
+                      : 'status-pill offline'
+                  }
+                >
+                  {activeLocation ? (activeLocation.is_open ? 'Buka' : 'Tutup') : 'Offline'}
+                </span>
+              </div>
+              <p>
+                {activeLocation
+                  ? `${activeLocation.open_time.slice(0, 5).replace(':', '.')}–${activeLocation.close_time.slice(0, 5).replace(':', '.')} WIB`
+                  : 'Jam operasional mengikuti gerai'}
+                {' • '}
+                {activeLocation?.is_open === false ? 'Pesanan online ditutup' : 'Pesanan online dibuka'}
+              </p>
+              <small>
+                {activeLocation?.address || 'Ditetapkan otomatis oleh sistem kasir admin'}
+              </small>
+            </div>
+            <div className="store-badges">
+              <span className="speed-pill"><span aria-hidden="true">⚡</span> Cepat</span>
+              <span className="mode-pill"><span aria-hidden="true">🛵</span> Delivery &amp; Pickup</span>
+            </div>
+          </section>
 
-      <div className="catalog-toolbar">
-        <div className="search-box">
-          <SearchIcon />
-          <input
-            aria-label="Cari menu"
-            placeholder="Cari pentol, bakmie, minuman..."
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          {search && (
-            <button type="button" onClick={() => setSearch('')} aria-label="Hapus pencarian">
-              ×
+          <div className="catalog-toolbar">
+            <div className="search-box">
+              <SearchIcon />
+              <input
+                aria-label="Cari menu"
+                placeholder="Cari pentol, bakmie, minuman..."
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              {search && (
+                <button type="button" onClick={() => setSearch('')} aria-label="Hapus pencarian">
+                  ×
+                </button>
+              )}
+            </div>
+
+            <label className="sort-pill">
+              <SortIcon />
+              <select
+                aria-label="Urutkan menu"
+                value={sortMode}
+                onChange={(event) => setSortMode(event.target.value as SortMode)}
+              >
+                <option value="populer">Terpopuler</option>
+                <option value="murah">Termurah</option>
+                <option value="nama">Nama A–Z</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="category-tabs" role="tablist" aria-label="Kategori menu">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={categoryId === null}
+              className={categoryId === null ? 'category-tab active' : 'category-tab'}
+              onClick={() => setCategoryId(null)}
+            >
+              Semua
             </button>
+            {categories.map((category) => (
+              <button
+                key={category.id}
+                type="button"
+                role="tab"
+                aria-selected={categoryId === category.id}
+                className={categoryId === category.id ? 'category-tab active' : 'category-tab'}
+                onClick={() => setCategoryId(category.id)}
+              >
+                {category.name}
+              </button>
+            ))}
+          </div>
+
+          {loadError && (
+            <div className="empty-state">
+              <span aria-hidden="true">📡</span>
+              <strong>Katalog gagal dimuat</strong>
+              <p>{loadError}</p>
+              <button type="button" className="text-button" onClick={() => window.location.reload()}>
+                Muat ulang halaman
+              </button>
+            </div>
+          )}
+
+          {loading && (
+            <div className="menu-list">
+              {[0, 1, 2, 3, 4, 5].map((index) => (
+                <div key={index} className="menu-row skeleton" aria-hidden="true" />
+              ))}
+            </div>
+          )}
+
+          {!loading && visibleMenus.length === 0 && (
+            <div className="empty-state">
+              <span aria-hidden="true">🥢</span>
+              <strong>Menu tidak ditemukan</strong>
+              <p>Coba kata kunci lain atau pilih kategori Semua.</p>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  setSearch('')
+                  setCategoryId(null)
+                }}
+              >
+                Reset filter
+              </button>
+            </div>
+          )}
+
+          {!loading && visibleMenus.length > 0 && (
+            <div className="menu-list">
+              {visibleMenus.map((menu) => (
+                <MenuCard key={menu.id} menu={menu} onSelect={setSelected} />
+              ))}
+            </div>
           )}
         </div>
 
-        <label className="sort-pill">
-          <SortIcon />
-          <select
-            aria-label="Urutkan menu"
-            value={sortMode}
-            onChange={(event) => setSortMode(event.target.value as SortMode)}
-          >
-            <option value="populer">Terpopuler</option>
-            <option value="murah">Termurah</option>
-            <option value="nama">Nama A–Z</option>
-          </select>
-        </label>
+        <aside className="catalog-cart-panel" aria-label="Keranjang dan ringkasan pesanan">
+          <div className="catalog-cart-head">
+            <div>
+              <span className="catalog-cart-eyebrow">Pesanan Kamu</span>
+              <h2>Keranjang</h2>
+            </div>
+            <span className="catalog-cart-count">{totalQuantity} item</span>
+          </div>
+
+          {items.length === 0 ? (
+            <div className="catalog-cart-empty">
+              <span aria-hidden="true">🧺</span>
+              <strong>Keranjang masih kosong</strong>
+              <p>Pilih menu di sebelah kiri, item akan langsung muncul di sini.</p>
+            </div>
+          ) : (
+            <>
+              <ul className="catalog-cart-list">
+                {items.map((item) => {
+                  const options = [
+                    item.variantId === 'jumbo'
+                      ? item.variantLabel ?? 'Jumbo'
+                      : null,
+                    ...(item.toppings && item.toppings.length > 0
+                      ? item.toppings.map((topping) => topping.name)
+                      : item.toppingNames ?? []),
+                    item.note ? `Catatan: ${item.note}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' • ')
+
+                  return (
+                    <li
+                      key={item.key}
+                      className={
+                        item.isUnavailable
+                          ? 'catalog-cart-item unavailable'
+                          : 'catalog-cart-item'
+                      }
+                    >
+                      <div className={`catalog-cart-thumb tone-${item.menu?.tone ?? 'orange'}`}>
+                        {item.menu?.image_url ? (
+                          <img src={item.menu.image_url} alt="" />
+                        ) : (
+                          <span aria-hidden="true">{item.menu?.emoji ?? '🍢'}</span>
+                        )}
+                      </div>
+                      <div className="catalog-cart-item-info">
+                        <div className="catalog-cart-item-top">
+                          <strong>{item.name}</strong>
+                          <button
+                            type="button"
+                            className="catalog-cart-remove"
+                            onClick={() => removeItem(item.key)}
+                            aria-label={`Hapus ${item.name}`}
+                          >
+                            ×
+                          </button>
+                        </div>
+                        {options && <small>{options}</small>}
+                        {item.isUnavailable && (
+                          <small className="catalog-cart-warn">
+                            {item.unavailableReason ?? 'Item sedang tidak tersedia.'}
+                          </small>
+                        )}
+                        <div className="catalog-cart-item-foot">
+                          <span className="catalog-cart-item-price">
+                            {formatRupiah(item.unitPrice * item.quantity)}
+                          </span>
+                          <div className="catalog-cart-stepper">
+                            <button
+                              type="button"
+                              onClick={() => changeQuantity(item.key, -1)}
+                              aria-label={`Kurangi jumlah ${item.name}`}
+                            >
+                              −
+                            </button>
+                            <span>{item.quantity}</span>
+                            <button
+                              type="button"
+                              onClick={() => changeQuantity(item.key, 1)}
+                              aria-label={`Tambah jumlah ${item.name}`}
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+
+              <div className="catalog-cart-summary">
+                <div className="catalog-cart-row">
+                  <span>Subtotal</span>
+                  <span>{formatRupiah(subtotal)}</span>
+                </div>
+                <div className="catalog-cart-row">
+                  <span>PB1 Resto (10%)</span>
+                  <span>{formatRupiah(cartPb1)}</span>
+                </div>
+                <div className="catalog-cart-row total">
+                  <span>Estimasi Total</span>
+                  <strong>{formatRupiah(subtotal + cartPb1)}</strong>
+                </div>
+                <small className="catalog-cart-hint">Ongkir dihitung di halaman checkout.</small>
+                {hasUnavailableItems && (
+                  <p className="catalog-cart-alert" role="alert">
+                    Ada item yang sedang habis. Perbarui keranjang sebelum checkout.
+                  </p>
+                )}
+                <Link to="/checkout" className="catalog-cart-checkout">
+                  Lanjut ke Checkout <span aria-hidden="true">→</span>
+                </Link>
+                <Link to="/cart" className="catalog-cart-view">
+                  Lihat keranjang &amp; ubah pesanan
+                </Link>
+              </div>
+            </>
+          )}
+        </aside>
       </div>
-
-      <div className="category-tabs" role="tablist" aria-label="Kategori menu">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={categoryId === null}
-          className={categoryId === null ? 'category-tab active' : 'category-tab'}
-          onClick={() => setCategoryId(null)}
-        >
-          Semua
-        </button>
-        {categories.map((category) => (
-          <button
-            key={category.id}
-            type="button"
-            role="tab"
-            aria-selected={categoryId === category.id}
-            className={categoryId === category.id ? 'category-tab active' : 'category-tab'}
-            onClick={() => setCategoryId(category.id)}
-          >
-            {category.name}
-          </button>
-        ))}
-      </div>
-
-      {loadError && (
-        <div className="empty-state">
-          <span aria-hidden="true">📡</span>
-          <strong>Katalog gagal dimuat</strong>
-          <p>{loadError}</p>
-          <button type="button" className="text-button" onClick={() => window.location.reload()}>
-            Muat ulang halaman
-          </button>
-        </div>
-      )}
-
-      {loading && (
-        <div className="menu-list">
-          {[0, 1, 2, 3].map((index) => (
-            <div key={index} className="menu-row skeleton" aria-hidden="true" />
-          ))}
-        </div>
-      )}
-
-      {!loading && visibleMenus.length === 0 && (
-        <div className="empty-state">
-          <span aria-hidden="true">🥢</span>
-          <strong>Menu tidak ditemukan</strong>
-          <p>Coba kata kunci lain atau pilih kategori Semua.</p>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => {
-              setSearch('')
-              setCategoryId(null)
-            }}
-          >
-            Reset filter
-          </button>
-        </div>
-      )}
-
-      {!loading && visibleMenus.length > 0 && (
-        <div className="menu-list">
-          {visibleMenus.map((menu) => (
-            <MenuCard key={menu.id} menu={menu} onSelect={setSelected} />
-          ))}
-        </div>
-      )}
 
       {selected && (
         <MenuDetailSheet

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { DesktopHeader } from '../components/Layout'
 import { Icon } from '../components/customer-ui'
 import { useToast } from '../components/useToast'
 import { SetupNotice } from '../components/SetupNotice'
@@ -224,7 +225,8 @@ export function HistoryPage() {
   }
 
   return (
-    <div className="c-shell">
+    <div className="c-shell history-shell">
+      <DesktopHeader />
       <header className="c-brand-header">
         <div className="c-brand-main">
           <div className="c-brand-row">
