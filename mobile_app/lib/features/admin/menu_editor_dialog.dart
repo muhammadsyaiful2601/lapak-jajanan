@@ -34,6 +34,9 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
   final _imagePicker = ImagePicker();
   late Uint8List? _imageBytes = widget.menu?.imageBytes;
   late String _imageName = widget.menu?.imageName ?? '';
+  // URL foto yang sudah ada di Supabase Storage (dari data lama).
+  // Dipakai untuk pratinjau saat edit, dan dipertahankan jika user tidak pilih foto baru.
+  late String? _existingImageUrl = widget.menu?.existingImageUrl;
   late String _category =
       widget.menu?.category ??
       (widget.categories.isEmpty ? '' : widget.categories.first.name);
@@ -399,6 +402,9 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
 
   Widget _photoPicker() {
     final imageBytes = _imageBytes;
+    final existingUrl = _existingImageUrl;
+    // Tampilkan foto: bytes baru lebih diutamakan, lalu URL lama dari Storage.
+    final hasPhoto = imageBytes != null || (existingUrl != null && existingUrl.isNotEmpty);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -418,7 +424,7 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (imageBytes == null)
+                  if (!hasPhoto)
                     const Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -442,7 +448,7 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
                         ),
                       ],
                     )
-                  else
+                  else if (imageBytes != null)
                     Image.memory(
                       imageBytes,
                       fit: BoxFit.cover,
@@ -453,8 +459,20 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
                               style: TextStyle(color: AdminColors.muted),
                             ),
                           ),
+                    )
+                  else
+                    Image.network(
+                      existingUrl!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) =>
+                          const Center(
+                            child: Text(
+                              'Foto gagal dimuat dari server.',
+                              style: TextStyle(color: AdminColors.muted),
+                            ),
+                          ),
                     ),
-                  if (imageBytes != null) ...[
+                  if (hasPhoto) ...[
                     const Align(
                       alignment: Alignment.bottomCenter,
                       child: ColoredBox(
@@ -494,6 +512,7 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
                         onPressed: () => setState(() {
                           _imageBytes = null;
                           _imageName = '';
+                          _existingImageUrl = null;
                         }),
                         style: IconButton.styleFrom(
                           backgroundColor: AdminColors.surface,
@@ -519,7 +538,7 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
         ],
         const SizedBox(height: 6),
         const Text(
-          'Foto hanya tampil di preview lokal dan belum diunggah ke server.',
+          'Foto disimpan ke Supabase Storage saat menu disimpan.',
           style: TextStyle(color: AdminColors.muted, fontSize: 11),
         ),
       ],
@@ -941,6 +960,7 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
       price: int.parse(_priceController.text),
       imageBytes: _imageBytes,
       imageName: _imageName,
+      existingImageUrl: _existingImageUrl,
       isAvailable: _isAvailable,
       toppings: _addons.isEmpty
           ? '—'

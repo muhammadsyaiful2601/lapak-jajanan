@@ -61,6 +61,7 @@ class _CatalogPageState extends State<CatalogPage> {
     price: menu.price.round(),
     toppings: menu.toppings.map((item) => item.toppingName).join(', '),
     isAvailable: menu.isAvailable,
+    existingImageUrl: menu.imageUrl,
     addons: menu.toppings
         .map(
           (item) => MenuAddonSetting(
@@ -311,17 +312,32 @@ class _CatalogPageState extends State<CatalogPage> {
     String imageName,
   ) async {
     final client = Supabase.instance.client;
-    final ext = imageName.contains('.')
-        ? imageName.split('.').last.toLowerCase()
+    // Ambil ekstensi dari nama file, buang query string / fragment jika ada.
+    final baseName = imageName.split('?').first.split('#').first;
+    final ext = baseName.contains('.')
+        ? baseName.split('.').last.toLowerCase()
         : 'jpg';
-    final path = 'menus/$menuId.$ext';
+    // Normalkan ekstensi yang umum ke MIME yang benar.
+    final mime = switch (ext) {
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      'gif' => 'image/gif',
+      _ => 'image/jpeg',
+    };
+    // Selalu simpan dengan nama tetap (uuid.ext) agar mudah di-upsert.
+    final safeExt = switch (ext) {
+      'jpg' || 'jpeg' => 'jpg',
+      'png' => 'png',
+      'webp' => 'webp',
+      'gif' => 'gif',
+      _ => 'jpg',
+    };
+    final path = 'menus/$menuId.$safeExt';
     await client.storage.from('menu-images').uploadBinary(
           path,
           imageBytes,
-          fileOptions: FileOptions(
-            contentType: 'image/$ext',
-            upsert: true,
-          ),
+          fileOptions: FileOptions(contentType: mime, upsert: true),
         );
     return client.storage.from('menu-images').getPublicUrl(path);
   }
@@ -365,20 +381,22 @@ class _CatalogPageState extends State<CatalogPage> {
                 .single();
       final menuId = (saved as Map)['id'].toString();
 
-      // Upload foto ke Storage dan simpan URL-nya ke kolom image_url.
+      // Tentukan image_url yang akan disimpan:
+      // - Ada foto baru (imageBytes != null)  → upload ke Storage, pakai URL baru.
+      // - Tidak ada foto baru tapi ada URL lama → pertahankan URL lama.
+      // - Tidak ada keduanya                   → set null (hapus foto).
+      String? finalImageUrl = result.existingImageUrl;
       if (result.imageBytes != null) {
-        final imageUrl = await _uploadMenuImage(
+        finalImageUrl = await _uploadMenuImage(
           menuId,
           result.imageBytes!,
           result.imageName.isNotEmpty ? result.imageName : '$menuId.jpg',
         );
-        if (imageUrl != null) {
-          await client
-              .from('menus')
-              .update({'image_url': imageUrl})
-              .eq('id', menuId);
-        }
       }
+      await client
+          .from('menus')
+          .update({'image_url': finalImageUrl})
+          .eq('id', menuId);
 
       await client.from('menu_toppings').delete().eq('menu_id', menuId);
       if (result.addons.isNotEmpty) {

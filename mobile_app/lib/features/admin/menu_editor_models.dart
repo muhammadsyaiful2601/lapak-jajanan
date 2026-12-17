@@ -86,6 +86,7 @@ class MenuEntry {
     required this.choiceGroups,
     this.imageBytes,
     this.imageName = '',
+    this.existingImageUrl,
     this.isAvailable = true,
   });
 
@@ -97,6 +98,9 @@ class MenuEntry {
   final String toppings;
   final Uint8List? imageBytes;
   final String imageName;
+  /// URL foto yang sudah tersimpan di Supabase Storage (dari data lama).
+  /// Dipakai saat edit menu tanpa mengganti foto.
+  final String? existingImageUrl;
   bool isAvailable;
   final List<MenuAddonSetting> addons;
   final List<MenuVariationGroup> variationGroups;
@@ -112,6 +116,7 @@ class MenuEntry {
       toppings: toppings,
       imageBytes: imageBytes,
       imageName: imageName,
+      existingImageUrl: existingImageUrl,
       isAvailable: isAvailable,
       addons: [for (final addon in addons) addon.copyWith()],
       variationGroups: [
