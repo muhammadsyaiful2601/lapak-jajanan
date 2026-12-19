@@ -638,7 +638,8 @@
   font-size: 11px;
 }
 .c-item-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-on-surface); }
-.c-item-row strong { font-weight: 400; color: var(--c-on-surface-variant); }
+.c-item-row small { font-size: 9px; font-weight: 500; color: var(--c-secondary); }
+.c-item-row strong { flex: none; font-weight: 400; color: var(--c-on-surface-variant); }
 
 .c-price-row {
   display: flex;
@@ -1653,4 +1654,44 @@
     max-width: 1040px;
     padding: 24px 24px 56px;
   }
+}
+
+/* ---------- Checkout: ringkasan mobile & layout 2 kolom desktop ---------- */
+.c-checkout-side { margin-top: 12px; }
+.c-side-confirm { display: none; }
+
+@media (min-width: 1024px) {
+  .c-checkout-shell .c-body {
+    max-width: 1152px;
+    padding: 20px 24px 56px;
+  }
+  .c-checkout-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr);
+    align-items: start;
+    gap: 20px;
+  }
+  .c-checkout-main { min-width: 0; }
+  .c-checkout-side {
+    position: sticky;
+    top: 84px;
+    display: grid;
+    align-content: start;
+    gap: 12px;
+    max-height: calc(100vh - 100px);
+    margin-top: 0;
+    padding-bottom: 4px;
+    overflow-y: auto;
+  }
+  .c-side-confirm {
+    display: grid;
+    gap: 8px;
+    padding: 14px;
+    border-radius: 16px;
+    background: var(--c-lowest);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.035);
+  }
+  .c-side-confirm .c-pay-button { margin-top: 0; }
+  .c-checkout-side .c-fresh-note { margin-top: 0; }
+  .c-checkout-shell .c-bottombar { display: none; }
 }

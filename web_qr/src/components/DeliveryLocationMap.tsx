@@ -7,7 +7,9 @@ interface DeliveryLocationMapProps {
   onChange: (latitude: number, longitude: number) => void
 }
 
-const INDONESIA_CENTER: L.LatLngExpression = [-2.5489, 118.0149]
+/** Fokus awal peta ke area gerai utama (Senja Tebet), bukan skala nasional. */
+const DEFAULT_CENTER: L.LatLngExpression = [-6.23841, 106.85292]
+const DEFAULT_ZOOM = 15
 
 function createPinIcon() {
   return L.divIcon({
@@ -40,8 +42,8 @@ export function DeliveryLocationMap({
     if (!containerRef.current) return
 
     const map = L.map(containerRef.current, { scrollWheelZoom: false }).setView(
-      INDONESIA_CENTER,
-      5,
+      DEFAULT_CENTER,
+      DEFAULT_ZOOM,
     )
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {

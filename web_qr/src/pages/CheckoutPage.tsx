@@ -303,12 +303,8 @@ export function CheckoutPage() {
               </span>
               <div>
                 <h3>Lokasi Pengantaran</h3>
-                <p>Bagikan titik lokasi Anda agar pesanan dapat diantar oleh kurir kami.</p>
+                <p>Bagikan titik lokasi agar kurir mudah menemukan alamat Anda.</p>
               </div>
-            </div>
-            <div className="c-info-box">
-              <Icon name="info" />
-              <span>Website akan meminta izin akses lokasi dari browser Anda.</span>
             </div>
             <button type="button" className="c-wide-button" onClick={detectLocation}>
               <Icon name="my_location" />
@@ -403,7 +399,7 @@ export function CheckoutPage() {
   }
 
   return (
-    <form className="c-shell" onSubmit={handleSubmit}>
+    <form className="c-shell c-checkout-shell" onSubmit={handleSubmit}>
       <header className="c-appbar">
         <button type="button" className="c-icon-button" aria-label="Kembali" onClick={() => navigate(-1)}>
           <Icon name="arrow_back" />
@@ -419,7 +415,7 @@ export function CheckoutPage() {
         </button>
       </header>
 
-      <div className="c-body">
+      <div className="c-body c-checkout-body">
         <SetupNotice />
 
         <div className="c-greeting">
@@ -435,6 +431,8 @@ export function CheckoutPage() {
 
         <div className="c-spacer-12" />
 
+        <div className="c-checkout-grid">
+          <div className="c-checkout-main">
         <SectionCard title="Data Penerima" icon="person_pin_circle">
           <label className="c-field-label" style={{ marginTop: 12 }} htmlFor="cust-name">
             Nama Lengkap
@@ -572,10 +570,7 @@ export function CheckoutPage() {
               )}
               <div className="c-delivery-location">
                 <strong>Titik lokasi pengantaran</strong>
-                <span>
-                  Klik peta atau geser pin untuk memilih lokasi. Alamat dan
-                  patokan tetap wajib diisi agar kurir mudah menemukan Anda.
-                </span>
+                <span>Klik peta atau geser pin untuk memilih titik lokasi pengantaran.</span>
                 {locationBody()}
                 <DeliveryLocationMap
                   value={coordinates}
@@ -680,8 +675,9 @@ export function CheckoutPage() {
           </button>
         </SectionCard>
 
-        <div className="c-spacer-12" />
+          </div>
 
+          <aside className="c-checkout-side">
         <SectionCard title="Rincian Pembayaran" icon="receipt_long">
           <div className="c-item-list">
             {items.length === 0 ? (
@@ -693,6 +689,9 @@ export function CheckoutPage() {
                 <div className="c-item-row" key={item.key}>
                   <span>
                     {item.quantity}x {item.name}
+                    {item.quantity > 1 && (
+                      <small> · {formatRupiah(item.unitPrice)}/item</small>
+                    )}
                   </span>
                   <strong>{formatRupiah(item.unitPrice * item.quantity)}</strong>
                 </div>
@@ -733,10 +732,36 @@ export function CheckoutPage() {
           </div>
         </SectionCard>
 
-        <p className="c-fresh-note">
-          <Icon name="coffee" />
-          <span>Pesanan diramu segar setelah dikonfirmasi.</span>
-        </p>
+            <div className="c-side-confirm">
+              {error && (
+                <p className="c-form-error" role="alert">
+                  {error}
+                </p>
+              )}
+              <p className="c-secure-row">
+                <Icon name="lock" />
+                <span>Data pesanan dikirim ke gerai untuk dikonfirmasi.</span>
+              </p>
+              <button type="submit" className="c-pay-button" disabled={submitting}>
+                <Icon name={paymentMethod === 'QRIS' ? 'qr_code_scanner' : 'payments'} />
+                <span className="c-pay-label">
+                  {submitting
+                    ? 'Memproses...'
+                    : paymentMethod === 'QRIS'
+                      ? 'Buat Pesanan & Tampilkan QR'
+                      : 'Konfirmasi Pesanan Tunai'}
+                </span>
+                <span className="c-pay-total">{formatRupiah(total)}</span>
+                <Icon name="arrow_forward" />
+              </button>
+            </div>
+
+            <p className="c-fresh-note">
+              <Icon name="coffee" />
+              <span>Pesanan diramu segar setelah dikonfirmasi.</span>
+            </p>
+          </aside>
+        </div>
       </div>
 
       <div className="c-bottombar">

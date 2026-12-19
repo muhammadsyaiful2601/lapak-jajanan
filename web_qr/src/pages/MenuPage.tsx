@@ -1,5 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import {
+  ArrowUpDown,
+  CircleAlert,
+  Clock,
+  MapPin,
+  Minus,
+  Plus,
+  RefreshCw,
+  Search,
+  SearchX,
+  ShoppingBag,
+  ShoppingBasket,
+  Timer,
+  Truck,
+  X,
+} from 'lucide-react'
 import { MenuCard } from '../components/catalog/MenuCard'
 import { MenuDetailSheet } from '../components/catalog/MenuDetailSheet'
 import { useActiveLocation } from '../context/useActiveLocation'
@@ -9,38 +25,6 @@ import { formatRupiah, isSupabaseConfigured, supabase } from '../lib/supabase'
 import type { CartItem, Category, Menu, Topping } from '../types'
 
 type SortMode = 'populer' | 'murah' | 'nama'
-
-function SearchIcon() {
-  return (
-    <svg
-      className="search-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-    >
-      <circle cx="11" cy="11" r="6.5" />
-      <path d="m16 16 4 4" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function SortIcon() {
-  return (
-    <svg
-      className="sort-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-    >
-      <path d="M8 4v16M8 20l-3-3M8 20l3-3" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M16 20V4M16 4l-3 3M16 4l3 3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
 
 export function MenuPage() {
   const [menus, setMenus] = useState<CatalogMenu[]>([])
@@ -220,47 +204,56 @@ export function MenuPage() {
       return aPopular - bPopular
     })
 
+  const storeStatusTone = activeLocation
+    ? activeLocation.is_open
+      ? 'open'
+      : 'closed'
+    : 'offline'
+  const storeStatusLabel = activeLocation
+    ? activeLocation.is_open
+      ? 'Buka'
+      : 'Tutup'
+    : 'Offline'
+  const storeHours = activeLocation
+    ? `${activeLocation.open_time.slice(0, 5).replace(':', '.')}–${activeLocation.close_time.slice(0, 5).replace(':', '.')} WIB`
+    : 'Jam operasional mengikuti gerai'
+  const storeAddress = activeLocation?.address || 'Alamat gerai belum tersedia'
+
   return (
     <div className="catalog-page">
+      <section className="store-info-bar" aria-label="Informasi gerai aktif">
+        <div className="store-info-main">
+          <span className={`store-info-status ${storeStatusTone}`}>
+            <span className="store-status-dot" aria-hidden="true" />
+            {storeStatusLabel}
+          </span>
+          <span className="store-info-divider" aria-hidden="true" />
+          <h1 className="store-info-name">{activeLocation?.name ?? locationLabel}</h1>
+          <span className="store-info-separator" aria-hidden="true">•</span>
+          <span className="store-info-item">
+            <Clock size={14} strokeWidth={1.9} aria-hidden="true" />
+            {storeHours}
+          </span>
+          <span className="store-info-separator" aria-hidden="true">•</span>
+          <span className="store-info-item store-info-address">
+            <MapPin size={14} strokeWidth={1.9} aria-hidden="true" />
+            <span>{storeAddress}</span>
+          </span>
+        </div>
+        <span className="store-info-mode">
+          <Truck size={15} strokeWidth={1.9} aria-hidden="true" />
+          <span>Delivery</span>
+          <span className="mode-amp" aria-hidden="true">&amp;</span>
+          <ShoppingBag size={15} strokeWidth={1.9} aria-hidden="true" />
+          <span>Pickup</span>
+        </span>
+      </section>
+
       <div className="catalog-layout">
         <div className="catalog-main">
-          <section className="store-banner">
-            <div className="store-icon" aria-hidden="true">🏪</div>
-            <div className="store-copy">
-              <div className="store-title">
-                <strong>Gerai Aktif Hari Ini: {locationLabel}</strong>
-                <span
-                  className={
-                    activeLocation
-                      ? activeLocation.is_open
-                        ? 'status-pill'
-                        : 'status-pill closed'
-                      : 'status-pill offline'
-                  }
-                >
-                  {activeLocation ? (activeLocation.is_open ? 'Buka' : 'Tutup') : 'Offline'}
-                </span>
-              </div>
-              <p>
-                {activeLocation
-                  ? `${activeLocation.open_time.slice(0, 5).replace(':', '.')}–${activeLocation.close_time.slice(0, 5).replace(':', '.')} WIB`
-                  : 'Jam operasional mengikuti gerai'}
-                {' • '}
-                {activeLocation?.is_open === false ? 'Pesanan online ditutup' : 'Pesanan online dibuka'}
-              </p>
-              <small>
-                {activeLocation?.address || 'Ditetapkan otomatis oleh sistem kasir admin'}
-              </small>
-            </div>
-            <div className="store-badges">
-              <span className="speed-pill"><span aria-hidden="true">⚡</span> Cepat</span>
-              <span className="mode-pill"><span aria-hidden="true">🛵</span> Delivery &amp; Pickup</span>
-            </div>
-          </section>
-
           <div className="catalog-toolbar">
             <div className="search-box">
-              <SearchIcon />
+              <Search className="search-icon" size={18} strokeWidth={2} aria-hidden="true" />
               <input
                 aria-label="Cari menu"
                 placeholder="Cari pentol, bakmie, minuman..."
@@ -269,13 +262,13 @@ export function MenuPage() {
               />
               {search && (
                 <button type="button" onClick={() => setSearch('')} aria-label="Hapus pencarian">
-                  ×
+                  <X size={15} strokeWidth={2.5} aria-hidden="true" />
                 </button>
               )}
             </div>
 
             <label className="sort-pill">
-              <SortIcon />
+              <ArrowUpDown className="sort-icon" size={17} strokeWidth={2.25} aria-hidden="true" />
               <select
                 aria-label="Urutkan menu"
                 value={sortMode}
@@ -314,10 +307,13 @@ export function MenuPage() {
 
           {loadError && (
             <div className="empty-state">
-              <span aria-hidden="true">📡</span>
+              <span className="empty-state-icon" aria-hidden="true">
+                <CircleAlert size={26} strokeWidth={1.8} />
+              </span>
               <strong>Katalog gagal dimuat</strong>
               <p>{loadError}</p>
               <button type="button" className="text-button" onClick={() => window.location.reload()}>
+                <RefreshCw size={14} strokeWidth={2.5} aria-hidden="true" />
                 Muat ulang halaman
               </button>
             </div>
@@ -326,14 +322,23 @@ export function MenuPage() {
           {loading && (
             <div className="menu-list">
               {[0, 1, 2, 3, 4, 5].map((index) => (
-                <div key={index} className="menu-row skeleton" aria-hidden="true" />
+                <div key={index} className="menu-row skeleton" aria-hidden="true">
+                  <span className="menu-skeleton-media" />
+                  <span className="menu-skeleton-body">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                </div>
               ))}
             </div>
           )}
 
           {!loading && visibleMenus.length === 0 && (
             <div className="empty-state">
-              <span aria-hidden="true">🥢</span>
+              <span className="empty-state-icon" aria-hidden="true">
+                <SearchX size={26} strokeWidth={1.8} />
+              </span>
               <strong>Menu tidak ditemukan</strong>
               <p>Coba kata kunci lain atau pilih kategori Semua.</p>
               <button
@@ -344,6 +349,7 @@ export function MenuPage() {
                   setCategoryId(null)
                 }}
               >
+                <RefreshCw size={14} strokeWidth={2.5} aria-hidden="true" />
                 Reset filter
               </button>
             </div>
@@ -369,9 +375,11 @@ export function MenuPage() {
 
           {items.length === 0 ? (
             <div className="catalog-cart-empty">
-              <span aria-hidden="true">🧺</span>
+              <span className="cart-empty-icon" aria-hidden="true">
+                <ShoppingBasket size={26} strokeWidth={1.75} />
+              </span>
               <strong>Keranjang masih kosong</strong>
-              <p>Pilih menu di sebelah kiri, item akan langsung muncul di sini.</p>
+              <p>Pilih menu favoritmu untuk mulai memesan.</p>
             </div>
           ) : (
             <>
@@ -414,7 +422,7 @@ export function MenuPage() {
                             onClick={() => removeItem(item.key)}
                             aria-label={`Hapus ${item.name}`}
                           >
-                            ×
+                            <X size={14} strokeWidth={2.5} aria-hidden="true" />
                           </button>
                         </div>
                         {options && <small>{options}</small>}
@@ -433,7 +441,7 @@ export function MenuPage() {
                               onClick={() => changeQuantity(item.key, -1)}
                               aria-label={`Kurangi jumlah ${item.name}`}
                             >
-                              −
+                              <Minus size={13} strokeWidth={2.5} aria-hidden="true" />
                             </button>
                             <span>{item.quantity}</span>
                             <button
@@ -441,7 +449,7 @@ export function MenuPage() {
                               onClick={() => changeQuantity(item.key, 1)}
                               aria-label={`Tambah jumlah ${item.name}`}
                             >
-                              +
+                              <Plus size={13} strokeWidth={2.5} aria-hidden="true" />
                             </button>
                           </div>
                         </div>
@@ -475,6 +483,11 @@ export function MenuPage() {
               </div>
             </>
           )}
+
+          <div className="catalog-cart-eta">
+            <Timer size={15} strokeWidth={2.25} aria-hidden="true" />
+            <span>Estimasi penyajian 15–20 menit</span>
+          </div>
         </aside>
       </div>
 

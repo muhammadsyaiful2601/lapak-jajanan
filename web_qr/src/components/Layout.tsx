@@ -1,4 +1,5 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
+import { ShoppingBag, UserRound } from 'lucide-react'
 import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
 
@@ -80,7 +81,7 @@ export function DesktopHeader() {
             aria-label={`Keranjang, ${totalQuantity} item`}
           >
             <span className="desktop-cart-icon">
-              <CartIcon />
+              <ShoppingBag size={17} strokeWidth={1.9} aria-hidden="true" />
             </span>
             <span>Keranjang</span>
             <span className={totalQuantity > 0 ? 'desktop-cart-badge' : 'desktop-cart-badge empty'}>
@@ -88,7 +89,7 @@ export function DesktopHeader() {
             </span>
           </NavLink>
           <button type="button" className="avatar-button desktop-avatar" aria-label="Profil pelanggan">
-            <PersonIcon />
+            <UserRound size={18} strokeWidth={1.9} aria-hidden="true" />
           </button>
         </div>
       </div>

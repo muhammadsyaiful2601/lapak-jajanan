@@ -39,6 +39,12 @@ describe('Pricing calculations', () => {
     assert.equal(formatRupiah(62000), 'Rp62.000')
   })
 
+  it('keeps large rupiah prices as-is without multiplying by 1000', () => {
+    assert.equal(calculateItemSubtotal(180000, 1), 180000)
+    assert.equal(calculateCartSubtotal([{ unitPrice: 180000, quantity: 1 }]), 180000)
+    assert.equal(formatRupiah(180000), 'Rp180.000')
+  })
+
   it('prevents negative or non-integer quantities and floating-point drift', () => {
     assert.equal(calculateItemSubtotal(10000, 0), 0)
     assert.equal(calculateItemSubtotal(10000, -3), 0)

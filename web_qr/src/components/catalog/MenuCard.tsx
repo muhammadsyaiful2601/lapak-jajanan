@@ -1,3 +1,4 @@
+import { Plus } from 'lucide-react'
 import type { CatalogMenu } from '../../data/catalogMenu'
 import { formatRupiah } from '../../lib/supabase'
 
@@ -11,7 +12,7 @@ export function MenuCard({ menu, onSelect }: MenuCardProps) {
     <article className={menu.is_available ? 'menu-row' : 'menu-row sold-out'}>
       <button
         type="button"
-        className="menu-row-main"
+        className="menu-card-media"
         onClick={() => onSelect(menu)}
         disabled={!menu.is_available}
         aria-label={`Lihat detail ${menu.name}`}
@@ -28,22 +29,33 @@ export function MenuCard({ menu, onSelect }: MenuCardProps) {
             </span>
           )}
         </div>
+      </button>
 
-        <div className="menu-row-body">
+      <div className="menu-card-body">
+        <button
+          type="button"
+          className="menu-card-info"
+          onClick={() => onSelect(menu)}
+          disabled={!menu.is_available}
+          aria-label={`Lihat detail ${menu.name}`}
+        >
           <h3 className="menu-name">{menu.name}</h3>
           <p className="menu-desc">{menu.description}</p>
-          <span className="menu-price">{formatRupiah(Number(menu.price))}</span>
-        </div>
-      </button>
+        </button>
 
-      <button
-        type="button"
-        className="add-button"
-        onClick={() => onSelect(menu)}
-        disabled={!menu.is_available}
-      >
-        <span aria-hidden="true">+</span> {menu.is_available ? 'Tambah' : 'Habis'}
-      </button>
+        <div className="menu-card-foot">
+          <span className="menu-price">{formatRupiah(Number(menu.price))}</span>
+          <button
+            type="button"
+            className="add-button"
+            onClick={() => onSelect(menu)}
+            disabled={!menu.is_available}
+          >
+            {menu.is_available && <Plus size={14} strokeWidth={2.25} aria-hidden="true" />}
+            {menu.is_available ? 'Tambah' : 'Habis'}
+          </button>
+        </div>
+      </div>
     </article>
   )
 }
