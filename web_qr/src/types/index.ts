@@ -1,4 +1,4 @@
-/** Model data yang mirip dengan skema Supabase di database/database_schema.sql. */
+﻿/** Model data yang mirip dengan skema Supabase di database/database_schema.sql. */
 
 export type OrderStatus =
   | 'MENUNGGU_KONFIRMASI'
@@ -17,6 +17,8 @@ export interface Location {
   open_time: string
   close_time: string
   is_open: boolean
+  latitude?: number | null
+  longitude?: number | null
 }
 
 export interface Category {
@@ -156,3 +158,4 @@ export interface CartItem {
   isUnavailable?: boolean
   unavailableReason?: string
 }
+

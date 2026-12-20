@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react'
+﻿import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
 interface DeliveryLocationMapProps {
   value: { latitude: number; longitude: number } | null
   onChange: (latitude: number, longitude: number) => void
+  /** Posisi gerai aktif (diatur admin) sebagai acuan area pengantaran. */
+  outlet?: { latitude: number; longitude: number; name?: string } | null
 }
 
 /** Fokus awal peta ke area gerai utama (Senja Tebet), bukan skala nasional. */
@@ -20,19 +22,33 @@ function createPinIcon() {
   })
 }
 
+function createOutletIcon() {
+  return L.divIcon({
+    className: 'c-leaflet-icon',
+    html: '<span class="c-map-pin c-map-pin--outlet" aria-hidden="true"></span>',
+    iconSize: [30, 30],
+    iconAnchor: [15, 30],
+  })
+}
+
 export function DeliveryLocationMap({
   value,
   onChange,
+  outlet,
 }: DeliveryLocationMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const markerRef = useRef<L.Marker | null>(null)
+  const outletMarkerRef = useRef<L.Marker | null>(null)
   const onChangeRef = useRef(onChange)
   const placePinRef = useRef<(latitude: number, longitude: number) => void>(
     () => {},
   )
   const latitude = value?.latitude
   const longitude = value?.longitude
+  const outletLat = outlet?.latitude
+  const outletLng = outlet?.longitude
+  const outletName = outlet?.name
 
   useEffect(() => {
     onChangeRef.current = onChange
@@ -82,10 +98,45 @@ export function DeliveryLocationMap({
     return () => {
       placePinRef.current = () => {}
       markerRef.current = null
+      outletMarkerRef.current = null
       mapRef.current = null
       map.remove()
     }
   }, [])
+
+  useEffect(() => {
+    if (!mapRef.current) return
+    if (outletLat === undefined || outletLng === undefined) {
+      if (outletMarkerRef.current) {
+        outletMarkerRef.current.remove()
+        outletMarkerRef.current = null
+      }
+      return
+    }
+    const position: L.LatLngExpression = [outletLat, outletLng]
+    if (!outletMarkerRef.current) {
+      outletMarkerRef.current = L.marker(position, {
+        draggable: false,
+        icon: createOutletIcon(),
+        keyboard: false,
+      })
+        .addTo(mapRef.current)
+        .bindTooltip(outletName ? `Gerai: ${outletName}` : 'Lokasi gerai', {
+          direction: 'top',
+          offset: [0, -28],
+        })
+    } else {
+      outletMarkerRef.current.setLatLng(position)
+      outletMarkerRef.current.setTooltipContent(
+        outletName ? `Gerai: ${outletName}` : 'Lokasi gerai',
+      )
+    }
+
+    // If no customer pin yet, center on outlet so user sees where the store is.
+    if (latitude === undefined || longitude === undefined) {
+      mapRef.current.setView(position, Math.max(mapRef.current.getZoom(), 15))
+    }
+  }, [outletLat, outletLng, outletName, latitude, longitude])
 
   useEffect(() => {
     if (latitude === undefined || longitude === undefined || !mapRef.current) {

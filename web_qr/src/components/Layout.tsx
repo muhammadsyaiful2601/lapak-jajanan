@@ -1,16 +1,7 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
-import { ShoppingBag, UserRound } from 'lucide-react'
+import { ShoppingBag } from 'lucide-react'
 import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
-
-function PersonIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <circle cx="12" cy="8" r="4" />
-      <path d="M4.5 21c0-4.1 3.4-6.5 7.5-6.5s7.5 2.4 7.5 6.5" strokeLinecap="round" />
-    </svg>
-  )
-}
 
 function MenuIcon() {
   return (
@@ -86,9 +77,6 @@ export function DesktopHeader() {
               {totalQuantity}
             </span>
           </NavLink>
-          <button type="button" className="avatar-button desktop-avatar" aria-label="Profil pelanggan">
-            <UserRound size={18} strokeWidth={1.9} aria-hidden="true" />
-          </button>
         </div>
       </div>
     </header>
@@ -113,9 +101,6 @@ export function Layout() {
                 <span className="brand-sub">Rasa Nusantara</span>
               </span>
             </Link>
-            <button type="button" className="avatar-button" aria-label="Profil pelanggan">
-              <PersonIcon />
-            </button>
           </div>
           <p className="header-location">
             <span className="status-dot" aria-hidden="true" />

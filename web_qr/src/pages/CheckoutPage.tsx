@@ -572,8 +572,23 @@ export function CheckoutPage() {
                 <strong>Titik lokasi pengantaran</strong>
                 <span>Klik peta atau geser pin untuk memilih titik lokasi pengantaran.</span>
                 {locationBody()}
+                {pickupLocation?.latitude != null && pickupLocation?.longitude != null && (
+                  <p className="c-helper" style={{ marginBottom: 8 }}>
+                    <Icon name="storefront" />
+                    Posisi gerai <strong>{pickupLocation.name}</strong> ditampilkan pada peta (pin merah). Pilih titik antar Anda di sekitar gerai.
+                  </p>
+                )}
                 <DeliveryLocationMap
                   value={coordinates}
+                  outlet={
+                    pickupLocation?.latitude != null && pickupLocation?.longitude != null
+                      ? {
+                          latitude: pickupLocation.latitude,
+                          longitude: pickupLocation.longitude,
+                          name: pickupLocation.name,
+                        }
+                      : null
+                  }
                   onChange={(latitude, longitude) => {
                     setCoordinates({ latitude, longitude })
                     setLocationAccuracy(null)
