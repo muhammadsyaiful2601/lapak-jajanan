@@ -1,6 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
+
+/// Palet halaman Kategori Menu (Modern Minimalist / Clean F&B).
+const Color _kCanvas = Color(0xFFF9F8F6); // background hangat bersih
+const Color _kBrand = Color(0xFF7C3A1F); // aksen cokelat brand
+const Color _kDivider = Color(0xFFEAE3D9); // pemisah lembut (neutral-100)
+const Color _kText = Color(0xFF2C1E16); // teks utama
 
 class CategoriesPage extends StatefulWidget {
   const CategoriesPage({super.key});
@@ -16,19 +23,16 @@ class _CategoriesPageState extends State<CategoriesPage> {
   @override
   void initState() {
     super.initState();
-    _categories = _client
-        .from('categories')
-        .select('id,name,sort_order')
-        .order('sort_order');
+    _categories = _fetchCategories();
   }
 
+  Future<List<Map<String, dynamic>>> _fetchCategories() => _client
+      .from('categories')
+      .select('id,name,sort_order')
+      .order('sort_order');
+
   Future<void> _reload() async {
-    setState(
-      () => _categories = _client
-          .from('categories')
-          .select('id,name,sort_order')
-          .order('sort_order'),
-    );
+    setState(() => _categories = _fetchCategories());
     await _categories;
   }
 
@@ -69,7 +73,79 @@ class _CategoriesPageState extends State<CategoriesPage> {
       await _reload();
       if (mounted) _showMessage('Kategori "$name" berhasil ditambahkan.');
     } catch (error) {
-      if (mounted) _showMessage('Gagal menambahkan kategori: $error');
+      if (mounted) _showMessage('Gagal menambahkan kategori: ${friendlyErrorMessage(error)}');
+    }
+  }
+
+  Future<void> _editCategory(Map<String, dynamic> row) async {
+    final id = row['id'] as String;
+    final currentName = row['name'] as String? ?? '';
+    final controller = TextEditingController(text: currentName);
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Edit Kategori'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 100,
+          decoration: const InputDecoration(labelText: 'Nama kategori'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result == null || !mounted) return;
+
+    try {
+      await _client.from('categories').update({'name': result}).eq('id', id);
+      await _reload();
+      if (mounted) _showMessage('Kategori diperbarui.');
+    } catch (error) {
+      if (mounted) _showMessage('Gagal memperbarui kategori: ${friendlyErrorMessage(error)}');
+    }
+  }
+
+  Future<void> _deleteCategory(Map<String, dynamic> row) async {
+    final id = row['id'] as String;
+    final name = row['name'] as String? ?? '';
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Hapus kategori?'),
+        content: Text('Kategori "$name" akan dihapus dari Supabase.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AdminColors.red),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+
+    try {
+      await _client.from('categories').delete().eq('id', id);
+      await _reload();
+      if (mounted) _showMessage('Kategori dihapus.');
+    } catch (error) {
+      if (mounted) _showMessage('Gagal menghapus kategori: ${friendlyErrorMessage(error)}');
     }
   }
 
@@ -79,60 +155,147 @@ class _CategoriesPageState extends State<CategoriesPage> {
   }
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(22),
-    children: [
-      AdminPageTitle(
-        eyebrow: 'Katalog resto & kasir',
-        title: 'Kategori Menu',
-        description: 'Kategori yang dibaca langsung dari Supabase.',
-        action: FilledButton.icon(
-          key: const Key('add-category'),
-          onPressed: _addCategory,
-          icon: const Icon(Icons.add),
-          label: const Text('Tambah Kategori'),
-        ),
-      ),
-      FutureBuilder<List<Map<String, dynamic>>>(
-        future: _categories,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return _StateMessage(
-              message: 'Gagal memuat kategori: ${snapshot.error}',
-              onRetry: _reload,
-            );
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final rows = snapshot.data!;
-          if (rows.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('Belum ada kategori di Supabase.'),
-              ),
-            );
-          }
-          return AdminSectionCard(
-            title: 'Daftar kategori',
-            subtitle: '${rows.length} kategori dari database',
-            child: Column(
+  Widget build(BuildContext context) => Stack(
+        children: [
+          Container(
+            color: _kCanvas,
+            child: ListView(
+              padding: const EdgeInsets.all(22),
               children: [
-                for (final row in rows)
-                  ListTile(
-                    leading: CircleAvatar(
-                      child: Text('${row['sort_order'] ?? '-'}'),
-                    ),
-                    title: Text('${row['name'] ?? ''}'),
-                  ),
+                AdminPageTitle(
+                  eyebrow: 'Katalog resto & kasir',
+                  title: 'Kategori Menu',
+                  description:
+                      'Atur dan kelompokkan kategori menu untuk katalog dan kasir.',
+                ),
+                FutureBuilder<List<Map<String, dynamic>>>(
+                  future: _categories,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return _StateMessage(
+                        message: 'Gagal memuat kategori: ${snapshot.error}',
+                        onRetry: _reload,
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    final rows = snapshot.data!;
+                    if (rows.isEmpty) {
+                      return const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text('Belum ada kategori.'),
+                        ),
+                      );
+                    }
+                    return AdminSectionCard(
+                      title: 'Daftar kategori',
+                      subtitle: '${rows.length} kategori aktif',
+                      child: Column(
+                        children: [
+                          for (int i = 0; i < rows.length; i++) ...[
+                            if (i > 0)
+                              const Divider(
+                                height: 1,
+                                thickness: 1,
+                                color: _kDivider,
+                              ),
+                            _CategoryRow(
+                              row: rows[i],
+                              onEdit: () => _editCategory(rows[i]),
+                              onDelete: () => _deleteCategory(rows[i]),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 16),
               ],
             ),
-          );
-        },
+          ),
+          Positioned(
+            right: 22,
+            bottom: 22,
+            child: FloatingActionButton.extended(
+              heroTag: 'categories-add',
+              onPressed: _addCategory,
+              backgroundColor: _kBrand,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Tambah Kategori'),
+            ),
+          ),
+        ],
+      );
+}
+
+/// Satu baris kategori dengan urutan tampil, nama, dan aksi edit/hapus.
+class _CategoryRow extends StatelessWidget {
+  const _CategoryRow({
+    required this.row,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Map<String, dynamic> row;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  String get _name => row['name'] as String? ?? '';
+  int get _sortOrder => (row['sort_order'] as num?)?.toInt() ?? 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      leading: CircleAvatar(
+        radius: 17,
+        backgroundColor: _kBrand.withValues(alpha: 0.12),
+        child: Text(
+          '$_sortOrder',
+          style: const TextStyle(
+            color: _kBrand,
+            fontWeight: FontWeight.w800,
+            fontSize: 14,
+          ),
+        ),
       ),
-    ],
-  );
+      title: Text(
+        _name,
+        style: const TextStyle(
+          color: _kText,
+          fontWeight: FontWeight.w700,
+          fontSize: 15,
+        ),
+      ),
+      trailing: Row(
+        children: [
+          IconButton(
+            tooltip: 'Edit $_name',
+            onPressed: onEdit,
+            icon: const Icon(Icons.edit_outlined),
+            color: _kBrand,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+            padding: EdgeInsets.zero,
+          ),
+          IconButton(
+            tooltip: 'Hapus $_name',
+            onPressed: onDelete,
+            icon: const Icon(Icons.delete_outline),
+            color: AdminColors.red,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+            padding: EdgeInsets.zero,
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class AddCategoryDialog extends StatefulWidget {

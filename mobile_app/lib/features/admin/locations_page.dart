@@ -1,11 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lapak_jajanan/core/logic/operational_logic.dart';
-import 'package:lapak_jajanan/data/models/admin_settings.dart';
+import 'package:lapak_jajanan/data/models/admin_settings.dart' as app_model;
 import 'package:lapak_jajanan/features/admin/admin_settings_controller.dart';
 import 'package:lapak_jajanan/features/shared/widgets/order_sound_settings_section.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 // ============================================================================
 // Lapak Jajanan — Halaman Lokasi & Pengantaran (FR-A16, FR-A17)
@@ -133,7 +137,7 @@ class _LocationsTab extends ConsumerWidget {
 class _LocationCard extends ConsumerWidget {
   const _LocationCard({required this.location});
 
-  final LocationSettings location;
+  final app_model.LocationSettings location;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -158,6 +162,43 @@ class _LocationCard extends ConsumerWidget {
             if (location.address != null) ...[
               const SizedBox(height: 4),
               Text(location.address!, style: theme.textTheme.bodySmall),
+            ],
+            if (location.hasCoordinates) ...[
+              const SizedBox(height: 4),
+              GestureDetector(
+                onTap: () async {
+                  final url = Uri.parse(location.googleMapsUrl!);
+                  if (await canLaunchUrl(url)) launchUrl(url, mode: LaunchMode.externalApplication);
+                },
+                child: Row(
+                  children: [
+                    Icon(Icons.location_on_outlined, size: 14, color: theme.colorScheme.primary),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${location.latitude!.toStringAsFixed(6)}, '
+                      '${location.longitude!.toStringAsFixed(6)}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.primary,
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Icon(Icons.location_off_outlined, size: 14, color: theme.colorScheme.outline),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Koordinat belum diatur',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+                ],
+              ),
             ],
             const SizedBox(height: 12),
             Row(
@@ -197,6 +238,11 @@ class _LocationCard extends ConsumerWidget {
                   onChanged: (_) => _toggle(context, ref),
                 ),
                 IconButton(
+                  tooltip: 'Edit detail lokasi (nama, alamat, koordinat)',
+                  icon: const Icon(Icons.place_outlined),
+                  onPressed: () => _editLocationDetailDialog(context, ref, location),
+                ),
+                IconButton(
                   tooltip: 'Atur jam operasional',
                   icon: const Icon(Icons.edit_outlined),
                   onPressed: () => _editHoursDialog(context, ref, location),
@@ -223,7 +269,7 @@ class _LocationCard extends ConsumerWidget {
         );
       }
     } catch (error) {
-      if (context.mounted) _showMessage(context, 'Gagal menyimpan: $error');
+      if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
     }
   }
 }
@@ -318,7 +364,7 @@ class _RatesTab extends ConsumerWidget {
 class _RateCard extends ConsumerWidget {
   const _RateCard({required this.rate});
 
-  final ShippingRateSetting rate;
+  final app_model.ShippingRateSetting rate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -387,7 +433,7 @@ class _RateCard extends ConsumerWidget {
         );
       }
     } catch (error) {
-      if (context.mounted) _showMessage(context, 'Gagal menyimpan: $error');
+      if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
     }
   }
 }
@@ -447,7 +493,7 @@ class _OjekTab extends ConsumerWidget {
 class _OjekCard extends ConsumerWidget {
   const _OjekCard({required this.driver});
 
-  final OjekDriverSetting driver;
+  final app_model.OjekDriverSetting driver;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -543,7 +589,7 @@ class _OjekCard extends ConsumerWidget {
         );
       }
     } catch (error) {
-      if (context.mounted) _showMessage(context, 'Gagal menyimpan: $error');
+      if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
     }
   }
 
@@ -601,11 +647,476 @@ class _AvailabilityChip extends StatelessWidget {
 // Dialog & util bersama
 // ----------------------------------------------------------------------------
 
+/// Dialog edit detail lokasi: nama, alamat, dan koordinat GPS via map (FR-A16).
+Future<void> _editLocationDetailDialog(
+  BuildContext context,
+  WidgetRef ref,
+  app_model.LocationSettings location,
+) async {
+  final result = await showDialog<_LocationDetailResult>(
+    context: context,
+    builder: (_) => _LocationDetailDialog(location: location),
+  );
+
+  if (result == null || !context.mounted) return;
+
+  try {
+    await ref.read(adminSettingsProvider.notifier).updateLocationDetail(
+          location.id,
+          name: result.name,
+          address: result.address.isEmpty ? null : result.address,
+          latitude: result.latitude,
+          longitude: result.longitude,
+        );
+    if (context.mounted) {
+      _showMessage(context, 'Detail lokasi ${result.name} diperbarui.');
+    }
+  } catch (error) {
+    if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
+  }
+}
+
+/// Data yang dikembalikan dialog saat user menekan Simpan.
+class _LocationDetailResult {
+  const _LocationDetailResult({
+    required this.name,
+    required this.address,
+    this.latitude,
+    this.longitude,
+  });
+  final String name;
+  final String address;
+  final double? latitude;
+  final double? longitude;
+}
+
+/// Dialog edit detail lokasi sebagai StatefulWidget agar TextEditingController
+/// dan state koordinat tidak di-rebuild ulang oleh setDialogState.
+class _LocationDetailDialog extends StatefulWidget {
+  const _LocationDetailDialog({required this.location});
+  final app_model.LocationSettings location;
+
+  @override
+  State<_LocationDetailDialog> createState() => _LocationDetailDialogState();
+}
+
+class _LocationDetailDialogState extends State<_LocationDetailDialog> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _addressCtrl;
+  double? _lat;
+  double? _lng;
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.location.name);
+    _addressCtrl = TextEditingController(text: widget.location.address ?? '');
+    _lat = widget.location.latitude;
+    _lng = widget.location.longitude;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _addressCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openMapPicker() async {
+    final picked = await Navigator.of(context, rootNavigator: true).push<LatLng>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _MapPickerPage(
+          initial: (_lat != null && _lng != null) ? LatLng(_lat!, _lng!) : null,
+        ),
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _lat = picked.latitude;
+        _lng = picked.longitude;
+      });
+    }
+  }
+
+  void _submit() {
+    if (_nameCtrl.text.trim().isEmpty) {
+      setState(() => _error = 'Nama lokasi tidak boleh kosong.');
+      return;
+    }
+    Navigator.of(context).pop(
+      _LocationDetailResult(
+        name: _nameCtrl.text.trim(),
+        address: _addressCtrl.text.trim(),
+        latitude: _lat,
+        longitude: _lng,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: Text('Edit Lokasi — ${widget.location.name}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nama lokasi',
+                hintText: 'Contoh: Lokasi Utama',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _addressCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Alamat / patokan',
+                hintText: 'Contoh: Jl. Merdeka No. 12 (Depan Masjid)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text('Koordinat GPS', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 6),
+            if (_lat != null && _lng != null)
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final w = constraints.maxWidth.isFinite
+                      ? constraints.maxWidth
+                      : 300.0;
+                  return SizedBox(
+                    width: w,
+                    height: 160,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Stack(
+                        children: [
+                          FlutterMap(
+                            options: MapOptions(
+                              initialCenter: LatLng(_lat!, _lng!),
+                              initialZoom: 15,
+                              interactionOptions: const InteractionOptions(
+                                flags: InteractiveFlag.none,
+                              ),
+                            ),
+                            children: [
+                              TileLayer(
+                                urlTemplate:
+                                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                userAgentPackageName: 'com.lapakjajanan.app',
+                              ),
+                              MarkerLayer(
+                                markers: [
+                                  Marker(
+                                    point: LatLng(_lat!, _lng!),
+                                    width: 36,
+                                    height: 36,
+                                    child: const Icon(
+                                      Icons.location_pin,
+                                      color: Colors.red,
+                                      size: 36,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          Positioned(
+                            bottom: 6,
+                            left: 8,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black54,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                '${_lat!.toStringAsFixed(6)}, ${_lng!.toStringAsFixed(6)}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              )
+            else
+              Container(
+                width: double.infinity,
+                height: 80,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: theme.colorScheme.outlineVariant),
+                  color: theme.colorScheme.surfaceContainerLowest,
+                ),
+                child: Center(
+                  child: Text(
+                    'Belum ada koordinat',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _openMapPicker,
+                  icon: const Icon(Icons.map_outlined, size: 18),
+                  label: Text(_lat != null ? 'Ubah di Peta' : 'Pilih di Peta'),
+                ),
+                if (_lat != null) ...[
+                  const SizedBox(width: 8),
+                  TextButton.icon(
+                    onPressed: () => setState(() { _lat = null; _lng = null; }),
+                    icon: const Icon(Icons.clear, size: 16),
+                    label: const Text('Hapus'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: theme.colorScheme.error,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (_error.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _error,
+                  style: TextStyle(
+                    color: theme.colorScheme.error,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Simpan'),
+        ),
+      ],
+    );
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Halaman map picker fullscreen — tap untuk pindah pin, tombol cari GPS saya
+// ----------------------------------------------------------------------------
+
+class _MapPickerPage extends StatefulWidget {
+  const _MapPickerPage({this.initial});
+
+  final LatLng? initial;
+
+  @override
+  State<_MapPickerPage> createState() => _MapPickerPageState();
+}
+
+class _MapPickerPageState extends State<_MapPickerPage> {
+  // Pusat Indonesia sebagai fallback jika lokasi belum pernah diatur.
+  static const _defaultCenter = LatLng(-2.5489, 118.0149);
+
+  late LatLng _pin;
+  late final MapController _mapController;
+  bool _locating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pin = widget.initial ?? _defaultCenter;
+    _mapController = MapController();
+  }
+
+  @override
+  void dispose() {
+    _mapController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _goToMyLocation() async {
+    setState(() => _locating = true);
+    try {
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        if (mounted) _showSnack('Layanan GPS tidak aktif di perangkat ini.');
+        return;
+      }
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          if (mounted) _showSnack('Izin lokasi ditolak.');
+          return;
+        }
+      }
+      if (permission == LocationPermission.deniedForever) {
+        if (mounted) _showSnack('Izin lokasi diblokir permanen. Buka Pengaturan aplikasi.');
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+      final here = LatLng(pos.latitude, pos.longitude);
+      setState(() => _pin = here);
+      _mapController.move(here, 17);
+    } catch (e) {
+      if (mounted) _showSnack('Gagal mendapatkan lokasi: ${friendlyErrorMessage(e)}');
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
+  void _showSnack(String msg) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Pilih Lokasi di Peta'),
+        leading: IconButton(
+          icon: const Icon(Icons.close),
+          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(context, rootNavigator: true).pop(_pin),
+            child: const Text('Pilih'),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: Stack(
+        children: [
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: _pin,
+              initialZoom: widget.initial != null ? 15 : 5,
+              onTap: (_, point) => setState(() => _pin = point),
+            ),
+            children: [
+              TileLayer(
+                urlTemplate:
+                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'com.lapakjajanan.app',
+              ),
+              MarkerLayer(
+                markers: [
+                  Marker(
+                    point: _pin,
+                    width: 40,
+                    height: 40,
+                    child: const Icon(
+                      Icons.location_pin,
+                      color: Colors.red,
+                      size: 40,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          // Info koordinat pin terpilih
+          Positioned(
+            top: 12,
+            left: 12,
+            right: 12,
+            child: Card(
+              elevation: 3,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.pin_drop_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${_pin.latitude.toStringAsFixed(6)}, '
+                        '${_pin.longitude.toStringAsFixed(6)}',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // Petunjuk tap
+          Positioned(
+            bottom: 90,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Text(
+                  'Ketuk peta untuk memindahkan pin lokasi',
+                  style: TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _locating ? null : _goToMyLocation,
+        icon: _locating
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.my_location),
+        label: const Text('Lokasi Saya'),
+      ),
+    );
+  }
+}
+
 /// Dialog atur jam buka/tutup lokasi dengan validasi jam (FR-A16).
 Future<void> _editHoursDialog(
   BuildContext context,
   WidgetRef ref,
-  LocationSettings location,
+  app_model.LocationSettings location,
 ) async {
   var open = _timeOfDayOf(location.openTime);
   var close = _timeOfDayOf(location.closeTime);
@@ -683,7 +1194,7 @@ Future<void> _editHoursDialog(
       _showMessage(context, 'Jam operasional ${location.name} diperbarui.');
     }
   } catch (error) {
-    if (context.mounted) _showMessage(context, 'Gagal menyimpan: $error');
+    if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
   }
 }
 
@@ -721,7 +1232,7 @@ class _TimeTile extends StatelessWidget {
 Future<void> _rateDialog(
   BuildContext context,
   WidgetRef ref, {
-  ShippingRateSetting? existing,
+  app_model.ShippingRateSetting? existing,
 }) async {
   final nameController = TextEditingController(text: existing?.zoneName);
   final feeController = TextEditingController(
@@ -838,7 +1349,7 @@ Future<void> _rateDialog(
         );
     if (context.mounted) _showMessage(context, 'Zona ongkir tersimpan.');
   } catch (error) {
-    if (context.mounted) _showMessage(context, 'Gagal menyimpan: $error');
+    if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
   }
 }
 
@@ -846,7 +1357,7 @@ Future<void> _rateDialog(
 Future<void> _ojekDialog(
   BuildContext context,
   WidgetRef ref, {
-  OjekDriverSetting? existing,
+  app_model.OjekDriverSetting? existing,
 }) async {
   final nameController = TextEditingController(text: existing?.name);
   final waController = TextEditingController(text: existing?.whatsappNumber);
@@ -962,7 +1473,7 @@ Future<void> _ojekDialog(
         );
     if (context.mounted) _showMessage(context, 'Data ojek tersimpan.');
   } catch (error) {
-    if (context.mounted) _showMessage(context, 'Gagal menyimpan: $error');
+    if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
   }
 }
 
@@ -1004,7 +1515,7 @@ Future<void> _confirmDelete(
     await action();
     if (context.mounted) _showMessage(context, successMessage);
   } catch (error) {
-    if (context.mounted) _showMessage(context, 'Gagal menghapus: $error');
+    if (context.mounted) _showMessage(context, 'Gagal menghapus: ${friendlyErrorMessage(error)}');
   }
 }
 

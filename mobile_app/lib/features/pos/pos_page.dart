@@ -18,6 +18,7 @@ import 'widgets/menu_card.dart';
 import 'widgets/pos_shared.dart';
 import 'widgets/pos_sidebar.dart';
 import 'widgets/pos_top_bar.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 class PosPage extends ConsumerStatefulWidget {
   /// Opsional: daftar menu awal (mis. untuk pengujian atau pratinjau).
@@ -80,7 +81,7 @@ class _PosPageState extends ConsumerState<PosPage> {
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _menusError = error.toString());
+      setState(() => _menusError = friendlyErrorMessage(error));
     } finally {
       if (mounted) setState(() => _menusLoading = false);
     }
@@ -298,7 +299,7 @@ class _PosPageState extends ConsumerState<PosPage> {
       await ref.read(posTransactionRepositoryProvider).save(transaction);
     } catch (error) {
       _toast(
-        'Transaksi berhasil, tetapi riwayat gagal disimpan: $error',
+        'Transaksi berhasil, tetapi riwayat gagal disimpan: ${friendlyErrorMessage(error)}',
         error: true,
       );
     }

@@ -1,10 +1,16 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:lapak_jajanan/core/router/app_router.dart';
 import 'package:lapak_jajanan/core/theme/app_theme.dart';
 import 'package:lapak_jajanan/core/update/app_update_dialog.dart';
 import 'package:lapak_jajanan/core/update/app_update_gate.dart';
+import 'package:lapak_jajanan/core/update/app_update_github_service.dart';
 import 'package:lapak_jajanan/core/update/app_update_service.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeUpdateService extends AppUpdateService {
   const _FakeUpdateService(this.result);
@@ -13,6 +19,72 @@ class _FakeUpdateService extends AppUpdateService {
 
   @override
   Future<AppUpdateInfo?> checkForUpdate() async => result;
+}
+
+class _RecordingUpdateService extends AppUpdateService {
+  _RecordingUpdateService(this.result);
+
+  final AppUpdateInfo result;
+  int markedCount = 0;
+
+  @override
+  Future<AppUpdateInfo?> checkForUpdate() async => result;
+
+  @override
+  Future<void> markSeen(AppUpdateInfo info) async => markedCount++;
+}
+
+Map<String, dynamic> _githubReleaseJson({
+  required String tag,
+  required int versionCode,
+  required String assetId,
+  DateTime? updatedAt,
+  bool forceUpdate = false,
+  bool prerelease = false,
+  String? notes,
+}) {
+  return {
+    'tag_name': tag,
+    'name': 'Lapak Jajanan ${tag.replaceFirst('v', '')}',
+    'body':
+        notes ??
+        '<!-- version_code: $versionCode -->\n'
+            '<!-- force_update: $forceUpdate -->\n'
+            'Catatan rilis $tag',
+    'draft': false,
+    'prerelease': prerelease,
+    'published_at': '2026-12-01T00:00:00.000Z',
+    'updated_at': (updatedAt ?? DateTime.utc(2026, 12, 1)).toIso8601String(),
+    'assets': [
+      {
+        'id': int.parse(assetId),
+        'name': 'app-release.apk',
+        'browser_download_url': 'https://example.com/$assetId.apk',
+      },
+    ],
+  };
+}
+
+Future<GitHubAppUpdateService> _githubService({
+  required List<Map<String, dynamic>> releases,
+  required ({String versionName, int buildNumber}) current,
+  Map<String, Object> preferences = const {},
+}) async {
+  SharedPreferences.setMockInitialValues(preferences);
+  final client = MockClient((request) async {
+    expect(request.url.path, '/repos/owner/repo/releases');
+    return http.Response(
+      jsonEncode(releases),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+  });
+  return GitHubAppUpdateService(
+    client: client,
+    repository: 'owner/repo',
+    currentVersion: () async => current,
+    preferences: await SharedPreferences.getInstance(),
+  );
 }
 
 void main() {
@@ -109,7 +181,7 @@ void main() {
       MaterialApp(
         navigatorKey: appNavigatorKey,
         theme: AppTheme.light,
-        home: const AppUpdateGate(
+        home: AppUpdateGate(
           service: _FakeUpdateService(
             AppUpdateInfo(
               currentVersionName: '1.0.0',
@@ -128,6 +200,38 @@ void main() {
     expect(find.text('Pembaruan Tersedia'), findsOneWidget);
   });
 
+  testWidgets('gate menandai rilis setelah pengguna memilih Nanti', (
+    tester,
+  ) async {
+    final service = _RecordingUpdateService(
+      AppUpdateInfo(
+        currentVersionName: '1.0.0',
+        currentBuildNumber: 1,
+        release: release,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: appNavigatorKey,
+        theme: AppTheme.light,
+        home: AppUpdateGate(
+          service: service,
+          child: Scaffold(body: Text('Beranda')),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+    expect(find.text('Pembaruan Tersedia'), findsOneWidget);
+
+    await tester.tap(find.text('Nanti'));
+    await tester.pumpAndSettle();
+
+    expect(service.markedCount, 1);
+    expect(find.text('Pembaruan Tersedia'), findsNothing);
+  });
+
   testWidgets(
     'force update menyembunyikan tombol tutup dan tidak bisa dibatalkan',
     (tester) async {
@@ -144,7 +248,7 @@ void main() {
         MaterialApp(
           navigatorKey: appNavigatorKey,
           theme: AppTheme.light,
-          home: const AppUpdateGate(
+          home: AppUpdateGate(
             service: _FakeUpdateService(
               AppUpdateInfo(
                 currentVersionName: '1.0.0',
@@ -170,4 +274,192 @@ void main() {
       expect(find.text('Pembaruan Tersedia'), findsOneWidget);
     },
   );
+
+  test('GitHub memilih rilis versi terbaru dengan APK', () async {
+    final service = await _githubService(
+      current: (versionName: '1.0.1', buildNumber: 3),
+      releases: [
+        _githubReleaseJson(tag: 'v1.0.0', versionCode: 1, assetId: '1'),
+        _githubReleaseJson(
+          tag: 'v1.1.0',
+          versionCode: 11,
+          assetId: '2',
+          updatedAt: DateTime.utc(2026, 12, 20),
+        ),
+        _githubReleaseJson(
+          tag: 'v1.2.0-beta',
+          versionCode: 12,
+          assetId: '3',
+          updatedAt: DateTime.utc(2026, 12, 21),
+          prerelease: true,
+        ),
+      ],
+    );
+
+    final info = await service.checkForUpdate();
+
+    expect(info, isNotNull);
+    expect(info!.release.versionName, '1.1.0');
+    expect(info.release.versionCode, 11);
+    expect(info.release.isForceUpdate, isFalse);
+  });
+
+  test('GitHub tidak menampilkan rilis yang sudah sama', () async {
+    final service = await _githubService(
+      current: (versionName: '1.1.0', buildNumber: 11),
+      preferences: const {
+        'app_update_github_seen_build': 11,
+        'app_update_github_seen_fingerprint':
+            'v1.1.0|11|1|https://example.com/1.apk|'
+            '2026-12-01T00:00:00.000Z|0',
+      },
+      releases: [
+        _githubReleaseJson(
+          tag: 'v1.1.0',
+          versionCode: 11,
+          assetId: '1',
+          updatedAt: DateTime.utc(2026, 12, 1),
+        ),
+      ],
+    );
+
+    expect(await service.checkForUpdate(), isNull);
+  });
+
+  test('GitHub menampilkan pembaruan versi sama saat APK berubah', () async {
+    final service = await _githubService(
+      current: (versionName: '1.0.1', buildNumber: 3),
+      preferences: const {
+        'app_update_github_seen_build': 3,
+        'app_update_github_seen_fingerprint':
+            'v1.0.1|3|1|https://example.com/1.apk|'
+            '2026-12-01T00:00:00.000Z|0',
+      },
+      releases: [
+        _githubReleaseJson(
+          tag: 'v1.0.1',
+          versionCode: 3,
+          assetId: '2',
+          updatedAt: DateTime.utc(2026, 12, 20),
+        ),
+      ],
+    );
+
+    final info = await service.checkForUpdate();
+
+    expect(info, isNotNull);
+    expect(info!.release.versionName, '1.0.1');
+    expect(info.release.versionCode, 3);
+    expect(info.release.apkUrl, 'https://example.com/2.apk');
+  });
+
+  test('GitHub membaseline build baru tanpa dialog', () async {
+    final service = await _githubService(
+      current: (versionName: '1.0.1', buildNumber: 3),
+      preferences: const {
+        'app_update_github_seen_build': 2,
+        'app_update_github_seen_fingerprint':
+            'v1.0.0|2|1|https://example.com/1.apk|'
+            '2026-12-01T00:00:00.000Z|0',
+      },
+      releases: [
+        _githubReleaseJson(
+          tag: 'v1.0.1',
+          versionCode: 3,
+          assetId: '2',
+          updatedAt: DateTime.utc(2026, 12, 20),
+        ),
+      ],
+    );
+
+    expect(await service.checkForUpdate(), isNull);
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('app_update_github_seen_build'), 3);
+  });
+
+  test('GitHub memigrasikan fingerprint lama', () async {
+    final service = await _githubService(
+      current: (versionName: '1.0.1', buildNumber: 3),
+      preferences: const {
+        'app_update_github_seen_fingerprint':
+            'v1.0.1|3|1|https://example.com/1.apk|'
+            '2026-12-01T00:00:00.000Z|0',
+      },
+      releases: [
+        _githubReleaseJson(
+          tag: 'v1.0.1',
+          versionCode: 3,
+          assetId: '1',
+          updatedAt: DateTime.utc(2026, 12, 1),
+        ),
+      ],
+    );
+
+    expect(await service.checkForUpdate(), isNull);
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('app_update_github_seen_build'), 3);
+  });
+
+  test('GitHub tidak menampilkan lagi setelah pengguna menanggapi', () async {
+    final service = await _githubService(
+      current: (versionName: '1.0.1', buildNumber: 3),
+      preferences: const {
+        'app_update_github_seen_build': 3,
+        'app_update_github_seen_fingerprint':
+            'v1.0.1|3|1|https://example.com/1.apk|'
+            '2026-12-01T00:00:00.000Z|0',
+      },
+      releases: [
+        _githubReleaseJson(
+          tag: 'v1.0.1',
+          versionCode: 3,
+          assetId: '2',
+          updatedAt: DateTime.utc(2026, 12, 20),
+        ),
+      ],
+    );
+
+    final info = await service.checkForUpdate();
+    expect(info, isNotNull);
+
+    await service.markSeen(info!);
+
+    expect(await service.checkForUpdate(), isNull);
+  });
+
+  test('GitHub menampilkan rilis baru setelah rilis lama ditandai', () async {
+    final service = await _githubService(
+      current: (versionName: '1.0.1', buildNumber: 3),
+      preferences: const {
+        'app_update_github_seen_build': 3,
+        'app_update_github_seen_fingerprint':
+            'v1.0.1|3|1|https://example.com/1.apk|'
+            '2026-12-01T00:00:00.000Z|0',
+        'app_update_github_dismissed_fingerprint':
+            'v1.0.1|3|2|https://example.com/2.apk|'
+            '2026-12-20T00:00:00.000Z|0',
+      },
+      releases: [
+        _githubReleaseJson(
+          tag: 'v1.0.1',
+          versionCode: 3,
+          assetId: '2',
+          updatedAt: DateTime.utc(2026, 12, 20),
+        ),
+        _githubReleaseJson(
+          tag: 'v1.0.2',
+          versionCode: 4,
+          assetId: '3',
+          updatedAt: DateTime.utc(2026, 12, 21),
+        ),
+      ],
+    );
+
+    final info = await service.checkForUpdate();
+
+    expect(info, isNotNull);
+    expect(info!.release.versionCode, 4);
+  });
 }

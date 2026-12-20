@@ -7,6 +7,7 @@ import 'package:lapak_jajanan/features/pos/models/pos_transaction.dart';
 import 'package:lapak_jajanan/features/pos/services/receipt_pdf_service.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 const _allCashiers = 'Semua kasir';
 const _allValues = '';
@@ -255,7 +256,7 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
         ..clearSnackBars()
         ..showSnackBar(
           SnackBar(
-            content: Text('Gagal menyiapkan $label: $error'),
+            content: Text('Gagal menyiapkan $label: ${friendlyErrorMessage(error)}'),
             backgroundColor: AdminColors.red,
             behavior: SnackBarBehavior.floating,
           ),
@@ -626,7 +627,7 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
             message:
                 'Sinkronisasi pesanan dengan Supabase belum berhasil. '
                 'Transaksi lokal tetap tersimpan. '
-                '${remoteError.toString().split('\n').first}',
+                '${friendlyErrorMessage(remoteError)}',
           ),
         ],
         const SizedBox(height: 16),
@@ -1409,7 +1410,7 @@ class _ErrorState extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              error.toString().split('\n').first,
+              friendlyErrorMessage(error),
               textAlign: TextAlign.center,
               style: const TextStyle(color: AdminColors.muted),
             ),
@@ -1600,7 +1601,7 @@ class _PosTransactionDetailDialogState
         ..clearSnackBars()
         ..showSnackBar(
           SnackBar(
-            content: Text('Gagal menyiapkan $label: $error'),
+            content: Text('Gagal menyiapkan $label: ${friendlyErrorMessage(error)}'),
             backgroundColor: AdminColors.red,
             behavior: SnackBarBehavior.floating,
           ),

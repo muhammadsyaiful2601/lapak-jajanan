@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { MenuDetailSheet } from '../components/catalog/MenuDetailSheet'
+import { MenuFallbackIcon } from '../components/catalog/MenuFallbackIcon'
 import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
 import { toCatalogMenu, type CatalogMenu } from '../data/catalogMenu'
@@ -132,6 +133,16 @@ function ArrowIcon() {
   )
 }
 
+function AlertIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M12 4.5 3.8 19h16.4L12 4.5Z" strokeLinejoin="round" />
+      <path d="M12 10v4.5" strokeLinecap="round" />
+      <circle cx="12" cy="17" r="0.8" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
 export function CartPage() {
   const { items, subtotal, totalQuantity, addItem, removeItem, changeQuantity, clear, hasUnavailableItems } = useCart()
   const { location: activeLocation, label: locationLabel } = useActiveLocation()
@@ -197,207 +208,264 @@ export function CartPage() {
 
   return (
     <div className="page cart-page">
-      <section className="cart-source">
-        <span className="cart-source-icon" aria-hidden="true">
-          <StoreIcon />
-        </span>
-        <div className="cart-source-copy">
-          <span className="cart-source-label">Diproses dari</span>
-          <strong className="cart-source-name">{locationLabel}</strong>
-          {activeLocation?.address && (
-            <small className="cart-source-address">{activeLocation.address}</small>
+      <div className={items.length > 0 ? 'cart-layout' : 'cart-layout cart-layout-empty'}>
+        <div className="cart-main">
+          <section className="cart-source">
+            <span className="cart-source-icon" aria-hidden="true">
+              <StoreIcon />
+            </span>
+            <div className="cart-source-copy">
+              <span className="cart-source-label">Diproses dari</span>
+              <strong className="cart-source-name">{locationLabel}</strong>
+              {activeLocation?.address && (
+                <small className="cart-source-address">{activeLocation.address}</small>
+              )}
+            </div>
+            <span className="cart-source-eta">Cepat • ~15 mnt</span>
+          </section>
+
+          <div className="cart-head">
+            <h1>Keranjang Pesanan</h1>
+            <span className="cart-count">{totalQuantity} Menu</span>
+            {items.length > 0 && (
+              <button type="button" className="cart-clear" onClick={clear}>
+                <TrashIcon /> Kosongkan
+              </button>
+            )}
+          </div>
+
+          {items.length === 0 && (
+            <div className="cart-empty">
+              <span className="cart-empty-icon" aria-hidden="true">
+                <BowlIcon />
+              </span>
+              <strong>Keranjang masih kosong</strong>
+              <p>Yuk pilih jajanan favoritmu dulu. Menu bisa ditambah kapan saja.</p>
+              <Link to="/" className="primary-link">Jelajahi Menu</Link>
+            </div>
           )}
-        </div>
-        <span className="cart-source-eta">Cepat • ~15 mnt</span>
-      </section>
 
-      <div className="cart-head">
-        <h1>Keranjang Pesanan</h1>
-        <span className="cart-count">{totalQuantity} Menu</span>
-        {items.length > 0 && (
-          <button type="button" className="cart-clear" onClick={clear}>
-            <TrashIcon /> Kosongkan
-          </button>
-        )}
-      </div>
+          {items.length > 0 && hasUnavailableItems && (
+            <div className="cart-unavailable-warning" id="cart-stock-alert" role="alert">
+              <AlertIcon />
+              <p>
+                Ada item di keranjang yang sudah habis atau tidak tersedia. Perbarui
+                keranjang sebelum melanjutkan ke checkout.
+              </p>
+            </div>
+          )}
 
-      {items.length === 0 && (
-        <div className="cart-empty">
-          <span className="cart-empty-icon" aria-hidden="true">🧺</span>
-          <strong>Keranjang masih kosong</strong>
-          <p>Yuk pilih jajanan favoritmu dulu. Menu bisa ditambah kapan saja.</p>
-          <Link to="/" className="primary-link">Jelajahi Menu</Link>
-        </div>
-      )}
+          {items.length > 0 && (
+            <div className="cart-list">
+              {items.map((item) => {
+                const variantLabel =
+                  item.variantLabel ?? (item.name.endsWith(' (Jumbo)') ? 'Jumbo' : null)
+                const itemToppings = item.toppings ?? []
+                const rawTag = item.menu?.tag ?? item.menu?.badge
+                const tag =
+                  rawTag && rawTag.toLowerCase() !== 'stok habis' ? rawTag : null
 
-      {items.length > 0 && (
-        <div className="cart-list">
-          {items.map((item) => {
-            const variantLabel =
-              item.variantLabel ?? (item.name.endsWith(' (Jumbo)') ? 'Jumbo' : null)
-            const itemToppings = item.toppings ?? []
-            const tag = item.menu?.tag ?? item.menu?.badge
-
-            return (
-              <article key={item.key} className="cart-card">
-                <div className="cart-card-top">
-                  <div className={`cart-thumb tone-${item.menu?.tone ?? 'orange'}`}>
-                    {item.menu?.image_url ? (
-                      <img src={item.menu.image_url} alt={item.menu.name} />
-                    ) : (
-                      <span className="cart-thumb-emoji" aria-hidden="true">
-                        {item.menu?.emoji ?? '🍢'}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="cart-info">
-                    <h3>{item.name}</h3>
-                    <p className="cart-item-price">
-                      {formatRupiah(item.unitPrice)}
-                      {item.quantity > 1 && <small> × {item.quantity}</small>}
-                    </p>
-
-                    {variantLabel && (
-                      <p className="cart-option">
-                        <ListIcon />
-                        {variantLabel}
-                      </p>
-                    )}
-
-                    {itemToppings.map((topping) => (
-                      <p key={topping.id} className="cart-option">
-                        <PlusCircleIcon />
-                        {topping.name}
-                        {topping.price > 0 && (
-                          <span className="cart-option-extra">
-                            (+{formatRupiah(topping.price)})
+                return (
+                  <article
+                    key={item.key}
+                    className={item.isUnavailable ? 'cart-card unavailable' : 'cart-card'}
+                  >
+                    <div className="cart-card-top">
+                      <div
+                        className={`cart-thumb${item.menu?.image_url ? '' : ' fallback'}`}
+                      >
+                        {item.menu?.image_url ? (
+                          <img src={item.menu.image_url} alt={item.menu.name} />
+                        ) : (
+                          <span className="cart-thumb-fallback" aria-hidden="true">
+                            <MenuFallbackIcon name={item.name} />
                           </span>
                         )}
-                      </p>
-                    ))}
-                  </div>
+                      </div>
 
-                  <button
-                    type="button"
-                    className="cart-remove"
-                    onClick={() => removeItem(item.key)}
-                    aria-label={`Hapus ${item.name}`}
-                  >
-                    <TrashIcon />
-                  </button>
-                </div>
+                      <div className="cart-info">
+                        {(item.isUnavailable || tag) && (
+                          <div className="cart-item-badges">
+                            {item.isUnavailable && (
+                              <span
+                                className="cart-stock-badge"
+                                title={item.unavailableReason}
+                              >
+                                <AlertIcon /> Stok habis
+                              </span>
+                            )}
+                            {tag && (
+                              <span className="cart-tag">
+                                <BoltIcon />
+                                {tag}
+                              </span>
+                            )}
+                          </div>
+                        )}
 
-                {item.note && (
-                  <div className="cart-note">
-                    <NoteIcon />
-                    <div>
-                      <span>Catatan Pesanan:</span>
-                      <em>“{item.note}”</em>
+                        <h3>{item.name}</h3>
+                        <p className="cart-item-price">
+                          {formatRupiah(item.unitPrice)}
+                          {item.quantity > 1 && <small> × {item.quantity}</small>}
+                        </p>
+
+                        {variantLabel && (
+                          <p className="cart-option">
+                            <ListIcon />
+                            {variantLabel}
+                          </p>
+                        )}
+
+                        {itemToppings.map((topping) => (
+                          <p key={topping.id} className="cart-option">
+                            <PlusCircleIcon />
+                            {topping.name}
+                            {topping.price > 0 && (
+                              <span className="cart-option-extra">
+                                (+{formatRupiah(topping.price)})
+                              </span>
+                            )}
+                          </p>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="cart-remove"
+                        onClick={() => removeItem(item.key)}
+                        aria-label={`Hapus ${item.name}`}
+                      >
+                        <TrashIcon />
+                      </button>
                     </div>
-                  </div>
-                )}
 
-                {tag && (
-                  <p className="cart-tag">
-                    <BoltIcon />
-                    {tag}
-                  </p>
-                )}
+                    {item.note && (
+                      <div className="cart-note">
+                        <NoteIcon />
+                        <div>
+                          <span>Catatan Pesanan:</span>
+                          <em>“{item.note}”</em>
+                        </div>
+                      </div>
+                    )}
 
-                <div className="cart-card-foot">
-                  <button
-                    type="button"
-                    className="cart-edit"
-                    onClick={() => setEditing(item)}
-                  >
-                    <PencilIcon /> Ubah Kustomisasi
-                  </button>
+                    <div className="cart-card-foot">
+                      <button
+                        type="button"
+                        className="cart-edit"
+                        onClick={() => setEditing(item)}
+                      >
+                        <PencilIcon /> Ubah Kustomisasi
+                      </button>
 
-                  <div className="qty-stepper">
-                    <button
-                      type="button"
-                      onClick={() => changeQuantity(item.key, -1)}
-                      aria-label={`Kurangi jumlah ${item.name}`}
-                    >
-                      −
-                    </button>
-                    <span>{item.quantity}</span>
-                    <button
-                      type="button"
-                      className="plus"
-                      onClick={() => changeQuantity(item.key, 1)}
-                      aria-label={`Tambah jumlah ${item.name}`}
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-              </article>
-            )
-          })}
-        </div>
-      )}
-
-      {items.length > 0 && (
-        <Link to="/" className="cart-add-more">
-          <span aria-hidden="true">+</span> Tambah Menu Lain
-        </Link>
-      )}
-
-      {items.length > 0 && (
-        <section className="cart-summary">
-          <div className="cart-summary-head">
-            <h2>Ringkasan Pesanan</h2>
-            <span className="cart-summary-badge">{totalQuantity} Menu Terpilih</span>
-          </div>
-
-          <div className="cart-summary-row">
-            <span>Subtotal Menu ({totalQuantity} item)</span>
-            <span>{formatRupiah(subtotal)}</span>
-          </div>
-
-          <div className="cart-summary-row">
-            <span className="cart-summary-label">
-              Estimasi Ongkir Delivery
-              <InfoIcon />
-            </span>
-            <em>Dihitung di checkout</em>
-          </div>
-
-          <div className="cart-total-box">
-            <div>
-              <strong>Estimasi Total</strong>
-              <small>Belum termasuk ongkir</small>
+                      <div className="qty-stepper">
+                        <button
+                          type="button"
+                          onClick={() => changeQuantity(item.key, -1)}
+                          aria-label={`Kurangi jumlah ${item.name}`}
+                        >
+                          −
+                        </button>
+                        <span>{item.quantity}</span>
+                        <button
+                          type="button"
+                          className="plus"
+                          onClick={() => changeQuantity(item.key, 1)}
+                          aria-label={`Tambah jumlah ${item.name}`}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
             </div>
-            <span>{formatRupiah(estimateTotal)}</span>
-          </div>
-        </section>
-      )}
+          )}
 
-      {items.length > 0 && suggestion && (
-        <div className="cart-upsell">
-          <span className="cart-upsell-icon" aria-hidden="true">
-            <BowlIcon />
-          </span>
-          <div className="cart-upsell-copy">
-            <strong>Mau tambah {suggestion.name}?</strong>
-            <span>
-              Teman setia santai senja cuma +{formatRupiah(Number(suggestion.price))}
-            </span>
-          </div>
-          <button type="button" onClick={() => addSuggestion(suggestion)}>
-            + Tambah
-          </button>
+          {items.length > 0 && (
+            <Link to="/" className="cart-add-more">
+              <span aria-hidden="true">+</span> Tambah Menu Lain
+            </Link>
+          )}
+
+          {items.length > 0 && suggestion && (
+            <div className="cart-upsell">
+              <span className="cart-upsell-icon" aria-hidden="true">
+                <BowlIcon />
+              </span>
+              <div className="cart-upsell-copy">
+                <strong>Mau tambah {suggestion.name}?</strong>
+                <span>
+                  Teman setia santai senja cuma +{formatRupiah(Number(suggestion.price))}
+                </span>
+              </div>
+              <button type="button" onClick={() => addSuggestion(suggestion)}>
+                + Tambah
+              </button>
+            </div>
+          )}
         </div>
-      )}
 
-      {items.length > 0 && hasUnavailableItems && (
-        <p className="cart-unavailable-warning" role="alert">
-          Ada item di keranjang yang sudah habis atau tidak tersedia. Perbarui
-          keranjang sebelum melanjutkan ke checkout.
-        </p>
-      )}
+        {items.length > 0 && (
+          <aside className="cart-side" aria-label="Ringkasan pesanan">
+            <section className="cart-summary">
+              <div className="cart-summary-head">
+                <div>
+                  <span className="cart-summary-eyebrow">Rincian Pembayaran</span>
+                  <h2>Ringkasan Pesanan</h2>
+                </div>
+                <span className="cart-summary-badge">{totalQuantity} Menu Terpilih</span>
+              </div>
+
+              <div className="cart-summary-row">
+                <span>Subtotal Menu ({totalQuantity} item)</span>
+                <span>{formatRupiah(subtotal)}</span>
+              </div>
+
+              <div className="cart-summary-row">
+                <span className="cart-summary-label">
+                  Estimasi Ongkir Delivery
+                  <InfoIcon />
+                </span>
+                <em>Dihitung di checkout</em>
+              </div>
+
+              <div className="cart-total-box">
+                <div>
+                  <strong>Total Pembayaran</strong>
+                  <small>Belum termasuk ongkir</small>
+                </div>
+                <span>{formatRupiah(estimateTotal)}</span>
+              </div>
+
+              {hasUnavailableItems && (
+                <p className="cart-summary-stock-note">
+                  Hapus atau perbarui item yang habis untuk melanjutkan checkout.
+                </p>
+              )}
+
+              {hasUnavailableItems ? (
+                <button
+                  type="button"
+                  className="cart-checkout-button cart-summary-checkout"
+                  disabled
+                  aria-describedby="cart-stock-alert"
+                >
+                  Lanjut ke Checkout <ArrowIcon />
+                </button>
+              ) : (
+                <Link
+                  to="/checkout"
+                  className="cart-checkout-button cart-summary-checkout"
+                >
+                  Lanjut ke Checkout <ArrowIcon />
+                </Link>
+              )}
+            </section>
+          </aside>
+        )}
+      </div>
 
       {items.length > 0 && (
         <div className="checkout-bar">
@@ -405,9 +473,20 @@ export function CartPage() {
             <small>Total Pembayaran</small>
             <strong>{formatRupiah(estimateTotal)}</strong>
           </div>
-          <Link to="/checkout" className="primary-button checkout-bar-button">
-            Lanjut ke Checkout <ArrowIcon />
-          </Link>
+          {hasUnavailableItems ? (
+            <button
+              type="button"
+              className="cart-checkout-button checkout-bar-button"
+              disabled
+              aria-describedby="cart-stock-alert"
+            >
+              Lanjut ke Checkout <ArrowIcon />
+            </button>
+          ) : (
+            <Link to="/checkout" className="cart-checkout-button checkout-bar-button">
+              Lanjut ke Checkout <ArrowIcon />
+            </Link>
+          )}
         </div>
       )}
 

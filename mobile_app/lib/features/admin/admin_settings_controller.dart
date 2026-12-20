@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/data/models/admin_settings.dart';
 import 'package:lapak_jajanan/data/services/supabase_service.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 // ============================================================================
 // Lapak Jajanan — State modul M2: Admin Lokasi & Ojek (FR-A16, FR-A17)
@@ -88,7 +89,7 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
       );
     } catch (error) {
       // Jangan mengganti data Supabase dengan data contoh saat koneksi gagal.
-      state = state.copyWith(isLoading: false, loadError: '$error');
+      state = state.copyWith(isLoading: false, loadError: friendlyErrorMessage(error));
     }
   }
 
@@ -109,6 +110,37 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
     } else {
       _replaceLocation(
         _location(id).copyWith(openTime: openTime, closeTime: closeTime),
+      );
+    }
+  }
+
+  /// Simpan detail lokasi: nama, alamat, dan koordinat GPS (FR-A16).
+  Future<void> updateLocationDetail(
+    String id, {
+    required String name,
+    String? address,
+    double? latitude,
+    double? longitude,
+  }) async {
+    final values = <String, dynamic>{
+      'name': name,
+      'address': address,
+      'latitude': latitude,
+      'longitude': longitude,
+    };
+    if (_remote) {
+      final row = await _service.updateLocation(id, values);
+      _replaceLocation(LocationSettings.fromMap(row));
+    } else {
+      _replaceLocation(
+        _location(id).copyWith(
+          name: name,
+          address: address,
+          clearAddress: address == null,
+          latitude: latitude,
+          longitude: longitude,
+          clearCoordinates: latitude == null,
+        ),
       );
     }
   }

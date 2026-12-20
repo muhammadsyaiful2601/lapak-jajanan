@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { CatalogMenu } from '../../data/catalogMenu'
 import { formatRupiah } from '../../lib/supabase'
 import type { CartItem, Topping } from '../../types'
+import { MenuFallbackIcon } from './MenuFallbackIcon'
 
 const VARIANTS = [
   { id: 'reguler', label: 'Reguler', extra: 0 },
@@ -142,11 +143,15 @@ export function MenuDetailSheet({
         </header>
 
         <div className="detail-content">
-          <div className={`detail-hero tone-${menu.tone}`}>
+          <div
+            className={`detail-hero${menu.image_url ? '' : ' has-fallback'} tone-${menu.tone}`}
+          >
             {menu.image_url ? (
               <img className="detail-hero-img" src={menu.image_url} alt={menu.name} />
             ) : (
-              <span className="detail-hero-emoji" aria-hidden="true">{menu.emoji}</span>
+              <span className="detail-hero-fallback" aria-hidden="true">
+                <MenuFallbackIcon name={menu.name} />
+              </span>
             )}
             <div className="detail-hero-scrim" aria-hidden="true" />
             <div className="detail-hero-actions">

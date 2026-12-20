@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Satu baris pada tabel `app_versions` di Supabase.
@@ -51,11 +52,24 @@ class AppUpdateInfo {
     required this.currentVersionName,
     required this.currentBuildNumber,
     required this.release,
+    this.releaseKey,
   });
 
   final String currentVersionName;
   final int currentBuildNumber;
   final AppVersionRelease release;
+
+  /// Identitas unik rilis yang sudah ditanggapi pengguna.
+  final String? releaseKey;
+}
+
+/// Kontrak sumber pembaruan yang dipakai [AppUpdateGate].
+abstract interface class AppUpdateSource {
+  Future<AppUpdateInfo?> checkForUpdate();
+
+  /// Menandai rilis yang sudah ditanggapi pengguna (Nanti/Update) agar
+  /// tidak muncul berulang pada pemeriksaan berikutnya.
+  Future<void> markSeen(AppUpdateInfo info);
 }
 
 /// Membandingkan build number lokal dengan `version_code` terbaru di Supabase.
@@ -63,14 +77,17 @@ class AppUpdateInfo {
 /// Pemeriksaan bersifat best-effort: bila Supabase belum dikonfigurasi,
 /// platform tidak didukung, atau jaringan bermasalah, aplikasi tetap bisa
 /// dibuka tanpa dialog pembaruan.
-class AppUpdateService {
+class AppUpdateService implements AppUpdateSource {
   const AppUpdateService({this.client});
 
   final SupabaseClient? client;
 
+  static const String _seenKey = 'app_update_dismissed_release';
+
   SupabaseClient get _supabase => client ?? Supabase.instance.client;
 
   /// Kembalikan data pembaruan hanya jika build lokal lebih rendah.
+  @override
   Future<AppUpdateInfo?> checkForUpdate() async {
     if (!AppConfig.isConfigured) return null;
 
@@ -93,6 +110,7 @@ class AppUpdateService {
             : packageInfo.version.trim(),
         currentBuildNumber: currentBuildNumber,
         release: release,
+        releaseKey: 'supabase:${release.platform}:${release.versionCode}',
       );
     } catch (error) {
       debugPrint('Pemeriksaan pembaruan aplikasi dilewati: $error');
@@ -116,6 +134,14 @@ class AppUpdateService {
 
     if (row == null) return null;
     return AppVersionRelease.fromMap(Map<String, dynamic>.from(row));
+  }
+
+  @override
+  Future<void> markSeen(AppUpdateInfo info) async {
+    final key = info.releaseKey;
+    if (key == null || key.isEmpty) return;
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_seenKey, key);
   }
 
   /// Platform yang punya mekanisme unduh APK. Desktop/web tidak dicek.

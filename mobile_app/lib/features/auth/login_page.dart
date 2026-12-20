@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/core/auth/auth_service.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 class LoginPage extends StatelessWidget {
   const LoginPage({super.key});
@@ -164,20 +165,7 @@ class _LoginFormState extends State<_LoginForm> {
     }
   }
 
-  String _readableError(Object error) {
-    final message = error.toString();
-    if (message.contains('Invalid login credentials')) {
-      return 'Email atau kata sandi salah.';
-    }
-    if (message.contains('Email not confirmed')) {
-      return 'Email belum dikonfirmasi. Hubungi admin untuk konfirmasi akun.';
-    }
-    if (message.contains('SocketException') ||
-        message.contains('Failed host lookup')) {
-      return 'Tidak dapat terhubung ke server. Periksa koneksi internet.';
-    }
-    return message;
-  }
+  String _readableError(Object error) => friendlyErrorMessage(error);
 
   @override
   Widget build(BuildContext context) {

@@ -28,14 +28,25 @@ Folder ini berisi script skema, seed development, dan panduan setup database:
 
 ## In-App Update Checker
 
-Aplikasi mobile membandingkan `PackageInfo.buildNumber` dengan `version_code`
-tertinggi pada tabel `app_versions` (platform `android`/`ios`, `is_active =
-TRUE`). Jika build lokal lebih rendah, aplikasi menampilkan dialog berisi
-`release_notes` dan tombol **Update Sekarang** yang membuka `apk_url`. Bila
-`is_force_update = TRUE`, dialog tidak dapat ditutup sampai pengguna membuka
-tautan pembaruan.
+Aplikasi mobile sekarang memeriksa rilis terbaru langsung dari GitHub Releases
+(`api.github.com/repos/<owner>/<repo>/releases`), bukan dari tabel Supabase.
+Rilis harus memiliki asset `.apk` dan, umumnya, penanda
+`<!-- version_code: N -->` di body (workflow `release-mobile.yml` menulis
+penanda ini). Aplikasi membandingkan `version_code` dengan `buildNumber`
+lokal dan menampilkan dialog berisi catatan rilis serta tombol
+**Update Sekarang** yang membuka URL unduhan APK.
 
-Setelah APK baru diunggah, tambahkan baris rilis (ganti URL dan nomor versi):
+Pembaruan dengan `version_code` sama tetap terdeteksi bila APK, catatan rilis,
+atau `updated_at` rilis GitHub berubah; fingerprint rilis dan build baseline
+disimpan agar notifikasi tidak muncul berulang untuk rilis yang sudah
+ditanggapi atau sudah terpasang. Repo GitHub
+default adalah `muhammadsyaiful2601/lapak-jajanan`; untuk fork/kustomisasi,
+setel `GITHUB_REPO=owner/repo` pada `.env` atau `--dart-define`.
+
+Tabel `app_versions` dan webhook Supabase masih dipertahankan sebagai jalur
+lama/opsional. Jika dipakai, aplikasi dapat dibalik ke sumber Supabase dengan
+mengambil `AppUpdateService` (mis. `AppUpdateGate(service: AppUpdateService())`).
+Format baris rilis:
 
 ```sql
 INSERT INTO public.app_versions (

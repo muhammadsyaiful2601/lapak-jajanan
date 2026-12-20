@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import {
+  ArrowRight,
+  ClipboardList,
+  Headset,
+  History,
+  LoaderCircle,
+  Phone,
+  Search,
+  ShoppingBag,
+  Ticket,
+} from 'lucide-react'
 import { DesktopHeader } from '../components/Layout'
 import { Icon } from '../components/customer-ui'
 import { useToast } from '../components/useToast'
@@ -210,6 +221,7 @@ export function HistoryPage() {
 
   const activeOrder = activeOrders[0]
   const activeOjek = activeOrder?.ojek ?? null
+  const noSearchResults = searched && !searching && !searchError && orders.length === 0
 
   const items = activeOrder ? (itemsByOrder[activeOrder.id] ?? []) : []
   const total = activeOrder ? Number(activeOrder.total_amount) : 0
@@ -245,140 +257,211 @@ export function HistoryPage() {
       <main className="c-body">
         <SetupNotice />
 
-        {searched && (
-          <p className="c-live-note">
-            <span className={`c-live-dot ${realtime}`} />
-            {realtime === 'live'
-              ? 'Riwayat diperbarui otomatis (realtime)'
-              : realtime === 'connecting'
-                ? 'Menghubungkan pembaruan realtime...'
-                : 'Pembaruan realtime tidak aktif'}
-            {lastSync
-              ? ` • ${lastSync.toLocaleTimeString('id-ID', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}`
-              : ''}
-          </p>
-        )}
-
-        <div className="c-tabs">
-          <button
-            type="button"
-            className={`c-tab${showCompleted ? '' : ' active'}`}
-            onClick={() => setShowCompleted(false)}
-          >
-            <Icon name={showCompleted ? 'circle' : 'radio_button_checked'} />
-            Dalam Proses ({activeCount})
-          </button>
-          <button
-            type="button"
-            className={`c-tab${showCompleted ? ' active' : ''}`}
-            onClick={() => setShowCompleted(true)}
-          >
-            <Icon name={showCompleted ? 'radio_button_checked' : 'history'} />
-            Riwayat Selesai ({completedCount})
-          </button>
-        </div>
-
-        <form className="c-search-row" onSubmit={handleSearch}>
-          <input
-            value={whatsapp}
-            onChange={(event) => setWhatsapp(event.target.value)}
-            placeholder="Nomor WhatsApp (081234567890)"
-            inputMode="tel"
-            aria-label="Nomor WhatsApp"
-          />
-          <input
-            className="c-search-ticket"
-            value={ticketCode}
-            onChange={(event) => setTicketCode(event.target.value)}
-            placeholder="Kode Tiket (TKT-101)"
-            aria-label="Kode Tiket Pesanan"
-          />
-          <button type="submit" disabled={searching}>
-            {searching ? 'Mencari...' : 'Cari'}
-          </button>
-        </form>
-
-        {searchError && (
-          <div className="c-error-box c-mb-12" role="alert">
-            <Icon name="error_outline" />
-            <span>{searchError}</span>
+        <div className="history-content">
+          <div className="history-head">
+            <div className="history-heading">
+              <h1 className="history-title">Pesanan Saya</h1>
+              <p className="history-subtitle">
+                Pantau pesanan aktif dan lihat riwayat pesananmu.
+              </p>
+            </div>
+            {searched && (
+              <p className="history-live-badge" aria-live="polite">
+                <span className={`c-live-dot ${realtime}`} />
+                <span>
+                  {realtime === 'live'
+                    ? 'Riwayat diperbarui otomatis (realtime)'
+                    : realtime === 'connecting'
+                      ? 'Menghubungkan pembaruan realtime...'
+                      : 'Pembaruan realtime tidak aktif'}
+                  {lastSync
+                    ? ` • ${lastSync.toLocaleTimeString('id-ID', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}`
+                    : ''}
+                </span>
+              </p>
+            )}
           </div>
-        )}
 
-        {searched && !searching && !searchError && orders.length === 0 && (
-          <div className="c-empty">
-            <Icon name="receipt_long" />
-            <strong>Tidak ada pesanan untuk nomor ini.</strong>
-            <p>Periksa kembali nomor WhatsApp yang dipakai saat checkout.</p>
+          <div className="c-tabs history-tabs" role="tablist" aria-label="Filter pesanan">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!showCompleted}
+              className={`c-tab${showCompleted ? '' : ' active'}`}
+              onClick={() => setShowCompleted(false)}
+            >
+              <ClipboardList size={15} strokeWidth={1.8} aria-hidden="true" />
+              Dalam Proses ({activeCount})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={showCompleted}
+              className={`c-tab${showCompleted ? ' active' : ''}`}
+              onClick={() => setShowCompleted(true)}
+            >
+              <History size={15} strokeWidth={1.8} aria-hidden="true" />
+              Riwayat Selesai ({completedCount})
+            </button>
           </div>
-        )}
 
-        {showCompleted ? (
-          completedOrders.map((order) => {
-            const entry = order as Order & { date?: string; type?: string }
-            const ticket = entry.ticket_code
-            const date =
-              entry.date ??
-              new Date(entry.created_at).toLocaleString('id-ID', {
-                day: 'numeric',
-                month: 'short',
-                year: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-              })
-            const type = entry.type ?? (entry.order_type === 'PICKUP' ? 'Pickup' : 'Delivery')
-            return (
-              <article className="c-completed-card" key={ticket}>
-                <div className="c-completed-top">
-                  <span className="c-completed-check">
-                    <Icon name="check" />
-                  </span>
-                  <div className="c-completed-main">
-                    <div className="c-top">
-                      <span className="c-ticket">{ticket}</span>
-                      <span className={`c-badge tiny${type === 'Pickup' ? '' : ' green'}`}>{type}</span>
-                    </div>
-                    <small>{date}</small>
-                  </div>
-                  <span className="c-completed-amount">{formatRupiah(Number(entry.total_amount))}</span>
-                </div>
-                <div className="c-completed-divider" />
-                <div className="c-receipt-actions" style={{ marginTop: 0 }}>
+          <form className="c-search-row history-search" onSubmit={handleSearch}>
+            <label className="history-field">
+              <Phone
+                className="history-field-icon"
+                size={16}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <input
+                value={whatsapp}
+                onChange={(event) => setWhatsapp(event.target.value)}
+                placeholder="Nomor WhatsApp aktif"
+                inputMode="tel"
+                autoComplete="tel"
+                aria-label="Nomor WhatsApp"
+              />
+            </label>
+            <label className="history-field">
+              <Ticket
+                className="history-field-icon"
+                size={16}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <input
+                value={ticketCode}
+                onChange={(event) => setTicketCode(event.target.value)}
+                placeholder="Kode pesanan (cth: TKT-105)"
+                autoComplete="off"
+                aria-label="Kode Pesanan"
+              />
+            </label>
+            <button type="submit" disabled={searching}>
+              {searching ? (
+                <LoaderCircle
+                  className="history-spin"
+                  size={15}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+              ) : (
+                <Search size={15} strokeWidth={2} aria-hidden="true" />
+              )}
+              {searching ? 'Mencari...' : 'Cari'}
+            </button>
+          </form>
+
+          {searchError && (
+            <div className="c-error-box" role="alert">
+              <Icon name="error_outline" />
+              <span>{searchError}</span>
+            </div>
+          )}
+
+          {showCompleted ? (
+            completedOrders.length === 0 ? (
+              <div className="history-empty-card">
+                <span className="history-empty-icon" aria-hidden="true">
+                  <History size={26} strokeWidth={1.6} />
+                </span>
+                <h2>
+                  {noSearchResults
+                    ? 'Tidak ada pesanan untuk nomor ini'
+                    : 'Belum ada riwayat pesanan selesai'}
+                </h2>
+                <p>
+                  {noSearchResults
+                    ? 'Periksa kembali nomor WhatsApp atau kode pesanan yang kamu masukkan.'
+                    : 'Pesanan yang sudah selesai akan tersimpan di sini untuk memudahkan pemesanan berikutnya.'}
+                </p>
+                <div className="history-empty-actions">
+                  <Link to="/" className="history-empty-primary">
+                    <ShoppingBag size={15} strokeWidth={1.9} aria-hidden="true" />
+                    Lihat Menu
+                  </Link>
                   <button
                     type="button"
-                    className="c-outline-button"
-                    disabled={!order.tracking_token}
-                    onClick={() =>
-                      order.tracking_token &&
-                      navigate(buildTrackingPath(order.tracking_token))
-                    }
+                    className="history-empty-link"
+                    onClick={() => setShowCompleted(false)}
                   >
-                    <Icon name="receipt_long" />
-                    Lihat Struk
-                  </button>
-                  <button
-                    type="button"
-                    className="c-fill-button"
-                    onClick={() => {
-                      show(`Menu dari pesanan ${ticket} ditambahkan ke keranjang.`)
-                      navigate('/')
-                    }}
-                  >
-                    <Icon name="replay" />
-                    Pesan Lagi
+                    Kembali ke Dalam Proses
+                    <ArrowRight size={14} strokeWidth={1.9} aria-hidden="true" />
                   </button>
                 </div>
-              </article>
+              </div>
+            ) : (
+              <div className="history-list">
+                {completedOrders.map((order) => {
+                  const entry = order as Order & { date?: string; type?: string }
+                  const ticket = entry.ticket_code
+                  const date =
+                    entry.date ??
+                    new Date(entry.created_at).toLocaleString('id-ID', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  const type =
+                    entry.type ?? (entry.order_type === 'PICKUP' ? 'Pickup' : 'Delivery')
+                  return (
+                    <article className="c-completed-card" key={ticket}>
+                      <div className="c-completed-top">
+                        <span className="c-completed-check">
+                          <Icon name="check" />
+                        </span>
+                        <div className="c-completed-main">
+                          <div className="c-top">
+                            <span className="c-ticket">{ticket}</span>
+                            <span className={`c-badge tiny${type === 'Pickup' ? '' : ' green'}`}>
+                              {type}
+                            </span>
+                          </div>
+                          <small>{date}</small>
+                        </div>
+                        <span className="c-completed-amount">
+                          {formatRupiah(Number(entry.total_amount))}
+                        </span>
+                      </div>
+                      <div className="c-completed-divider" />
+                      <div className="c-receipt-actions" style={{ marginTop: 0 }}>
+                        <button
+                          type="button"
+                          className="c-outline-button"
+                          disabled={!order.tracking_token}
+                          onClick={() =>
+                            order.tracking_token &&
+                            navigate(buildTrackingPath(order.tracking_token))
+                          }
+                        >
+                          <Icon name="receipt_long" />
+                          Lihat Struk
+                        </button>
+                        <button
+                          type="button"
+                          className="c-fill-button"
+                          onClick={() => {
+                            show(`Menu dari pesanan ${ticket} ditambahkan ke keranjang.`)
+                            navigate('/')
+                          }}
+                        >
+                          <Icon name="replay" />
+                          Pesan Lagi
+                        </button>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
             )
-          })
-        ) : (
-          <>
-            {activeOrder && (
-              <>
-                <div className="c-active-banner">
+          ) : activeOrder ? (
+            <div className="history-list">
+              <div className="c-active-banner">
                   <span className="c-active-banner-icon">
                     <Icon name="two_wheeler" />
                   </span>
@@ -554,23 +637,56 @@ export function HistoryPage() {
                     </div>
                   </div>
                 </article>
-              </>
-            )}
-          </>
-        )}
+            </div>
+          ) : (
+            <div className="history-empty-card">
+              <span className="history-empty-icon" aria-hidden="true">
+                <ClipboardList size={26} strokeWidth={1.6} />
+              </span>
+              <h2>
+                {noSearchResults
+                  ? 'Tidak ada pesanan untuk nomor ini'
+                  : 'Belum ada pesanan yang sedang diproses'}
+              </h2>
+              <p>
+                {noSearchResults
+                  ? 'Periksa kembali nomor WhatsApp atau kode pesanan yang kamu masukkan.'
+                  : 'Pesanan aktif dan status pengantarannya akan muncul di sini secara otomatis.'}
+              </p>
+              <div className="history-empty-actions">
+                <Link to="/" className="history-empty-primary">
+                  <ShoppingBag size={15} strokeWidth={1.9} aria-hidden="true" />
+                  Lihat Menu
+                </Link>
+                <button
+                  type="button"
+                  className="history-empty-link"
+                  onClick={() => setShowCompleted(true)}
+                >
+                  Riwayat Selesai
+                  <ArrowRight size={14} strokeWidth={1.9} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
 
-        <div className="c-help-banner">
-          <span className="c-help-icon">
-            <Icon name="support_agent" />
-          </span>
-          <strong>Butuh bantuan pesanan?</strong>
-          <button
-            type="button"
-            className="c-help-button"
-            onClick={() => openWhatsApp(WA_HELP, 'Halo Lapak Jajan, saya butuh bantuan pesanan.')}
-          >
-            Chat CS
-          </button>
+          <div className="history-help">
+            <span className="history-help-icon" aria-hidden="true">
+              <Headset size={18} strokeWidth={1.8} />
+            </span>
+            <div className="history-help-copy">
+              <strong>Butuh bantuan pesanan?</strong>
+              <span>Tim kami siap membantu kendala pesananmu.</span>
+            </div>
+            <button
+              type="button"
+              className="history-help-button"
+              onClick={() => openWhatsApp(WA_HELP, 'Halo Lapak Jajan, saya butuh bantuan pesanan.')}
+            >
+              Chat CS
+              <ArrowRight size={14} strokeWidth={1.9} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </main>
 

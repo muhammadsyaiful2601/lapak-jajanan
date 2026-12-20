@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { MenuCard } from '../components/catalog/MenuCard'
 import { MenuDetailSheet } from '../components/catalog/MenuDetailSheet'
+import { MenuFallbackIcon } from '../components/catalog/MenuFallbackIcon'
 import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
 import { toCatalogMenu, type CatalogMenu } from '../data/catalogMenu'
@@ -406,11 +407,15 @@ export function MenuPage() {
                           : 'catalog-cart-item'
                       }
                     >
-                      <div className={`catalog-cart-thumb tone-${item.menu?.tone ?? 'orange'}`}>
+                      <div
+                        className={`catalog-cart-thumb${
+                          item.menu?.image_url ? '' : ' fallback'
+                        }`}
+                      >
                         {item.menu?.image_url ? (
-                          <img src={item.menu.image_url} alt="" />
+                          <img src={item.menu.image_url} alt={item.menu.name} />
                         ) : (
-                          <span aria-hidden="true">{item.menu?.emoji ?? '🍢'}</span>
+                          <MenuFallbackIcon name={item.name} />
                         )}
                       </div>
                       <div className="catalog-cart-item-info">

@@ -8,6 +8,7 @@ import 'package:lapak_jajanan/features/owner/widgets/owner_shell.dart';
 import 'package:lapak_jajanan/features/shared/widgets/order_sound_settings_section.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 /// Halaman owner lokasi, tarif ongkir, dan ojek langganan (FR-A16, FR-A17).
 class OwnerLocationsPage extends ConsumerWidget {
@@ -225,7 +226,7 @@ class _LocationCard extends ConsumerWidget {
         );
       }
     } catch (error) {
-      if (context.mounted) _showMessage(context, 'Gagal menyimpan: $error');
+      if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
     }
   }
 }
@@ -385,7 +386,7 @@ class _RateCard extends ConsumerWidget {
         );
       }
     } catch (error) {
-      if (context.mounted) _showMessage(context, 'Gagal menyimpan: $error');
+      if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
     }
   }
 }
@@ -522,7 +523,7 @@ class _OjekCard extends ConsumerWidget {
         );
       }
     } catch (error) {
-      if (context.mounted) _showMessage(context, 'Gagal menyimpan: $error');
+      if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
     }
   }
 
@@ -537,7 +538,7 @@ class _OjekCard extends ConsumerWidget {
       }
     } catch (error) {
       if (context.mounted) {
-        _showMessage(context, 'Gagal membuka WhatsApp: $error');
+        _showMessage(context, 'Gagal membuka WhatsApp: ${friendlyErrorMessage(error)}');
       }
     }
   }
@@ -681,7 +682,7 @@ Future<void> _locationDialog(
         );
     if (context.mounted) _showMessage(context, 'Pengaturan tempat tersimpan.');
   } catch (error) {
-    if (context.mounted) _showMessage(context, 'Gagal menyimpan: $error');
+    if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
   }
 }
 
@@ -819,7 +820,7 @@ Future<void> _rateDialog(
         );
     if (context.mounted) _showMessage(context, 'Zona ongkir tersimpan.');
   } catch (error) {
-    if (context.mounted) _showMessage(context, 'Gagal menyimpan: $error');
+    if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
   }
 }
 
@@ -928,7 +929,7 @@ Future<void> _ojekDialog(
         );
     if (context.mounted) _showMessage(context, 'Data ojek tersimpan.');
   } catch (error) {
-    if (context.mounted) _showMessage(context, 'Gagal menyimpan: $error');
+    if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
   }
 }
 
@@ -959,7 +960,7 @@ Future<void> _confirmDelete(
     await action();
     if (context.mounted) _showMessage(context, '$subject berhasil dihapus.');
   } catch (error) {
-    if (context.mounted) _showMessage(context, 'Gagal menghapus: $error');
+    if (context.mounted) _showMessage(context, 'Gagal menghapus: ${friendlyErrorMessage(error)}');
   }
 }
 
@@ -1038,3 +1039,5 @@ TimeOfDay _timeOfDayOf(String clock) {
 String _clockOf(TimeOfDay time) =>
     '${time.hour.toString().padLeft(2, '0')}:'
     '${time.minute.toString().padLeft(2, '0')}';
+
+

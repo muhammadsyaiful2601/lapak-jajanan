@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/data/models/admin_settings.dart';
 import 'package:lapak_jajanan/data/services/supabase_service.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 // ============================================================================
 // Lapak Jajanan — State modul Owner Pengaturan Tempat (FR-A16, FR-A17)
@@ -83,7 +84,7 @@ class OwnerSettingsController extends Notifier<OwnerSettingsState> {
         isLoading: false,
       );
     } catch (error) {
-      state = state.copyWith(isLoading: false, loadError: '$error');
+      state = state.copyWith(isLoading: false, loadError: friendlyErrorMessage(error));
     }
   }
 

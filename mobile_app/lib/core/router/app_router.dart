@@ -12,6 +12,7 @@ import 'package:lapak_jajanan/features/owner/owner_dashboard_page.dart';
 import 'package:lapak_jajanan/features/owner/owner_locations_page.dart';
 import 'package:lapak_jajanan/features/pos/pos_page.dart';
 import 'package:lapak_jajanan/features/shared/widgets/app_shell.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 import 'package:lapak_jajanan/core/auth/auth_service.dart';
 
 final authRefreshNotifier = AuthRefreshNotifier();
@@ -118,6 +119,14 @@ final appRouter = GoRouter(
   ],
   errorBuilder: (context, state) => Scaffold(
     appBar: AppBar(title: const Text('Halaman tidak ditemukan')),
-    body: Center(child: Text(state.error.toString())),
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          friendlyErrorMessage(state.error as Object),
+          textAlign: TextAlign.center,
+        ),
+      ),
+    ),
   ),
 );

@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:lapak_jajanan/features/admin/data/online_order_repository.dart';
 import 'package:lapak_jajanan/features/admin/models/online_order_model.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 final _rupiahFormatter = NumberFormat.currency(
   locale: 'id_ID',
@@ -95,7 +96,7 @@ class _OrdersPageState extends State<OrdersPage> {
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _loadError = error.toString());
+      setState(() => _loadError = friendlyErrorMessage(error));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -1261,7 +1262,7 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
         if (!mounted) return;
         _drawerMessengerKey.currentState?.showSnackBar(
           SnackBar(
-            content: Text('Status gagal disimpan: $error'),
+            content: Text('Status gagal disimpan: ${friendlyErrorMessage(error)}'),
             backgroundColor: const Color(0xFFB3261E),
           ),
         );

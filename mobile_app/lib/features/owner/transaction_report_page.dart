@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/core/theme/owner_theme.dart';
 import 'package:lapak_jajanan/data/services/supabase_service.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 class TransactionReportPage extends ConsumerStatefulWidget {
   const TransactionReportPage({super.key});
@@ -48,7 +49,7 @@ class _TransactionReportPageState extends ConsumerState<TransactionReportPage> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _loadError = '$error';
+        _loadError = friendlyErrorMessage(error);
         _isLoading = false;
       });
     }

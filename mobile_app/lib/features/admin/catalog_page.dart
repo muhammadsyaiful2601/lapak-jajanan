@@ -8,6 +8,7 @@ import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 import 'package:lapak_jajanan/data/services/supabase_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:lapak_jajanan/data/models/menu_model.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 final _rupiahFormatter = NumberFormat.currency(
   locale: 'id_ID',
@@ -56,7 +57,7 @@ class _CatalogPageState extends State<CatalogPage> {
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _loadError = '$error');
+      setState(() => _loadError = friendlyErrorMessage(error));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -95,7 +96,7 @@ class _CatalogPageState extends State<CatalogPage> {
         'dan diperbarui realtime ke website.',
       );
     } on Object catch (error) {
-      if (mounted) _showMessage('Gagal memperbarui stok: $error');
+      if (mounted) _showMessage('Gagal memperbarui stok: ${friendlyErrorMessage(error)}');
     }
   }
 
@@ -424,7 +425,7 @@ class _CatalogPageState extends State<CatalogPage> {
       await _loadCatalog();
       if (mounted) _showMessage('Menu tersimpan di Supabase.');
     } catch (error) {
-      if (mounted) _showMessage('Gagal menyimpan menu: $error');
+      if (mounted) _showMessage('Gagal menyimpan menu: ${friendlyErrorMessage(error)}');
     }
   }
 
@@ -456,7 +457,7 @@ class _CatalogPageState extends State<CatalogPage> {
         await _loadCatalog();
         if (mounted) _showMessage('Menu dihapus dari Supabase.');
       } catch (error) {
-        if (mounted) _showMessage('Gagal menghapus menu: $error');
+        if (mounted) _showMessage('Gagal menghapus menu: ${friendlyErrorMessage(error)}');
       }
     }
   }

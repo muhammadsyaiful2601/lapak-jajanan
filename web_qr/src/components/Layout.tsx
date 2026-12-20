@@ -38,15 +38,6 @@ function OrdersIcon() {
   )
 }
 
-function LogoIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <path d="M4 11h16a8 8 0 0 1-8 8 8 8 0 0 1-8-8Z" strokeLinejoin="round" />
-      <path d="M9 7c0-1.2 1.4-1.8 1.4-3M13.5 7c0-1.2 1.4-1.8 1.4-3" strokeLinecap="round" />
-    </svg>
-  )
-}
-
 export function DesktopHeader() {
   const { totalQuantity } = useCart()
 
@@ -55,7 +46,14 @@ export function DesktopHeader() {
       <div className="desktop-header-inner">
         <Link to="/" className="desktop-brand" aria-label="Lapak Jajanan — Beranda">
           <span className="desktop-logo-mark">
-            <LogoIcon />
+            <img
+              src="/favicon.png"
+              alt=""
+              className="desktop-logo-img"
+              width={38}
+              height={38}
+              aria-hidden="true"
+            />
           </span>
           <span className="desktop-brand-copy">
             <span className="desktop-brand-name">Lapak Jajanan</span>

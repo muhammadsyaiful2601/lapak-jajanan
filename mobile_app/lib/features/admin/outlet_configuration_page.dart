@@ -5,6 +5,7 @@ import 'package:lapak_jajanan/data/services/supabase_service.dart';
 import 'package:lapak_jajanan/features/admin/outlet_model.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 class OutletConfigurationPage extends StatefulWidget {
   const OutletConfigurationPage({super.key, required this.outlet});
@@ -365,7 +366,7 @@ class _OutletConfigurationPageState extends State<OutletConfigurationPage> {
       } on Object catch (error) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal menyimpan lokasi ke Supabase: $error')),
+          SnackBar(content: Text('Gagal menyimpan lokasi ke Supabase: ${friendlyErrorMessage(error)}')),
         );
         return;
       }

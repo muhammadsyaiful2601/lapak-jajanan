@@ -12,6 +12,8 @@ class LocationSettings {
     required this.id,
     required this.name,
     this.address,
+    this.latitude,
+    this.longitude,
     required this.openTime,
     required this.closeTime,
     required this.isOpen,
@@ -22,6 +24,8 @@ class LocationSettings {
       id: map['id'] as String,
       name: map['name'] as String? ?? '',
       address: map['address'] as String?,
+      latitude: (map['latitude'] as num?)?.toDouble(),
+      longitude: (map['longitude'] as num?)?.toDouble(),
       openTime: _clockOrNull(map['open_time']) ?? '00:00',
       closeTime: _clockOrNull(map['close_time']) ?? '00:00',
       isOpen: map['is_open'] as bool? ?? false,
@@ -32,6 +36,12 @@ class LocationSettings {
   final String name;
   final String? address;
 
+  /// Koordinat latitude lokasi (opsional, diatur admin via map picker).
+  final double? latitude;
+
+  /// Koordinat longitude lokasi (opsional, diatur admin via map picker).
+  final double? longitude;
+
   /// Jam buka `HH:mm` (kolom TIME `09:00:00` dinormalkan ke `09:00`).
   final String openTime;
 
@@ -41,9 +51,19 @@ class LocationSettings {
   /// Saklar status aktif yang diatur admin — bukan hasil hitung jam.
   final bool isOpen;
 
+  /// `true` bila koordinat GPS tersedia.
+  bool get hasCoordinates => latitude != null && longitude != null;
+
+  /// Tautan Google Maps dari koordinat yang tersimpan.
+  String? get googleMapsUrl => hasCoordinates
+      ? 'https://www.google.com/maps?q=$latitude,$longitude'
+      : null;
+
   Map<String, dynamic> toMap() => <String, dynamic>{
         'name': name,
         'address': address,
+        'latitude': latitude,
+        'longitude': longitude,
         'open_time': openTime,
         'close_time': closeTime,
         'is_open': isOpen,
@@ -53,6 +73,9 @@ class LocationSettings {
     String? name,
     String? address,
     bool clearAddress = false,
+    double? latitude,
+    double? longitude,
+    bool clearCoordinates = false,
     String? openTime,
     String? closeTime,
     bool? isOpen,
@@ -61,6 +84,8 @@ class LocationSettings {
       id: id,
       name: name ?? this.name,
       address: clearAddress ? null : address ?? this.address,
+      latitude: clearCoordinates ? null : latitude ?? this.latitude,
+      longitude: clearCoordinates ? null : longitude ?? this.longitude,
       openTime: openTime ?? this.openTime,
       closeTime: closeTime ?? this.closeTime,
       isOpen: isOpen ?? this.isOpen,

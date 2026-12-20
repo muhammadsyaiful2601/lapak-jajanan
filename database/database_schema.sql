@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS locations (
   open_time TIME NOT NULL,
   close_time TIME NOT NULL,
   is_open BOOLEAN DEFAULT TRUE,
+  latitude  DOUBLE PRECISION,  -- Koordinat GPS lokasi gerai (opsional)
+  longitude DOUBLE PRECISION,  -- Koordinat GPS lokasi gerai (opsional)
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 

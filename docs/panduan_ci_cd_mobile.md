@@ -1,9 +1,10 @@
 # Panduan CI/CD Rilis Mobile (Flutter)
 
 Panduan ini menjelaskan cara menyiapkan build APK otomatis lewat GitHub Actions,
-menandatangani APK dengan keystore rilis, dan menghubungkan rilis GitHub ke
-tabel `app_versions` di Supabase agar dialog **Update Sekarang** di aplikasi
-Flutter selalu menampilkan versi terbaru.
+menandatangani APK dengan keystore rilis, dan mempublikasikan rilis GitHub.
+Aplikasi Flutter membaca rilis terbaru langsung dari GitHub Releases untuk
+menampilkan notifikasi/dialog pembaruan. Webhook ke Supabase dan tabel
+`app_versions` masih dipertahankan sebagai jalur lama/opsional.
 
 Alur singkat:
 
@@ -12,16 +13,23 @@ git tag v1.0.1  ──push──▶  release-mobile.yml
                                │ build APK (release signing)
                                ▼
                         GitHub Release (asset .apk)
+                               │
+                              ┌─────────────────────────────┐
+                              │ Aplikasi membaca Releases   │
+                              │ langsung dari GitHub API    │
+                              └─────────────────────────────┘
+                               │ (opsional, jalur lama)
                                │ webhook "release published"
                                ▼
                      Edge Function github-release-hook
                                │ upsert service role
                                ▼
                         tabel app_versions
-                               │ dibaca saat app dibuka
-                               ▼
-                      dialog In-App Update
 ```
+
+Catatan penting: pengecekan pembaruan utama tidak lagi memerlukan Supabase
+`app_versions`. Rilis dengan `version_code` sama tetap dianggap pembaruan
+bila asset APK/catatan/`updated_at` GitHub berubah. Lihat bagian 5 dan 8.
 
 ## 1. Buat keystore rilis (PowerShell)
 
@@ -125,7 +133,34 @@ Fungsi ini:
 6. Melakukan `upsert` ke `app_versions` (konflik pada `platform, version_code`)
    memakai service role key.
 
-## 5. Daftarkan webhook di GitHub
+## 5. Pengecekan GitHub langsung dan versi sama
+
+Aplikasi membuka `GET /repos/<owner>/<repo>/releases?per_page=20` dan memilih
+rilis non-draft/non-prerelease dengan `version_code` tertinggi. Rilis tanpa
+asset `.apk` dilewati.
+
+- `version_code` lebih tinggi dari build lokal -> tampilkan dialog.
+- `version_code` sama -> tampilkan bila fingerprint rilis berubah (tag, id
+  asset APK, URL unduhan, `updated_at`, flag force). Ini mendukung "trigger
+  versi sama tapi ada pembaruan", mis. re-upload APK atau edit catatan rilis.
+- `version_code` lebih rendah -> abaikan.
+
+Fingerprint dan build baseline disimpan di SharedPreferences. Saat pengguna
+memilih **Nanti** atau **Update Sekarang** (untuk pembaruan biasa), rilis
+ditandai sebagai sudah ditanggapi. Untuk force update, penandaan ditahan sampai
+versi baru terpasang, sehingga dialog tetap muncul bila aplikasi lama belum
+di-update.
+
+Repo GitHub default adalah `muhammadsyaiful2601/lapak-jajanan`. Untuk fork/
+kustomisasi, setel `GITHUB_REPO=owner/repo` di `.env` atau
+`--dart-define=GITHUB_REPO=owner/repo`. Repository sebaiknya publik karena
+aplikasi membaca GitHub API tanpa token. Jika privat, pindahkan pengecekan ke
+server/Edge Function dan jangan simpan token di aplikasi.
+
+Pemeriksaan terjadi saat app pertama tampil, setiap 6 jam, dan saat app kembali
+sebelum foreground. Error jaringan/GitHub diabaikan agar app tetap bisa dibuka.
+
+## 6. Daftarkan webhook di GitHub
 
 Buka **Repository → Settings → Webhooks → Add webhook**:
 
@@ -154,7 +189,7 @@ sukses berisi JSON seperti:
 }
 ```
 
-## 6. Cara merilis versi baru
+## 7. Cara merilis versi baru
 
 1. Naikkan versi di `mobile_app/pubspec.yaml`, misalnya `version: 1.0.1+2`.
    Angka setelah `+` adalah `version_code` yang dibandingkan aplikasi.
@@ -170,17 +205,20 @@ sukses berisi JSON seperti:
 
 3. Workflow `Release Mobile APK` berjalan otomatis: build APK, unggah artifact,
    dan publikasikan GitHub Release berisi `app-release.apk`.
-4. Webhook memanggil Edge Function dan menambahkan baris baru ke
-   `app_versions`, sehingga pengguna dengan build lama melihat dialog update.
+4. Aplikasi membaca GitHub Release ini langsung dan menampilkan notifikasi
+   bagi pengguna yang build-nya lebih lama. Webhook ke Edge Function
+   (`app_versions`) hanya opsional/jalur lama.
 
 Rilis juga bisa dijalankan manual dari **Actions → Release Mobile APK → Run
 workflow**. Pada mode manual, nama tag diambil dari versi di `pubspec.yaml`
 (`v1.0.1`).
 
-## 7. Update wajib (force update)
+## 8. Update wajib (force update)
 
-Secara default rilis tidak wajib. Untuk memaksa, tandai baris rilis di
-`app_versions`:
+Secara default rilis tidak wajib. Untuk memaksa, tambahkan penanda
+`<!-- force_update: true -->` pada body rilis sebelum rilis dipublikasikan.
+Aplikasi membaca penanda ini langsung dari GitHub. Untuk jalur lama/opsional,
+bisa juga mengubah baris rilis di `app_versions`:
 
 ```sql
 UPDATE public.app_versions
@@ -188,14 +226,13 @@ SET is_force_update = TRUE
 WHERE platform = 'android' AND version_code = 2;
 ```
 
-Atau tambahkan penanda `<!-- force_update: true -->` pada body rilis **sebelum**
-rilis dipublikasikan (setelah publikasi, webhook tidak terpicu ulang).
-
 Saat `is_force_update = TRUE`, dialog menggunakan `PopScope(canPop: false)`,
 tombol **Nanti** dan tombol tutup disembunyikan, sehingga pengguna hanya bisa
-melanjutkan lewat tombol **Update Sekarang**.
+melanjutkan lewat tombol **Update Sekarang**. Untuk force update, aplikasi tidak
+menandai rilis sebagai selesai sampai versi baru terpasang, jadi dialog tetap
+muncul bila aplikasi lama belum di-update.
 
-## 8. Checklist verifikasi
+## 9. Checklist verifikasi
 
 - [ ] `flutter analyze` bersih di `mobile_app/`.
 - [ ] `flutter build apk --release` berhasil lokal (dengan atau tanpa keystore

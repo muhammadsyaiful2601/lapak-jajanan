@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lapak_jajanan/core/auth/auth_service.dart';
 import 'package:lapak_jajanan/services/order_sound_service.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 class OrderSoundSettingsSection extends ConsumerStatefulWidget {
   const OrderSoundSettingsSection({super.key});
@@ -49,7 +50,7 @@ class _OrderSoundSettingsSectionState
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _loadError = '$error';
+        _loadError = friendlyErrorMessage(error);
       });
     }
   }
@@ -193,7 +194,7 @@ class _OrderSoundSettingsSectionState
         enabled ? 'Suara pesanan diaktifkan.' : 'Suara pesanan dimatikan.',
       );
     } catch (error) {
-      if (mounted) _showMessage('Gagal menyimpan pengaturan: $error', true);
+      if (mounted) _showMessage('Gagal menyimpan pengaturan: ${friendlyErrorMessage(error)}', true);
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -277,7 +278,7 @@ class _OrderSoundSettingsSectionState
           }
         } catch (error) {
           cleanupWarning =
-              'Audio tersimpan, tetapi file lama gagal dihapus: $error';
+              'Audio tersimpan, tetapi file lama gagal dihapus: ${friendlyErrorMessage(error)}';
         }
       }
 
@@ -290,7 +291,7 @@ class _OrderSoundSettingsSectionState
         );
       }
     } catch (error) {
-      if (mounted) _showMessage('Gagal mengunggah audio: $error', true);
+      if (mounted) _showMessage('Gagal mengunggah audio: ${friendlyErrorMessage(error)}', true);
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -304,7 +305,7 @@ class _OrderSoundSettingsSectionState
       await service.previewSound(_settings.orderSoundUrl);
       if (mounted) _showMessage('Tes suara berhasil dijalankan.');
     } catch (error) {
-      if (mounted) _showMessage('Gagal memutar suara: $error', true);
+      if (mounted) _showMessage('Gagal memutar suara: ${friendlyErrorMessage(error)}', true);
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -351,7 +352,7 @@ class _OrderSoundSettingsSectionState
                 'File lama berada di luar bucket notification-sounds.';
           }
         } catch (error) {
-          cleanupWarning = 'File lama gagal dihapus: $error';
+          cleanupWarning = 'File lama gagal dihapus: ${friendlyErrorMessage(error)}';
         }
       }
       if (mounted) {
@@ -363,7 +364,7 @@ class _OrderSoundSettingsSectionState
         );
       }
     } catch (error) {
-      if (mounted) _showMessage('Gagal mereset suara: $error', true);
+      if (mounted) _showMessage('Gagal mereset suara: ${friendlyErrorMessage(error)}', true);
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }

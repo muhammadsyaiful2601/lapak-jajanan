@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/data/services/supabase_service.dart';
 import 'package:lapak_jajanan/features/owner/owner_analytics.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 class OwnerAnalyticsState {
   const OwnerAnalyticsState({
@@ -62,7 +63,7 @@ class OwnerAnalyticsController extends Notifier<OwnerAnalyticsState> {
         clearLoadError: true,
       );
     } catch (error) {
-      state = state.copyWith(isLoading: false, loadError: '$error');
+      state = state.copyWith(isLoading: false, loadError: friendlyErrorMessage(error));
     }
   }
 }

@@ -3,19 +3,35 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Tampilkan dialog pembaruan aplikasi.
-Future<void> showAppUpdateDialog(BuildContext context, AppUpdateInfo info) {
+Future<void> showAppUpdateDialog(
+  BuildContext context,
+  AppUpdateInfo info, {
+  VoidCallback? onDismissed,
+  VoidCallback? onUpdate,
+}) {
   return showDialog<void>(
     context: context,
     useRootNavigator: true,
     barrierDismissible: !info.release.isForceUpdate,
-    builder: (dialogContext) => AppUpdateDialog(info: info),
+    builder: (dialogContext) => AppUpdateDialog(
+      info: info,
+      onDismissed: onDismissed,
+      onUpdate: onUpdate,
+    ),
   );
 }
 
 class AppUpdateDialog extends StatefulWidget {
-  const AppUpdateDialog({super.key, required this.info});
+  const AppUpdateDialog({
+    super.key,
+    required this.info,
+    this.onDismissed,
+    this.onUpdate,
+  });
 
   final AppUpdateInfo info;
+  final VoidCallback? onDismissed;
+  final VoidCallback? onUpdate;
 
   @override
   State<AppUpdateDialog> createState() => _AppUpdateDialogState();
@@ -23,6 +39,7 @@ class AppUpdateDialog extends StatefulWidget {
 
 class _AppUpdateDialogState extends State<AppUpdateDialog> {
   bool _launching = false;
+  bool _updating = false;
   String? _error;
 
   Future<void> _openDownload() async {
@@ -43,6 +60,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
 
     setState(() {
       _launching = true;
+      _updating = true;
       _error = null;
     });
 
@@ -51,10 +69,12 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       if (!mounted) return;
       if (!opened) {
         setState(() {
+          _updating = false;
           _error = 'Tidak dapat membuka tautan unduhan. Coba lagi nanti.';
         });
         return;
       }
+      widget.onUpdate?.call();
       // Dialog force update tetap terbuka agar aplikasi lama tidak bisa
       // dipakai sebelum pengguna memasang versi baru.
       if (!widget.info.release.isForceUpdate) {
@@ -63,6 +83,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
+        _updating = false;
         _error = 'Tidak dapat membuka tautan unduhan. Coba lagi nanti.';
       });
     } finally {
@@ -82,6 +103,9 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
 
     return PopScope(
       canPop: !forceUpdate,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && !_updating) widget.onDismissed?.call();
+      },
       child: Dialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),

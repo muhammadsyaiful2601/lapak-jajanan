@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react'
 import type { CatalogMenu } from '../../data/catalogMenu'
 import { formatRupiah } from '../../lib/supabase'
+import { MenuFallbackIcon } from './MenuFallbackIcon'
 
 interface MenuCardProps {
   menu: CatalogMenu
@@ -17,11 +18,15 @@ export function MenuCard({ menu, onSelect }: MenuCardProps) {
         disabled={!menu.is_available}
         aria-label={`Lihat detail ${menu.name}`}
       >
-        <div className={`menu-photo tone-${menu.tone}`}>
+        <div
+          className={`menu-photo${menu.image_url ? '' : ' fallback'} tone-${menu.tone}`}
+        >
           {menu.image_url ? (
             <img className="menu-photo-img" src={menu.image_url} alt={menu.name} />
           ) : (
-            <span className="menu-photo-emoji" aria-hidden="true">{menu.emoji}</span>
+            <span className="menu-photo-fallback" aria-hidden="true">
+              <MenuFallbackIcon name={menu.name} />
+            </span>
           )}
           {menu.badge && (
             <span className={menu.is_available ? 'menu-badge' : 'menu-badge danger'}>

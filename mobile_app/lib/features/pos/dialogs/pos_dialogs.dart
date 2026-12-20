@@ -8,6 +8,7 @@ import '../models/pos_models.dart';
 import '../models/pos_transaction.dart';
 import '../services/receipt_pdf_service.dart';
 import '../widgets/pos_shared.dart';
+import '../../../utils/error_message_helper.dart';
 
 class PosCustomizeDialog extends StatefulWidget {
   final PosMenuItem item;
@@ -660,7 +661,7 @@ class PosReceiptDialog extends StatelessWidget {
         ..clearSnackBars()
         ..showSnackBar(
           SnackBar(
-            content: Text('Gagal menyiapkan struk thermal: $error'),
+            content: Text('Gagal menyiapkan struk thermal: ${friendlyErrorMessage(error)}'),
             backgroundColor: PosAppColors.error,
             behavior: SnackBarBehavior.floating,
           ),

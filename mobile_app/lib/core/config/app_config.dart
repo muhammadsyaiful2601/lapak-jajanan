@@ -22,6 +22,24 @@ class AppConfig {
   static const String _definedAnonKey = String.fromEnvironment(
     'SUPABASE_ANON_KEY',
   );
+  static const String _definedGithubRepository = String.fromEnvironment(
+    'GITHUB_REPO',
+  );
+
+  /// Repository GitHub yang memegang rilis APK.
+  ///
+  /// Format: `owner/repository`. Bila kosong, default ke repository
+  /// resmi aplikasi ini. Aplikasi membaca lewat GitHub API tanpa token,
+  /// jadi repository sebaiknya publik (atau gunakan token server-side).
+  static const String defaultGithubRepository =
+      'muhammadsyaiful2601/lapak-jajanan';
+
+  static String get githubRepository {
+    final configured = _definedGithubRepository.isNotEmpty
+        ? _definedGithubRepository
+        : _envValue('GITHUB_REPO');
+    return configured.isNotEmpty ? configured : defaultGithubRepository;
+  }
 
   static String get supabaseUrl => _definedSupabaseUrl.isNotEmpty
       ? _definedSupabaseUrl

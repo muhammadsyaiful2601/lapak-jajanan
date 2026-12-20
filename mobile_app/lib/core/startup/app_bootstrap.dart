@@ -6,6 +6,7 @@ import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/core/router/app_router.dart';
 import 'package:lapak_jajanan/core/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 class AppBootstrap extends StatefulWidget {
   const AppBootstrap({super.key});
@@ -133,7 +134,7 @@ class _StartupErrorApp extends StatelessWidget {
                       ),
                       const SizedBox(height: 16),
                       SelectableText(
-                        error.toString(),
+                        friendlyErrorMessage(error),
                         style: theme.textTheme.bodySmall,
                       ),
                     ],
