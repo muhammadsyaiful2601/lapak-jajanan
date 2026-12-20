@@ -63,6 +63,47 @@ WHERE location.id = ranked.id;
 ALTER TABLE locations ALTER COLUMN slug SET NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_locations_slug_unique ON locations(slug);
 
+-- Slug otomatis untuk insert lokasi baru dari aplikasi (admin/owner).
+CREATE OR REPLACE FUNCTION public.generate_location_slug()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  base_slug text;
+  candidate text;
+  suffix int := 2;
+BEGIN
+  IF NEW.slug IS NULL OR btrim(NEW.slug) = '' THEN
+    base_slug := lower(btrim(coalesce(NEW.name, 'lokasi')));
+    base_slug := regexp_replace(base_slug, '[^a-z0-9]+', '-', 'g');
+    base_slug := regexp_replace(base_slug, '(^-+|-+$)', '', 'g');
+    IF base_slug = '' THEN
+      base_slug := 'lokasi';
+    END IF;
+
+    candidate := base_slug;
+    WHILE EXISTS (
+      SELECT 1 FROM public.locations l
+      WHERE l.slug = candidate
+        AND (TG_OP = 'INSERT' OR l.id <> NEW.id)
+    ) LOOP
+      candidate := base_slug || '-' || suffix::text;
+      suffix := suffix + 1;
+    END LOOP;
+
+    NEW.slug := candidate;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_locations_generate_slug ON public.locations;
+CREATE TRIGGER trg_locations_generate_slug
+  BEFORE INSERT OR UPDATE OF name, slug ON public.locations
+  FOR EACH ROW
+  EXECUTE FUNCTION public.generate_location_slug();
+
 -- 2. Kategori Menu
 CREATE TABLE IF NOT EXISTS categories (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -316,6 +357,9 @@ DROP POLICY IF EXISTS "owner_read_orders" ON orders;
 DROP POLICY IF EXISTS "owner_read_order_items" ON order_items;
 DROP POLICY IF EXISTS "public_read_active_app_versions" ON app_versions;
 DROP POLICY IF EXISTS "admin_manage_app_versions" ON app_versions;
+DROP POLICY IF EXISTS "owner_manage_locations" ON locations;
+DROP POLICY IF EXISTS "owner_manage_shipping_rates" ON shipping_rates;
+DROP POLICY IF EXISTS "owner_manage_ojek" ON ojek_drivers;
 
 -- Data yang memang diperlukan untuk menampilkan katalog publik.
 -- Menu & topping dibaca lengkap (termasuk yang habis) agar pelanggan melihat
@@ -378,6 +422,19 @@ CREATE POLICY "owner_read_orders"
 CREATE POLICY "owner_read_order_items"
   ON order_items FOR SELECT TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
+-- Owner dapat mengelola lokasi, tarif ongkir, dan ojek (paritas dengan admin).
+CREATE POLICY "owner_manage_locations"
+  ON locations FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
+CREATE POLICY "owner_manage_shipping_rates"
+  ON shipping_rates FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
+CREATE POLICY "owner_manage_ojek"
+  ON ojek_drivers FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
 
 -- Realtime untuk aplikasi internal. RLS tetap membatasi baris yang diterima.
 DO $$
