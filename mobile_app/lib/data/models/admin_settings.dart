@@ -155,26 +155,28 @@ class OjekDriverSetting {
   final bool isBusy;
 
   Map<String, dynamic> toMap() => <String, dynamic>{
-        'name': name,
-        'whatsapp_number': whatsappNumber,
-        'vehicle_plate': vehiclePlate,
-        'is_online': isOnline,
-        'is_busy': isBusy,
-      };
+    'name': name,
+    'whatsapp_number': whatsappNumber,
+    'vehicle_plate': vehiclePlate,
+    'is_online': isOnline,
+    'is_busy': isBusy,
+  };
 
   OjekDriverSetting copyWith({bool? isOnline}) => OjekDriverSetting(
-        id: id,
-        name: name,
-        whatsappNumber: whatsappNumber,
-        vehiclePlate: vehiclePlate,
-        isOnline: isOnline ?? this.isOnline,
-        isBusy: isBusy,
-      );
+    id: id,
+    name: name,
+    whatsappNumber: whatsappNumber,
+    vehiclePlate: vehiclePlate,
+    isOnline: isOnline ?? this.isOnline,
+    isBusy: isBusy,
+  );
 
   /// Ketersediaan untuk penugasan: Offline / Siap antar / Sibuk.
   OjekAvailability get availability =>
       computeOjekAvailability(isOnline: isOnline, isBusy: isBusy);
 
-  /// Tautan chat WhatsApp langsung ke ojek langganan.
-  Uri get waLink => Uri.parse('https://wa.me/$whatsappNumber');
+  /// Tautan WhatsApp dengan pesan draf; pengiriman tetap dilakukan manual.
+  Uri get waLink => Uri.https('wa.me', '/$whatsappNumber', {
+    'text': 'Halo $name, admin Lapak Jajanan ingin menghubungi Anda.',
+  });
 }

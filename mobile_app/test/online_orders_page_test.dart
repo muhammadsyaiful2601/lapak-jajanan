@@ -7,6 +7,29 @@ import 'package:lapak_jajanan/features/admin/orders_page.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('unconfigured page does not present demo orders as real data', (
+    tester,
+  ) async {
+    _setLargeViewport(tester);
+    await tester.pumpWidget(const MaterialApp(home: OrdersPage()));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Supabase belum dikonfigurasi. Data pesanan tidak dimuat.'),
+      findsOneWidget,
+    );
+    expect(find.text('Tidak ada pesanan yang cocok.'), findsNothing);
+    expect(find.text('#KD-5089'), findsNothing);
+    expect(find.text('#KD-5091'), findsNothing);
+    expect(find.text('Coba lagi'), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('order-refresh')))
+          .onPressed,
+      isNull,
+    );
+  });
+
   testWidgets('remote loader shows loading then actual Supabase order', (
     tester,
   ) async {
@@ -82,6 +105,7 @@ void main() {
         home: OrdersPage(
           loadOrders: () async => [_remoteOrder()],
           loadDrivers: () async => _driverChoices(),
+          startDriverAssignment: _successfulStart,
         ),
       ),
     );
@@ -111,12 +135,19 @@ void main() {
     expect(find.text('Ojek Offline • 6289876543210'), findsNothing);
     expect(find.text('Ojek Sibuk • 6289876543210'), findsNothing);
 
-    await tester.tap(find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD'));
+    await tester.tap(
+      find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD').last,
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Nama Ojek'), findsOneWidget);
     expect(find.text('Ojek Tersedia'), findsWidgets);
-    expect(find.text('Pilihan belum disimpan ke pesanan.'), findsOneWidget);
+    expect(
+      find.text(
+        'Penugasan tersimpan di Supabase. Kirim pesan WhatsApp secara manual.',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Status: Menunggu Respons'), findsOneWidget);
     expect(find.byKey(const Key('order-driver-accept')), findsOneWidget);
     expect(find.byKey(const Key('order-driver-reject')), findsOneWidget);
@@ -136,6 +167,7 @@ void main() {
             _remoteOrder(latitude: -6.2241, longitude: 106.8095),
           ],
           loadDrivers: () async => _driverChoices(),
+          startDriverAssignment: _successfulStart,
         ),
       ),
     );
@@ -145,7 +177,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('order-driver-select')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD'));
+    await tester.tap(
+      find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD').last,
+    );
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('order-open-maps')), findsOneWidget);
@@ -153,7 +187,7 @@ void main() {
   });
 
   testWidgets(
-    'driver response acceptance is local and prevents double assignment',
+    'driver response acceptance is persisted before showing success',
     (tester) async {
       _setLargeViewport(tester);
       final drivers = _driverChoices();
@@ -162,6 +196,8 @@ void main() {
           home: OrdersPage(
             loadOrders: () async => [_remoteOrder()],
             loadDrivers: () async => drivers,
+            startDriverAssignment: _successfulStart,
+            respondDriverAssignment: _successfulResponse,
           ),
         ),
       );
@@ -171,7 +207,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('order-driver-select')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD'));
+      await tester.tap(
+        find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD').last,
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('order-driver-accept')));
@@ -187,7 +225,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text('Status: TERIMA dicatat lokal — belum disimpan ke Supabase.'),
+        find.text('Status: TERIMA tersimpan di Supabase.'),
         findsOneWidget,
       );
       expect(find.byKey(const Key('order-driver-accept')), findsNothing);
@@ -204,6 +242,62 @@ void main() {
     },
   );
 
+  testWidgets('failed assignment keeps success UI hidden and reuses its key', (
+    tester,
+  ) async {
+    _setLargeViewport(tester);
+    var attempts = 0;
+    final idempotencyKeys = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => [_remoteOrder()],
+          loadDrivers: () async => _driverChoices(),
+          startDriverAssignment: (orderId, driverId, idempotencyKey) async {
+            idempotencyKeys.add(idempotencyKey);
+            attempts++;
+            if (attempts == 1) throw StateError('RPC gagal');
+            return _successfulStart(orderId, driverId, idempotencyKey);
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('order-detail-#TKT-101')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('order-driver-select')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD'));
+    await tester.pumpAndSettle();
+
+    const savedMessage =
+        'Penugasan tersimpan di Supabase. Kirim pesan WhatsApp secara manual.';
+    expect(find.text(savedMessage), findsNothing);
+    expect(find.text('Status: Menunggu Respons'), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const Key('order-open-driver-whatsapp')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(find.textContaining('Penugasan gagal:'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('order-driver-select')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD').last,
+    );
+    await tester.pumpAndSettle();
+
+    expect(idempotencyKeys, hasLength(2));
+    expect(idempotencyKeys.first, idempotencyKeys.last);
+    expect(find.text('Status: Menunggu Respons'), findsOneWidget);
+    expect(find.text(savedMessage), findsOneWidget);
+  });
+
   testWidgets('driver rejection allows selecting a replacement', (
     tester,
   ) async {
@@ -214,6 +308,8 @@ void main() {
         home: OrdersPage(
           loadOrders: () async => [_remoteOrder()],
           loadDrivers: () async => drivers,
+          startDriverAssignment: _successfulStart,
+          respondDriverAssignment: _successfulResponse,
         ),
       ),
     );
@@ -233,7 +329,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Status: TOLAK dicatat lokal — pilih ojek pengganti.'),
+      find.text('Status: TOLAK tersimpan — pilih ojek pengganti.'),
       findsOneWidget,
     );
     expect(find.byKey(const Key('order-driver-accept')), findsNothing);
@@ -252,6 +348,49 @@ void main() {
     expect(find.text('Status: Menunggu Respons'), findsOneWidget);
     expect(find.byKey(const Key('order-driver-accept')), findsOneWidget);
     expect(find.byKey(const Key('order-driver-reject')), findsOneWidget);
+  });
+
+  testWidgets('driver cancellation requires and records RPC success', (
+    tester,
+  ) async {
+    _setLargeViewport(tester);
+    String? cancelledAssignmentId;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => [_remoteOrder()],
+          loadDrivers: () async => _driverChoices(),
+          startDriverAssignment: _successfulStart,
+          cancelDriverAssignment:
+              (orderId, assignmentId, idempotencyKey) async {
+                cancelledAssignmentId = assignmentId;
+                return {'success': true, 'status': 'CANCELLED'};
+              },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('order-detail-#TKT-101')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('order-driver-select')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.text('Ojek Tersedia • 6281234567890 • AB 1234 CD').last,
+    );
+    await tester.pumpAndSettle();
+    final cancelButton = find.byKey(const Key('order-driver-cancel'));
+    await tester.ensureVisible(cancelButton);
+    await tester.tap(cancelButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-cancel-driver-assignment')));
+    await tester.pumpAndSettle();
+
+    expect(cancelledAssignmentId, '30000000-0000-4000-8000-000000000001');
+    expect(
+      find.text('Status: Assignment dibatalkan di Supabase.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('order-driver-cancel')), findsNothing);
   });
 
   testWidgets('pickup detail does not show ojek selection', (tester) async {
@@ -318,7 +457,14 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: OrdersPage()));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => _demoOrdersWithIds(),
+          loadDrivers: () async => const [],
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Pesanan Pelanggan Online'), findsOneWidget);
@@ -356,7 +502,14 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: OrdersPage()));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => _demoOrdersWithIds(),
+          loadDrivers: () async => const [],
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(
@@ -377,9 +530,26 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: OrdersPage()));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => _demoOrdersWithIds(),
+          loadDrivers: () async => const [],
+          transitionOrderStatus: _successfulTransition,
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
+    final completedMetric = find.byKey(const Key('order-metric-3'));
+    int completedMetricValue() => tester
+        .widgetList<Text>(
+          find.descendant(of: completedMetric, matching: find.byType(Text)),
+        )
+        .map((text) => int.tryParse(text.data ?? ''))
+        .whereType<int>()
+        .single;
+    final initialCompletedCount = completedMetricValue();
     await tester.tap(find.byKey(const Key('order-detail-#KD-5091')));
     await tester.pumpAndSettle();
     expect(find.text('Pesanan #KD-5091'), findsOneWidget);
@@ -419,13 +589,7 @@ void main() {
       tester.widget<Text>(find.byKey(const Key('order-step-time-3'))).data,
       matches(RegExp(r'^\d{2}:\d{2}$')),
     );
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('order-metric-3')),
-        matching: find.text('3'),
-      ),
-      findsOneWidget,
-    );
+    expect(completedMetricValue(), initialCompletedCount + 1);
     expect(tester.takeException(), isNull);
   });
 
@@ -435,7 +599,15 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: OrdersPage()));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => _demoOrdersWithIds(),
+          loadDrivers: () async => const [],
+          transitionOrderStatus: _successfulTransition,
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('order-detail-#KD-5091')));
     await tester.pumpAndSettle();
@@ -476,6 +648,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('failed status RPC does not update the order locally', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => _demoOrdersWithIds(),
+          loadDrivers: () async => const [],
+          transitionOrderStatus:
+              (orderId, status, rejectionReason, idempotencyKey) async {
+                throw StateError('RPC gagal');
+              },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('order-detail-#KD-5091')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('order-action-diproses')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-order-transition')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Menunggu Konfirmasi · 2'), findsOneWidget);
+    expect(find.text('Diproses · 2'), findsOneWidget);
+    expect(
+      find.textContaining('Perubahan status gagal disimpan:'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('drawer confirms kitchen slip printing with a snackbar', (
     tester,
   ) async {
@@ -484,7 +692,14 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: OrdersPage()));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersPage(
+          loadOrders: () async => _demoOrdersWithIds(),
+          loadDrivers: () async => const [],
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('order-detail-#KD-5091')));
     await tester.pumpAndSettle();
@@ -521,6 +736,7 @@ OnlineOrder _remoteOrder({
   double? latitude,
   double? longitude,
 }) => OnlineOrder(
+  id: '10000000-0000-4000-8000-000000000001',
   orderNumber: '#TKT-101',
   customerName: 'Pelanggan Supabase',
   whatsappNumber: '6281234567890',
@@ -551,21 +767,64 @@ OnlineOrder _remoteOrder({
   ),
 );
 
+List<OnlineOrder> _demoOrdersWithIds() {
+  final orders = createDemoOnlineOrders();
+  return [
+    for (var index = 0; index < orders.length; index++)
+      orders[index].copyWith(
+        id: '10000000-0000-4000-8000-${index.toString().padLeft(12, '0')}',
+      ),
+  ];
+}
+
 List<OjekDriverSetting> _driverChoices() => [
   _driver(
-    id: 'available',
+    id: '20000000-0000-4000-8000-000000000001',
     name: 'Ojek Tersedia',
     whatsappNumber: '6281234567890',
     vehiclePlate: 'AB 1234 CD',
   ),
   _driver(
-    id: 'replacement',
+    id: '20000000-0000-4000-8000-000000000002',
     name: 'Ojek Pengganti',
     whatsappNumber: '6281111111111',
   ),
-  _driver(id: 'offline', name: 'Ojek Offline', isOnline: false, isBusy: false),
-  _driver(id: 'busy', name: 'Ojek Sibuk', isOnline: true, isBusy: true),
+  _driver(
+    id: '20000000-0000-4000-8000-000000000003',
+    name: 'Ojek Offline',
+    isOnline: false,
+    isBusy: false,
+  ),
+  _driver(
+    id: '20000000-0000-4000-8000-000000000004',
+    name: 'Ojek Sibuk',
+    isOnline: true,
+    isBusy: true,
+  ),
 ];
+
+Future<Map<String, dynamic>> _successfulStart(
+  String orderId,
+  String driverId,
+  String idempotencyKey,
+) async => {
+  'success': true,
+  'assignment_id': '30000000-0000-4000-8000-000000000001',
+};
+
+Future<Map<String, dynamic>> _successfulResponse(
+  String orderId,
+  String driverId,
+  String response,
+  String idempotencyKey,
+) async => {'success': true, 'status': response};
+
+Future<Map<String, dynamic>> _successfulTransition(
+  String orderId,
+  String status,
+  String? rejectionReason,
+  String idempotencyKey,
+) async => {'success': true, 'order_status': status};
 
 OjekDriverSetting _driver({
   required String id,

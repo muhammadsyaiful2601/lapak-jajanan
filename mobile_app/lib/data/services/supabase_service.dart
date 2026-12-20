@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lapak_jajanan/core/auth/admin_auth.dart';
@@ -22,11 +23,88 @@ final supabaseServiceProvider = Provider<SupabaseService>((ref) {
   return SupabaseService(ref.watch(supabaseClientProvider));
 });
 
+String newSupabaseIdempotencyKey(String scope) {
+  final random = Random.secure().nextInt(1 << 32).toRadixString(16);
+  return '$scope-${DateTime.now().microsecondsSinceEpoch}-$random';
+}
+
 /// Helper untuk modul minggu berikutnya (pesanan realtime, laporan, dll).
 class SupabaseService {
   const SupabaseService(this._client);
 
   final SupabaseClient _client;
+
+  Future<Map<String, dynamic>> startDriverAssignment({
+    required String orderId,
+    required String driverId,
+    required String idempotencyKey,
+  }) async {
+    await _requireAdmin();
+    final response = await _client.rpc(
+      'start_driver_assignment',
+      params: {
+        'p_order_id': orderId,
+        'p_driver_id': driverId,
+        'p_idempotency_key': idempotencyKey,
+      },
+    );
+    return _rpcMap(response);
+  }
+
+  Future<Map<String, dynamic>> respondDriverAssignment({
+    required String orderId,
+    required String driverId,
+    required String response,
+    required String idempotencyKey,
+  }) async {
+    await _requireAdmin();
+    final rpcResponse = await _client.rpc(
+      'respond_driver_assignment',
+      params: {
+        'p_order_id': orderId,
+        'p_driver_id': driverId,
+        'p_response': response,
+        'p_idempotency_key': idempotencyKey,
+      },
+    );
+    return _rpcMap(rpcResponse);
+  }
+
+  Future<Map<String, dynamic>> cancelDriverAssignment({
+    required String orderId,
+    String? assignmentId,
+    required String idempotencyKey,
+  }) async {
+    await _requireAdmin();
+    final response = await _client.rpc(
+      'cancel_driver_assignment',
+      params: {
+        'p_order_id': orderId,
+        'p_assignment_id': assignmentId,
+        'p_idempotency_key': idempotencyKey,
+      },
+    );
+    return _rpcMap(response);
+  }
+
+  Future<Map<String, dynamic>> transitionOrderStatus({
+    required String orderId,
+    required String nextStatus,
+    String? rejectionReason,
+    required String idempotencyKey,
+  }) async {
+    await _requireAdmin();
+    final response = await _client.rpc(
+      'transition_order_status',
+      params: {
+        'p_order_id': orderId,
+        'p_next_status': nextStatus,
+        'p_rejection_reason': rejectionReason,
+        'p_idempotency_key': idempotencyKey,
+      },
+    );
+    return _rpcMap(response);
+  }
 
   /// Stream pesanan untuk halaman admin (FR-A06, FR-P08).
   Stream<List<Map<String, dynamic>>> watchOrders() {
@@ -73,7 +151,7 @@ class SupabaseService {
     await _requireAdmin();
     final response = await _client
         .from('orders')
-        .select('*, order_items(*)')
+        .select('*, order_items(*), driver_assignments(*)')
         .eq('order_source', 'WEB_QR')
         .order('created_at', ascending: false);
     return List<Map<String, dynamic>>.from(response);
@@ -216,7 +294,7 @@ class SupabaseService {
     if (session == null ||
         session.isExpired ||
         !hasAdminRole(session.user.appMetadata)) {
-      throw StateError('Sesi admin diperlukan untuk mengelola data ojek.');
+      throw StateError('Sesi admin diperlukan untuk mengakses data admin.');
     }
   }
 
@@ -295,6 +373,27 @@ class SupabaseService {
         'Nomor WhatsApp $whatsappNumber sudah digunakan oleh ojek lain.',
       );
     }
+  }
+
+  Map<String, dynamic> _rpcMap(dynamic response) {
+    if (response is Map<String, dynamic>) {
+      if (response['success'] != true) {
+        throw StateError(
+          response['message']?.toString() ?? 'Operasi database gagal.',
+        );
+      }
+      return response;
+    }
+    if (response is List && response.isNotEmpty && response.first is Map) {
+      final map = Map<String, dynamic>.from(response.first as Map);
+      if (map['success'] != true) {
+        throw StateError(
+          map['message']?.toString() ?? 'Operasi database gagal.',
+        );
+      }
+      return map;
+    }
+    throw StateError('Respons Supabase RPC tidak valid.');
   }
 
   String? _databaseErrorCode(PostgrestException error) {

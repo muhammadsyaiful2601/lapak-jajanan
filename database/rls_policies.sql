@@ -14,6 +14,8 @@ ALTER TABLE menus          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE menu_toppings  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE shipping_rates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ojek_drivers   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE driver_assignments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE order_status_idempotency ENABLE ROW LEVEL SECURITY;
 ALTER TABLE orders         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE order_items    ENABLE ROW LEVEL SECURITY;
 
@@ -21,7 +23,7 @@ ALTER TABLE order_items    ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 REVOKE ALL ON TABLE
   locations, categories, menus, menu_toppings, shipping_rates, ojek_drivers,
-  orders, order_items
+  orders, order_items, driver_assignments, order_status_idempotency
 FROM anon, authenticated;
 
 GRANT SELECT ON TABLE
@@ -29,9 +31,14 @@ GRANT SELECT ON TABLE
 TO anon;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
-  locations, categories, menus, menu_toppings, shipping_rates, ojek_drivers,
-  orders, order_items
+  locations, categories, menus, menu_toppings, shipping_rates
 TO authenticated;
+GRANT SELECT, INSERT, DELETE ON TABLE
+  ojek_drivers, orders, order_items
+TO authenticated;
+GRANT UPDATE (name, whatsapp_number, vehicle_plate, is_online)
+  ON TABLE ojek_drivers TO authenticated;
+GRANT SELECT ON TABLE driver_assignments TO authenticated;
 
 -- Bersihkan kebijakan prototype lama sebelum memasang policy yang ketat.
 DROP POLICY IF EXISTS "public_read_locations" ON locations;
@@ -58,6 +65,8 @@ DROP POLICY IF EXISTS "admin_manage_shipping_rates" ON shipping_rates;
 DROP POLICY IF EXISTS "admin_manage_ojek" ON ojek_drivers;
 DROP POLICY IF EXISTS "admin_manage_orders" ON orders;
 DROP POLICY IF EXISTS "admin_manage_order_items" ON order_items;
+DROP POLICY IF EXISTS "admin_manage_driver_assignments" ON driver_assignments;
+DROP POLICY IF EXISTS "owner_read_driver_assignments" ON driver_assignments;
 DROP POLICY IF EXISTS "owner_read_orders" ON orders;
 DROP POLICY IF EXISTS "owner_read_order_items" ON order_items;
 
@@ -98,12 +107,20 @@ CREATE POLICY "admin_manage_ojek"
   ON ojek_drivers FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
   WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+CREATE POLICY "owner_manage_ojek"
+  ON ojek_drivers FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
 CREATE POLICY "admin_manage_orders"
   ON orders FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
   WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
 CREATE POLICY "admin_manage_order_items"
   ON order_items FOR ALL TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
+  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+CREATE POLICY "admin_manage_driver_assignments"
+  ON driver_assignments FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
   WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
 
@@ -113,6 +130,9 @@ CREATE POLICY "owner_read_orders"
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
 CREATE POLICY "owner_read_order_items"
   ON order_items FOR SELECT TO authenticated
+  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
+CREATE POLICY "owner_read_driver_assignments"
+  ON driver_assignments FOR SELECT TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
 
 -- Realtime untuk aplikasi internal. RLS tetap membatasi baris yang diterima.
@@ -143,5 +163,11 @@ END $$;
 DO $$
 BEGIN
   ALTER PUBLICATION supabase_realtime ADD TABLE ojek_drivers;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE driver_assignments;
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;

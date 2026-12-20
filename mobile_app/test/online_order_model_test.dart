@@ -159,6 +159,36 @@ void main() {
     expect(order.timestamps.confirmedAt?.toUtc().hour, 10);
   });
 
+  test('pending driver assignment restores its driver on reload', () {
+    final order = OnlineOrder.fromMap({
+      'id': '10000000-0000-4000-8000-000000000001',
+      'ticket_code': 'TKT-102',
+      'customer_name': 'Pelanggan Supabase',
+      'order_type': 'DELIVERY',
+      'delivery_address': 'Jl. Contoh No. 12',
+      'subtotal_amount': 47000,
+      'shipping_fee': 10000,
+      'pb1_amount': 4700,
+      'total_amount': 61700,
+      'payment_method': 'QRIS',
+      'payment_status': 'PAID',
+      'order_status': 'DIPROSES',
+      'created_at': '2026-12-17T10:00:00Z',
+      'order_items': const [],
+      'driver_assignments': [
+        {
+          'id': '30000000-0000-4000-8000-000000000001',
+          'driver_id': '20000000-0000-4000-8000-000000000001',
+          'status': 'PENDING',
+        },
+      ],
+    });
+
+    expect(order.assignedAssignmentId, '30000000-0000-4000-8000-000000000001');
+    expect(order.assignedDriverId, '20000000-0000-4000-8000-000000000001');
+    expect(order.assignedAssignmentStatus, 'PENDING');
+  });
+
   test('time helpers format WIB and relative durations', () {
     final now = DateTime.utc(2026, 12, 8, 10);
 

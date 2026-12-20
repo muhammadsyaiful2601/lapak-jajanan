@@ -28,35 +28,53 @@ void main() {
     );
   });
 
-  test('fetchAdminOrders queries WEB_QR rows with order items', () async {
-    final client = await _clientWithSession(
-      role: 'admin',
-      expiresAt: _futureUnixTimestamp(),
-      httpClient: MockClient((request) async {
-        expect(request.method, 'GET');
-        expect(request.url.queryParameters['select'], '*,order_items(*)');
-        expect(request.url.queryParameters['order_source'], 'eq.WEB_QR');
-        expect(
-          request.url.queryParameters['order'],
-          'created_at.desc.nullslast',
-        );
-        return _jsonResponse(request, [
-          {
-            'ticket_code': 'TKT-101',
-            'order_items': [
-              {'menu_name': 'Pentol Kuah', 'quantity': 2, 'unit_price': 20000},
-            ],
-          },
-        ], 200);
-      }),
-    );
+  test(
+    'fetchAdminOrders queries WEB_QR rows with items and assignments',
+    () async {
+      final client = await _clientWithSession(
+        role: 'admin',
+        expiresAt: _futureUnixTimestamp(),
+        httpClient: MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(
+            request.url.queryParameters['select'],
+            '*,order_items(*),driver_assignments(*)',
+          );
+          expect(request.url.queryParameters['order_source'], 'eq.WEB_QR');
+          expect(
+            request.url.queryParameters['order'],
+            'created_at.desc.nullslast',
+          );
+          return _jsonResponse(request, [
+            {
+              'ticket_code': 'TKT-101',
+              'order_items': [
+                {
+                  'menu_name': 'Pentol Kuah',
+                  'quantity': 2,
+                  'unit_price': 20000,
+                },
+              ],
+              'driver_assignments': [
+                {
+                  'id': '30000000-0000-4000-8000-000000000001',
+                  'driver_id': '20000000-0000-4000-8000-000000000001',
+                  'status': 'PENDING',
+                },
+              ],
+            },
+          ], 200);
+        }),
+      );
 
-    final rows = await SupabaseService(client).fetchAdminOrders();
+      final rows = await SupabaseService(client).fetchAdminOrders();
 
-    expect(rows, hasLength(1));
-    expect(rows.single['ticket_code'], 'TKT-101');
-    expect(rows.single['order_items'], hasLength(1));
-  });
+      expect(rows, hasLength(1));
+      expect(rows.single['ticket_code'], 'TKT-101');
+      expect(rows.single['order_items'], hasLength(1));
+      expect(rows.single['driver_assignments'], hasLength(1));
+    },
+  );
 }
 
 const _jsonHeaders = {'content-type': 'application/json'};

@@ -137,6 +137,7 @@ class OnlineOrderItem {
 
 class OnlineOrder {
   const OnlineOrder({
+    this.id,
     required this.orderNumber,
     required this.customerName,
     required this.whatsappNumber,
@@ -151,6 +152,8 @@ class OnlineOrder {
     this.pb1Amount,
     this.totalAmount,
     this.assignedDriverId,
+    this.assignedAssignmentId,
+    this.assignedAssignmentStatus,
     this.deliveryLatitude,
     this.deliveryLongitude,
     this.address,
@@ -161,6 +164,7 @@ class OnlineOrder {
   }) : assert(subtotalMenu >= 0),
        assert(deliveryFee >= 0);
 
+  final String? id;
   final String orderNumber;
   final String customerName;
   final String whatsappNumber;
@@ -176,6 +180,8 @@ class OnlineOrder {
   final int? pb1Amount;
   final int? totalAmount;
   final String? assignedDriverId;
+  final String? assignedAssignmentId;
+  final String? assignedAssignmentStatus;
   final double? deliveryLatitude;
   final double? deliveryLongitude;
   final OnlinePaymentMethod paymentMethod;
@@ -247,6 +253,7 @@ class OnlineOrder {
     }
 
     return OnlineOrder(
+      id: id,
       orderNumber: orderNumber,
       customerName: customerName,
       whatsappNumber: whatsappNumber,
@@ -264,6 +271,8 @@ class OnlineOrder {
       pb1Amount: pb1Amount,
       totalAmount: totalAmount,
       assignedDriverId: assignedDriverId,
+      assignedAssignmentId: assignedAssignmentId,
+      assignedAssignmentStatus: assignedAssignmentStatus,
       deliveryLatitude: deliveryLatitude,
       deliveryLongitude: deliveryLongitude,
       paymentMethod: paymentMethod,
@@ -273,13 +282,76 @@ class OnlineOrder {
     );
   }
 
+  OnlineOrder copyWith({
+    String? id,
+    String? assignedDriverId,
+    String? assignedAssignmentId,
+    String? assignedAssignmentStatus,
+    bool clearAssignedDriver = false,
+    bool clearAssignment = false,
+    OnlineOrderStatus? status,
+    StatusTimestamp? timestamps,
+    String? rejectionReason,
+  }) {
+    return OnlineOrder(
+      id: id ?? this.id,
+      orderNumber: orderNumber,
+      customerName: customerName,
+      whatsappNumber: whatsappNumber,
+      type: type,
+      address: address,
+      driverNote: driverNote,
+      distanceKm: distanceKm,
+      estimatedDeliveryMinutes: estimatedDeliveryMinutes,
+      rejectionReason: rejectionReason ?? this.rejectionReason,
+      items: items,
+      subtotalMenu: subtotalMenu,
+      deliveryFee: deliveryFee,
+      pb1Amount: pb1Amount,
+      totalAmount: totalAmount,
+      assignedDriverId: clearAssignedDriver
+          ? null
+          : (assignedDriverId ?? this.assignedDriverId),
+      assignedAssignmentId: clearAssignment
+          ? null
+          : (assignedAssignmentId ?? this.assignedAssignmentId),
+      assignedAssignmentStatus:
+          assignedAssignmentStatus ?? this.assignedAssignmentStatus,
+      deliveryLatitude: deliveryLatitude,
+      deliveryLongitude: deliveryLongitude,
+      paymentMethod: paymentMethod,
+      paymentStatus: paymentStatus,
+      status: status ?? this.status,
+      timestamps: timestamps ?? this.timestamps,
+    );
+  }
+
   factory OnlineOrder.fromMap(Map<String, dynamic> map) {
     final rawItems = map['order_items'];
     if (rawItems is! List) {
       throw const FormatException('order_items harus berupa daftar.');
     }
 
+    final rawAssignments = map['driver_assignments'];
+    String? assignmentId;
+    String? assignmentStatus;
+    String? assignmentDriverId;
+    if (rawAssignments is List) {
+      for (final rawAssignment in rawAssignments) {
+        if (rawAssignment is Map) {
+          final status = rawAssignment['status'] as String?;
+          if (status == 'PENDING' || status == 'ACCEPTED') {
+            assignmentId = rawAssignment['id'] as String?;
+            assignmentStatus = status;
+            assignmentDriverId = rawAssignment['driver_id'] as String?;
+            break;
+          }
+        }
+      }
+    }
+
     return OnlineOrder(
+      id: map['id'] as String?,
       orderNumber: _orderNumberFromTicket(_requiredString(map, 'ticket_code')),
       customerName: _requiredString(map, 'customer_name'),
       whatsappNumber: map['customer_whatsapp'] as String? ?? '',
@@ -299,7 +371,9 @@ class OnlineOrder {
       deliveryFee: _requiredInt(map, 'shipping_fee'),
       pb1Amount: _requiredInt(map, 'pb1_amount'),
       totalAmount: _requiredInt(map, 'total_amount'),
-      assignedDriverId: map['ojek_id'] as String?,
+      assignedDriverId: map['ojek_id'] as String? ?? assignmentDriverId,
+      assignedAssignmentId: assignmentId,
+      assignedAssignmentStatus: assignmentStatus,
       deliveryLatitude: _optionalDouble(map, 'delivery_lat'),
       deliveryLongitude: _optionalDouble(map, 'delivery_lng'),
       paymentMethod: _parsePaymentMethod(
@@ -315,7 +389,9 @@ class OnlineOrder {
         processedAt: _optionalDateTime(map, 'processed_at'),
         deliveredAt: _optionalDateTime(map, 'delivered_at'),
         completedAt: _optionalDateTime(map, 'completed_at'),
+        rejectedAt: _optionalDateTime(map, 'rejected_at'),
       ),
+      rejectionReason: map['rejection_reason'] as String?,
     );
   }
 }
@@ -400,6 +476,7 @@ OnlineOrderStatus _parseOrderStatus(String value) => switch (value) {
   'DIPROSES' => OnlineOrderStatus.diproses,
   'DIANTAR' => OnlineOrderStatus.diantar,
   'SELESAI' => OnlineOrderStatus.selesai,
+  'DITOLAK' => OnlineOrderStatus.ditolak,
   _ => throw FormatException('order_status tidak didukung: $value'),
 };
 

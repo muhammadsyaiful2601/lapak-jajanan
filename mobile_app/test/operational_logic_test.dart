@@ -334,7 +334,12 @@ void main() {
       });
 
       expect(driver.availability, OjekAvailability.ready);
-      expect(driver.waLink.toString(), 'https://wa.me/6281234567890');
+      expect(driver.waLink.host, 'wa.me');
+      expect(driver.waLink.path, '/6281234567890');
+      expect(
+        driver.waLink.queryParameters['text'],
+        'Halo Pak Budi, admin Lapak Jajanan ingin menghubungi Anda.',
+      );
     });
 
     test('perubahan ojek hanya mengirim kolom yang benar-benar berubah', () {

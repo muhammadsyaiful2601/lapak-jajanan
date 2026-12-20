@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS orders (
   payment_method VARCHAR(20) NOT NULL CHECK (payment_method IN ('CASH', 'QRIS')),
   payment_status VARCHAR(20) DEFAULT 'PENDING' CHECK (payment_status IN ('PENDING', 'PAID')),
   order_status VARCHAR(30) DEFAULT 'MENUNGGU_KONFIRMASI'
-    CHECK (order_status IN ('MENUNGGU_KONFIRMASI', 'DIPROSES', 'DIANTAR', 'SELESAI')),
+    CHECK (order_status IN ('MENUNGGU_KONFIRMASI', 'DIPROSES', 'DIANTAR', 'SELESAI', 'DITOLAK')),
   subtotal_amount NUMERIC(12, 2) NOT NULL CHECK (subtotal_amount >= 0), -- Pendapatan bersih produk & topping
   pb1_amount NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (pb1_amount >= 0),
   total_amount NUMERIC(12, 2) NOT NULL CHECK (total_amount >= 0),      -- subtotal + PB1 + shipping_fee
@@ -117,7 +117,36 @@ CREATE TABLE IF NOT EXISTS orders (
   processed_at TIMESTAMPTZ,
   delivered_at TIMESTAMPTZ,
   completed_at TIMESTAMPTZ,
+  rejected_at TIMESTAMPTZ,
+  rejection_reason TEXT,
   updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS driver_assignments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  driver_id UUID NOT NULL REFERENCES ojek_drivers(id) ON DELETE RESTRICT,
+  status TEXT NOT NULL DEFAULT 'PENDING'
+    CHECK (status IN ('PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED')),
+  start_idempotency_key TEXT,
+  respond_idempotency_key TEXT,
+  respond_response TEXT CHECK (respond_response IN ('ACCEPTED', 'REJECTED')),
+  cancel_idempotency_key TEXT,
+  cancel_requested_assignment_id UUID,
+  rejection_reason TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  responded_at TIMESTAMPTZ,
+  cancelled_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS order_status_idempotency (
+  idempotency_key TEXT PRIMARY KEY,
+  order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  next_status TEXT NOT NULL,
+  rejection_reason TEXT,
+  result JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- Backfill kolom untuk project yang sudah memiliki tabel orders.
@@ -149,6 +178,21 @@ CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_whatsapp ON orders(customer_whatsapp);
 CREATE INDEX IF NOT EXISTS idx_orders_location ON orders(location_id);
 CREATE INDEX IF NOT EXISTS idx_orders_ojek ON orders(ojek_id);
+CREATE INDEX IF NOT EXISTS idx_driver_assignments_order ON driver_assignments(order_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_driver_assignments_driver ON driver_assignments(driver_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_driver_assignments_active_order
+  ON driver_assignments(order_id) WHERE status IN ('PENDING', 'ACCEPTED');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_driver_assignments_active_driver
+  ON driver_assignments(driver_id) WHERE status IN ('PENDING', 'ACCEPTED');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_driver_assignments_start_key
+  ON driver_assignments(start_idempotency_key)
+  WHERE start_idempotency_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_driver_assignments_respond_key
+  ON driver_assignments(respond_idempotency_key)
+  WHERE respond_idempotency_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_driver_assignments_cancel_key
+  ON driver_assignments(cancel_idempotency_key)
+  WHERE cancel_idempotency_key IS NOT NULL;
 
 -- ============================================================================
 -- Trigger updated_at otomatis (dipakai untuk monitoring kecepatan layanan)

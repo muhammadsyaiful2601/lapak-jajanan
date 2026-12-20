@@ -82,3 +82,34 @@ String buildDriverAssignmentMessage({
   lines.add('Pesan ini dibuat oleh admin. Silakan kirim secara manual.');
   return lines.join('\n');
 }
+
+String buildCustomerOrderMessage({
+  required String ticketCode,
+  required String customerName,
+  required String status,
+  String? address,
+  required List<DriverAssignmentItem> items,
+}) {
+  final lines = <String>[
+    'Halo $customerName, kami menghubungi Anda terkait pesanan $ticketCode.',
+    'Status pesanan: $status',
+  ];
+  final deliveryAddress = address?.trim();
+  if (deliveryAddress != null && deliveryAddress.isNotEmpty) {
+    lines.add('Alamat pengantaran: $deliveryAddress');
+  }
+  lines.add('Rincian pesanan:');
+  for (final item in items) {
+    lines.add('- ${item.quantity}x ${item.name}');
+    if (item.toppings.isNotEmpty) {
+      lines.add('  Topping: ${item.toppings.join(', ')}');
+    }
+    final note = item.note?.trim();
+    if (note != null && note.isNotEmpty) {
+      lines.add('  Catatan: $note');
+    }
+  }
+  lines.add('');
+  lines.add('Pesan disiapkan admin; pengiriman tetap dilakukan secara manual.');
+  return lines.join('\n');
+}

@@ -27,19 +27,57 @@ enum _OrderTypeFilter { all, delivery, pickup }
 
 enum _PaymentFilter { all, qris, cash }
 
-enum _DriverResponseStatus { waiting, accepted, rejected }
+enum _DriverResponseStatus { waiting, accepted, rejected, cancelled }
+
+typedef StartDriverAssignmentAction = Future<Map<String, dynamic>> Function(
+  String orderId,
+  String driverId,
+  String idempotencyKey,
+);
+typedef RespondDriverAssignmentAction = Future<Map<String, dynamic>> Function(
+  String orderId,
+  String driverId,
+  String response,
+  String idempotencyKey,
+);
+typedef CancelDriverAssignmentAction = Future<Map<String, dynamic>> Function(
+  String orderId,
+  String? assignmentId,
+  String idempotencyKey,
+);
+typedef TransitionOrderStatusAction = Future<Map<String, dynamic>> Function(
+  String orderId,
+  String status,
+  String? rejectionReason,
+  String idempotencyKey,
+);
 
 class OrdersPage extends StatefulWidget {
-  const OrdersPage({super.key, this.loadOrders, this.loadDrivers});
+  const OrdersPage({
+    super.key,
+    this.loadOrders,
+    this.loadDrivers,
+    this.startDriverAssignment,
+    this.respondDriverAssignment,
+    this.cancelDriverAssignment,
+    this.transitionOrderStatus,
+  });
 
   final Future<List<OnlineOrder>> Function()? loadOrders;
   final Future<List<OjekDriverSetting>> Function()? loadDrivers;
+  final StartDriverAssignmentAction? startDriverAssignment;
+  final RespondDriverAssignmentAction? respondDriverAssignment;
+  final CancelDriverAssignmentAction? cancelDriverAssignment;
+  final TransitionOrderStatusAction? transitionOrderStatus;
 
   @override
   State<OrdersPage> createState() => _OrdersPageState();
 }
 
 class _OrdersPageState extends State<OrdersPage> {
+  static const _supabaseNotConfiguredMessage =
+      'Supabase belum dikonfigurasi. Data pesanan tidak dimuat.';
+
   final TextEditingController _searchController = TextEditingController();
   List<OnlineOrder> _orders = const [];
   List<OjekDriverSetting> _drivers = const [];
@@ -63,13 +101,14 @@ class _OrdersPageState extends State<OrdersPage> {
       _isLoading = true;
       unawaited(_loadSupabaseOrders());
     } else {
-      _orders = createDemoOnlineOrders(now: _lastRefreshedAt);
+      _loadError = _supabaseNotConfiguredMessage;
     }
-    _refreshTimer = Timer.periodic(
-      const Duration(seconds: 15),
-      (_) =>
-          _usesSupabase ? unawaited(_loadSupabaseOrders()) : _refreshLocally(),
-    );
+    if (_usesSupabase) {
+      _refreshTimer = Timer.periodic(
+        const Duration(seconds: 15),
+        (_) => unawaited(_loadSupabaseOrders()),
+      );
+    }
   }
 
   @override
@@ -77,11 +116,6 @@ class _OrdersPageState extends State<OrdersPage> {
     _refreshTimer?.cancel();
     _searchController.dispose();
     super.dispose();
-  }
-
-  void _refreshLocally() {
-    if (!mounted) return;
-    setState(() => _lastRefreshedAt = DateTime.now());
   }
 
   Future<void> _loadSupabaseOrders({bool notify = false}) async {
@@ -138,15 +172,149 @@ class _OrdersPageState extends State<OrdersPage> {
     return rows.map(OjekDriverSetting.fromMap).toList(growable: false);
   }
 
-  Future<void> _refreshNow() async {
-    if (_usesSupabase) {
-      await _loadSupabaseOrders(notify: true);
-    } else {
-      _refreshLocally();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Daftar pesanan diperbarui.')),
-      );
+  Future<List<OjekDriverSetting>> _reloadDrivers() {
+    return widget.loadDrivers != null
+        ? widget.loadDrivers!()
+        : _fetchSupabaseDrivers();
+  }
+
+  String _requirePersistentOrderId(OnlineOrder order) {
+    final id = order.id;
+    if (id == null || id.isEmpty) {
+      throw StateError('ID pesanan Supabase tidak tersedia.');
     }
+    return id;
+  }
+
+  Map<String, dynamic> _requireSuccessfulRpc(Map<String, dynamic> result) {
+    if (result['success'] != true) {
+      throw StateError('Supabase tidak mengonfirmasi operasi berhasil.');
+    }
+    return result;
+  }
+
+  Future<Map<String, dynamic>> _startDriverAssignment(
+    OnlineOrder order,
+    String driverId,
+    String idempotencyKey,
+  ) async {
+    final orderId = _requirePersistentOrderId(order);
+    final action = widget.startDriverAssignment;
+    final result = action == null
+        ? AppConfig.isConfigured
+              ? await SupabaseService(Supabase.instance.client)
+                    .startDriverAssignment(
+                      orderId: orderId,
+                      driverId: driverId,
+                      idempotencyKey: idempotencyKey,
+                    )
+              : throw StateError('Supabase belum dikonfigurasi.')
+        : await action(orderId, driverId, idempotencyKey);
+    _requireSuccessfulRpc(result);
+    if (action == null && AppConfig.isConfigured) {
+      await _loadSupabaseOrders();
+    }
+    return result;
+  }
+
+  Future<Map<String, dynamic>> _respondDriverAssignment(
+    OnlineOrder order,
+    String driverId,
+    String response,
+    String idempotencyKey,
+  ) async {
+    final orderId = _requirePersistentOrderId(order);
+    final action = widget.respondDriverAssignment;
+    final result = action == null
+        ? AppConfig.isConfigured
+              ? await SupabaseService(Supabase.instance.client)
+                    .respondDriverAssignment(
+                      orderId: orderId,
+                      driverId: driverId,
+                      response: response,
+                      idempotencyKey: idempotencyKey,
+                    )
+              : throw StateError('Supabase belum dikonfigurasi.')
+        : await action(orderId, driverId, response, idempotencyKey);
+    _requireSuccessfulRpc(result);
+    if (action == null && AppConfig.isConfigured) {
+      await _loadSupabaseOrders();
+    }
+    return result;
+  }
+
+  Future<Map<String, dynamic>> _cancelDriverAssignment(
+    OnlineOrder order,
+    String? assignmentId,
+    String idempotencyKey,
+  ) async {
+    final orderId = _requirePersistentOrderId(order);
+    final action = widget.cancelDriverAssignment;
+    final result = action == null
+        ? AppConfig.isConfigured
+              ? await SupabaseService(Supabase.instance.client)
+                    .cancelDriverAssignment(
+                      orderId: orderId,
+                      assignmentId: assignmentId,
+                      idempotencyKey: idempotencyKey,
+                    )
+              : throw StateError('Supabase belum dikonfigurasi.')
+        : await action(orderId, assignmentId, idempotencyKey);
+    _requireSuccessfulRpc(result);
+    if (action == null && AppConfig.isConfigured) {
+      await _loadSupabaseOrders();
+    }
+    return result;
+  }
+
+  Future<Map<String, dynamic>> _transitionOrderStatus(
+    OnlineOrder order,
+    String status,
+    String? rejectionReason,
+    String idempotencyKey,
+  ) async {
+    final orderId = _requirePersistentOrderId(order);
+    final action = widget.transitionOrderStatus;
+    final result = action == null
+        ? AppConfig.isConfigured
+              ? await SupabaseService(Supabase.instance.client)
+                    .transitionOrderStatus(
+                      orderId: orderId,
+                      nextStatus: status,
+                      rejectionReason: rejectionReason,
+                      idempotencyKey: idempotencyKey,
+                    )
+              : throw StateError('Supabase belum dikonfigurasi.')
+        : await action(orderId, status, rejectionReason, idempotencyKey);
+    _requireSuccessfulRpc(result);
+    if (action == null && AppConfig.isConfigured) {
+      await _loadSupabaseOrders();
+      if (_loadError == null) {
+        final refreshedOrder = _orders
+            .where((candidate) => candidate.id == orderId)
+            .firstOrNull;
+        if (refreshedOrder != null) {
+          final refreshedStatus = switch (refreshedOrder.status) {
+            OnlineOrderStatus.menungguKonfirmasi => 'MENUNGGU_KONFIRMASI',
+            OnlineOrderStatus.diproses => 'DIPROSES',
+            OnlineOrderStatus.diantar => 'DIANTAR',
+            OnlineOrderStatus.selesai => 'SELESAI',
+            OnlineOrderStatus.ditolak => 'DITOLAK',
+          };
+          return {
+            ...result,
+            'order_status': refreshedStatus,
+            '_updated_order': refreshedOrder,
+          };
+        }
+      }
+    }
+    return result;
+  }
+
+  Future<void> _refreshNow() async {
+    if (!_usesSupabase) return;
+    await _loadSupabaseOrders(notify: true);
   }
 
   List<OnlineOrder> get _visibleOrders {
@@ -220,6 +388,13 @@ class _OrdersPageState extends State<OrdersPage> {
           order: order,
           drivers: _drivers,
           onOrderChanged: _updateOrder,
+          refreshDrivers: widget.loadDrivers != null || AppConfig.isConfigured
+              ? _reloadDrivers
+              : null,
+          startDriverAssignment: _startDriverAssignment,
+          respondDriverAssignment: _respondDriverAssignment,
+          cancelDriverAssignment: _cancelDriverAssignment,
+          transitionOrderStatus: _transitionOrderStatus,
         ),
       ),
       transitionBuilder: (context, animation, secondaryAnimation, child) {
@@ -331,7 +506,7 @@ class _OrdersPageState extends State<OrdersPage> {
                 ),
                 FilledButton.icon(
                   key: const Key('order-refresh'),
-                  onPressed: _refreshNow,
+                  onPressed: _usesSupabase ? _refreshNow : null,
                   icon: const Icon(Icons.refresh, size: 18),
                   label: const Text('Segarkan Sekarang'),
                   style: FilledButton.styleFrom(
@@ -339,11 +514,12 @@ class _OrdersPageState extends State<OrdersPage> {
                     foregroundColor: Colors.white,
                   ),
                 ),
-                Text(
-                  'Terakhir diperbarui ${formatWibTime(_lastRefreshedAt)}',
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: AdminColors.muted),
-                ),
+                if (_usesSupabase)
+                  Text(
+                    'Terakhir diperbarui ${formatWibTime(_lastRefreshedAt)}',
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: AdminColors.muted),
+                  ),
               ],
             ),
           ],
@@ -580,7 +756,7 @@ class _OrdersPageState extends State<OrdersPage> {
           : _loadError != null
           ? _OrdersLoadError(
               message: _loadError!,
-              onRetry: () => _loadSupabaseOrders(notify: true),
+              onRetry: _usesSupabase ? _refreshNow : null,
             )
           : orders.isEmpty
           ? const _EmptyOrders()
@@ -971,7 +1147,7 @@ class _OrdersLoadError extends StatelessWidget {
   const _OrdersLoadError({required this.message, required this.onRetry});
 
   final String message;
-  final VoidCallback onRetry;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -998,12 +1174,14 @@ class _OrdersLoadError extends StatelessWidget {
                   ?.copyWith(color: AdminColors.muted),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Coba lagi'),
-            ),
+            if (onRetry != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Coba lagi'),
+              ),
+            ],
           ],
         ),
       ),
@@ -1012,46 +1190,203 @@ class _OrdersLoadError extends StatelessWidget {
 }
 
 class _OjekSelectionSection extends StatefulWidget {
-  const _OjekSelectionSection({required this.drivers, required this.order});
+  const _OjekSelectionSection({
+    required this.drivers,
+    required this.order,
+    required this.onOrderChanged,
+    required this.onDriversChanged,
+    required this.refreshDrivers,
+    required this.startDriverAssignment,
+    required this.respondDriverAssignment,
+    required this.cancelDriverAssignment,
+  });
 
   final List<OjekDriverSetting> drivers;
   final OnlineOrder order;
+  final ValueChanged<OnlineOrder> onOrderChanged;
+  final ValueChanged<List<OjekDriverSetting>> onDriversChanged;
+  final Future<List<OjekDriverSetting>> Function()? refreshDrivers;
+  final Future<Map<String, dynamic>> Function(
+    OnlineOrder order,
+    String driverId,
+    String idempotencyKey,
+  )
+  startDriverAssignment;
+  final Future<Map<String, dynamic>> Function(
+    OnlineOrder order,
+    String driverId,
+    String response,
+    String idempotencyKey,
+  )
+  respondDriverAssignment;
+  final Future<Map<String, dynamic>> Function(
+    OnlineOrder order,
+    String? assignmentId,
+    String idempotencyKey,
+  )
+  cancelDriverAssignment;
 
   @override
   State<_OjekSelectionSection> createState() => _OjekSelectionSectionState();
 }
 
 class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
+  late List<OjekDriverSetting> _drivers;
   String? _selectedDriverId;
   _DriverResponseStatus _responseStatus = _DriverResponseStatus.waiting;
   bool _isResponding = false;
+  bool _isStarting = false;
+  bool _isCancelling = false;
+  bool _assignmentStarted = false;
+  String? _assignmentId;
+  String? _cancelIdempotencyKey;
+  final Map<String, String> _startIdempotencyKeys = {};
+  final Map<String, String> _responseIdempotencyKeys = {};
 
   @override
   void initState() {
     super.initState();
+    _drivers = widget.drivers;
+    _assignmentId = widget.order.assignedAssignmentId;
+    _assignmentStarted = _assignmentId != null;
+    if (widget.order.assignedAssignmentStatus == 'ACCEPTED') {
+      _responseStatus = _DriverResponseStatus.accepted;
+    } else if (widget.order.assignedAssignmentStatus == 'REJECTED') {
+      _responseStatus = _DriverResponseStatus.rejected;
+    } else if (widget.order.assignedAssignmentStatus == 'CANCELLED') {
+      _responseStatus = _DriverResponseStatus.cancelled;
+    }
     final assignedId = widget.order.assignedDriverId;
     if (assignedId != null &&
-        _availableDrivers.any((driver) => driver.id == assignedId)) {
+        _drivers.any((driver) => driver.id == assignedId)) {
       _selectedDriverId = assignedId;
     }
   }
 
-  List<OjekDriverSetting> get _availableDrivers => widget.drivers
-      .where((driver) => driver.isOnline && !driver.isBusy)
+  @override
+  void didUpdateWidget(covariant _OjekSelectionSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.drivers, widget.drivers)) {
+      _drivers = widget.drivers;
+    }
+    if (oldWidget.order.assignedDriverId != widget.order.assignedDriverId ||
+        oldWidget.order.assignedAssignmentId !=
+            widget.order.assignedAssignmentId ||
+        oldWidget.order.assignedAssignmentStatus !=
+            widget.order.assignedAssignmentStatus) {
+      _assignmentId = widget.order.assignedAssignmentId;
+      _assignmentStarted = _assignmentId != null;
+      _selectedDriverId = widget.order.assignedDriverId;
+      _responseStatus = switch (widget.order.assignedAssignmentStatus) {
+        'ACCEPTED' => _DriverResponseStatus.accepted,
+        'REJECTED' => _DriverResponseStatus.rejected,
+        'CANCELLED' => _DriverResponseStatus.cancelled,
+        _ => _DriverResponseStatus.waiting,
+      };
+    }
+  }
+
+  List<OjekDriverSetting> get _availableDrivers => _drivers
+      .where(
+        (driver) =>
+            driver.isOnline &&
+            (!driver.isBusy ||
+                (_assignmentStarted && driver.id == _selectedDriverId)),
+      )
       .toList(growable: false);
 
   OjekDriverSetting? get _selectedDriver {
     final id = _selectedDriverId;
     if (id == null) return null;
-    for (final driver in _availableDrivers) {
-      if (driver.id == id) return driver;
+    for (final driver in _drivers) {
+      if (driver.id == id &&
+          driver.isOnline &&
+          (!driver.isBusy ||
+              (_assignmentStarted && driver.id == _selectedDriverId))) {
+        return driver;
+      }
     }
     return null;
   }
 
+  Future<void> _startAssignment(OjekDriverSetting driver) async {
+    if (_isStarting) return;
+    setState(() {
+      _isStarting = true;
+      _selectedDriverId = driver.id;
+    });
+
+    try {
+      final idempotencyKey = _startIdempotencyKeys.putIfAbsent(
+        driver.id,
+        () => newSupabaseIdempotencyKey('start'),
+      );
+      final result = await widget.startDriverAssignment(
+        widget.order,
+        driver.id,
+        idempotencyKey,
+      );
+      final assignmentId = result['assignment_id'];
+      if (assignmentId is! String || assignmentId.isEmpty) {
+        throw StateError('RPC tidak mengembalikan ID assignment.');
+      }
+      final assignmentStatus = result['status'] as String? ?? 'PENDING';
+      if (!{
+        'PENDING',
+        'ACCEPTED',
+        'REJECTED',
+        'CANCELLED',
+      }.contains(assignmentStatus)) {
+        throw StateError(
+          'RPC mengembalikan status assignment yang tidak valid.',
+        );
+      }
+      final isActive =
+          assignmentStatus == 'PENDING' || assignmentStatus == 'ACCEPTED';
+      if (!mounted) return;
+      setState(() {
+        _isStarting = false;
+        _assignmentStarted = isActive;
+        _assignmentId = isActive ? assignmentId : null;
+        _responseStatus = switch (assignmentStatus) {
+          'ACCEPTED' => _DriverResponseStatus.accepted,
+          'REJECTED' => _DriverResponseStatus.rejected,
+          'CANCELLED' => _DriverResponseStatus.cancelled,
+          _ => _DriverResponseStatus.waiting,
+        };
+        if (!isActive) _selectedDriverId = null;
+      });
+      _startIdempotencyKeys.remove(driver.id);
+      widget.onOrderChanged(
+        widget.order.copyWith(
+          assignedDriverId: isActive ? driver.id : null,
+          assignedAssignmentId: isActive ? assignmentId : null,
+          assignedAssignmentStatus: assignmentStatus,
+          clearAssignedDriver: !isActive,
+          clearAssignment: !isActive,
+        ),
+      );
+      await _refreshDriverAvailability();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isStarting = false;
+        _selectedDriverId = null;
+      });
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Penugasan gagal: $error')));
+    }
+  }
+
   Future<void> _recordResponse(_DriverResponseStatus response) async {
     final driver = _selectedDriver;
-    if (driver == null || _isResponding) return;
+    final assignmentId = _assignmentId;
+    if (driver == null ||
+        assignmentId == null ||
+        !_assignmentStarted ||
+        _isResponding) {
+      return;
+    }
     setState(() => _isResponding = true);
 
     final confirmed = await showDialog<bool>(
@@ -1083,15 +1418,138 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
       ),
     );
     if (!mounted) return;
-    setState(() {
-      _isResponding = false;
-      if (confirmed == true) {
-        _responseStatus = response;
-        if (response == _DriverResponseStatus.rejected) {
+    if (confirmed != true) {
+      setState(() => _isResponding = false);
+      return;
+    }
+
+    try {
+      final responseValue = response == _DriverResponseStatus.accepted
+          ? 'ACCEPTED'
+          : 'REJECTED';
+      final keyName = '$assignmentId:$responseValue';
+      final idempotencyKey = _responseIdempotencyKeys.putIfAbsent(
+        keyName,
+        () => newSupabaseIdempotencyKey('respond'),
+      );
+      final result = await widget.respondDriverAssignment(
+        widget.order,
+        driver.id,
+        responseValue,
+        idempotencyKey,
+      );
+      final persistedStatus = result['status'] as String?;
+      if (!{'ACCEPTED', 'REJECTED', 'CANCELLED'}.contains(persistedStatus)) {
+        throw StateError('RPC mengembalikan status respons yang tidak valid.');
+      }
+      _responseIdempotencyKeys.remove(keyName);
+      if (!mounted) return;
+      setState(() {
+        _isResponding = false;
+        _responseStatus = switch (persistedStatus) {
+          'ACCEPTED' => _DriverResponseStatus.accepted,
+          'REJECTED' => _DriverResponseStatus.rejected,
+          _ => _DriverResponseStatus.cancelled,
+        };
+        if (persistedStatus != 'ACCEPTED') {
+          _assignmentStarted = false;
+          _assignmentId = null;
           _selectedDriverId = null;
         }
+      });
+      if (persistedStatus == 'ACCEPTED') {
+        widget.onOrderChanged(
+          widget.order.copyWith(
+            assignedDriverId: driver.id,
+            assignedAssignmentStatus: 'ACCEPTED',
+          ),
+        );
+      } else if (persistedStatus == 'REJECTED') {
+        widget.onOrderChanged(
+          widget.order.copyWith(
+            clearAssignedDriver: true,
+            clearAssignment: true,
+            assignedAssignmentStatus: 'REJECTED',
+          ),
+        );
+      } else {
+        widget.onOrderChanged(
+          widget.order.copyWith(
+            clearAssignedDriver: true,
+            clearAssignment: true,
+            assignedAssignmentStatus: 'CANCELLED',
+          ),
+        );
       }
-    });
+      await _refreshDriverAvailability();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isResponding = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Respons gagal disimpan: $error')));
+    }
+  }
+
+  Future<void> _cancelAssignment() async {
+    if (_isCancelling || !_assignmentStarted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Batalkan assignment?'),
+        content: const Text(
+          'Assignment aktif akan dibatalkan dan driver dilepaskan jika sudah menerima.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Kembali'),
+          ),
+          FilledButton(
+            key: const Key('confirm-cancel-driver-assignment'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Batalkan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isCancelling = true);
+    try {
+      final idempotencyKey = _cancelIdempotencyKey ??=
+          newSupabaseIdempotencyKey('cancel');
+      final result = await widget.cancelDriverAssignment(
+        widget.order,
+        _assignmentId,
+        idempotencyKey,
+      );
+      if (result['status'] != 'CANCELLED') {
+        throw StateError('RPC tidak mengonfirmasi status CANCELLED.');
+      }
+      _cancelIdempotencyKey = null;
+      if (!mounted) return;
+      setState(() {
+        _isCancelling = false;
+        _assignmentStarted = false;
+        _assignmentId = null;
+        _selectedDriverId = null;
+        _responseStatus = _DriverResponseStatus.cancelled;
+      });
+      widget.onOrderChanged(
+        widget.order.copyWith(
+          clearAssignedDriver: true,
+          clearAssignment: true,
+          assignedAssignmentStatus: 'CANCELLED',
+        ),
+      );
+      await _refreshDriverAvailability();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isCancelling = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Pembatalan gagal: $error')));
+    }
   }
 
   @override
@@ -1100,7 +1558,7 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
     final assignedId = widget.order.assignedDriverId;
     final assignedDriver = assignedId == null
         ? null
-        : widget.drivers.where((driver) => driver.id == assignedId).firstOrNull;
+        : _drivers.where((driver) => driver.id == assignedId).firstOrNull;
     final selectedDriver = _selectedDriver;
 
     return _DetailSection(
@@ -1145,10 +1603,17 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
             ],
             onChanged: _responseStatus == _DriverResponseStatus.accepted
                 ? null
-                : (value) => setState(() {
-                    _selectedDriverId = value;
-                    _responseStatus = _DriverResponseStatus.waiting;
-                  }),
+                : _isStarting || _assignmentStarted
+                ? null
+                : (value) {
+                    if (value == null) return;
+                    final driver = availableDrivers
+                        .where((item) => item.id == value)
+                        .firstOrNull;
+                    if (driver != null) {
+                      unawaited(_startAssignment(driver));
+                    }
+                  },
           ),
         if (assignedId != null && assignedDriver == null)
           const Padding(
@@ -1173,7 +1638,9 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
           FilledButton.icon(
             key: const Key('order-open-driver-whatsapp'),
             onPressed:
-                selectedDriver != null &&
+                _assignmentStarted &&
+                    !_isStarting &&
+                    selectedDriver != null &&
                     validateWhatsappNumber(selectedDriver.whatsappNumber) ==
                         null
                 ? () => _openDriverWhatsapp(selectedDriver)
@@ -1190,7 +1657,9 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
                 style: TextStyle(color: AdminColors.red, fontSize: 12),
               ),
             ),
-          if (selectedDriver != null &&
+          if (_assignmentStarted &&
+              !_isStarting &&
+              selectedDriver != null &&
               _responseStatus == _DriverResponseStatus.waiting) ...[
             const SizedBox(height: 10),
             Wrap(
@@ -1215,7 +1684,19 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
             ),
           ],
         ],
-        if (_responseStatus == _DriverResponseStatus.waiting &&
+        if (_isStarting)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'Menyimpan penugasan di Supabase…',
+              style: TextStyle(
+                color: AdminColors.primary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          )
+        else if (_assignmentStarted &&
+            _responseStatus == _DriverResponseStatus.waiting &&
             selectedDriver != null)
           const Padding(
             padding: EdgeInsets.only(top: 8),
@@ -1231,7 +1712,7 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
           const Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text(
-              'Status: TERIMA dicatat lokal — belum disimpan ke Supabase.',
+              'Status: TERIMA tersimpan di Supabase.',
               style: TextStyle(
                 color: AdminColors.green,
                 fontWeight: FontWeight.w700,
@@ -1242,11 +1723,31 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
           const Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text(
-              'Status: TOLAK dicatat lokal — pilih ojek pengganti.',
+              'Status: TOLAK tersimpan — pilih ojek pengganti.',
               style: TextStyle(
                 color: AdminColors.red,
                 fontWeight: FontWeight.w700,
               ),
+            ),
+          )
+        else if (_responseStatus == _DriverResponseStatus.cancelled)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'Status: Assignment dibatalkan di Supabase.',
+              style: TextStyle(
+                color: AdminColors.muted,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        if (_assignmentStarted && _assignmentId != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: OutlinedButton(
+              key: const Key('order-driver-cancel'),
+              onPressed: _isCancelling ? null : _cancelAssignment,
+              child: const Text('BATALKAN ASSIGNMENT'),
             ),
           ),
         if (selectedDriver != null) ...[
@@ -1262,7 +1763,7 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
           ),
           const SizedBox(height: 6),
           const Text(
-            'Pilihan belum disimpan ke pesanan.',
+            'Penugasan tersimpan di Supabase. Kirim pesan WhatsApp secara manual.',
             style: TextStyle(color: AdminColors.muted, fontSize: 11),
           ),
           if (_googleMapsUri != null) ...[
@@ -1287,6 +1788,26 @@ class _OjekSelectionSectionState extends State<_OjekSelectionSection> {
       return buildGoogleMapsUri(latitude: latitude, longitude: longitude);
     } on ArgumentError {
       return null;
+    }
+  }
+
+  Future<void> _refreshDriverAvailability() async {
+    final refreshDrivers = widget.refreshDrivers;
+    if (refreshDrivers == null) return;
+    try {
+      final refreshedDrivers = await refreshDrivers();
+      if (!mounted) return;
+      setState(() => _drivers = refreshedDrivers);
+      widget.onDriversChanged(refreshedDrivers);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Perubahan tersimpan, tetapi daftar ojek gagal diperbarui: $error',
+          ),
+        ),
+      );
     }
   }
 
@@ -1360,11 +1881,43 @@ class _OrderDetailDrawer extends StatefulWidget {
     required this.order,
     required this.drivers,
     required this.onOrderChanged,
+    required this.refreshDrivers,
+    required this.startDriverAssignment,
+    required this.respondDriverAssignment,
+    required this.cancelDriverAssignment,
+    required this.transitionOrderStatus,
   });
 
   final OnlineOrder order;
   final List<OjekDriverSetting> drivers;
   final ValueChanged<OnlineOrder> onOrderChanged;
+  final Future<List<OjekDriverSetting>> Function()? refreshDrivers;
+  final Future<Map<String, dynamic>> Function(
+    OnlineOrder order,
+    String driverId,
+    String idempotencyKey,
+  )
+  startDriverAssignment;
+  final Future<Map<String, dynamic>> Function(
+    OnlineOrder order,
+    String driverId,
+    String response,
+    String idempotencyKey,
+  )
+  respondDriverAssignment;
+  final Future<Map<String, dynamic>> Function(
+    OnlineOrder order,
+    String? assignmentId,
+    String idempotencyKey,
+  )
+  cancelDriverAssignment;
+  final Future<Map<String, dynamic>> Function(
+    OnlineOrder order,
+    String status,
+    String? rejectionReason,
+    String idempotencyKey,
+  )
+  transitionOrderStatus;
 
   @override
   State<_OrderDetailDrawer> createState() => _OrderDetailDrawerState();
@@ -1373,12 +1926,42 @@ class _OrderDetailDrawer extends StatefulWidget {
 class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
   final GlobalKey<ScaffoldMessengerState> _drawerMessengerKey =
       GlobalKey<ScaffoldMessengerState>();
+  final Map<String, String> _transitionIdempotencyKeys = {};
   late OnlineOrder _order;
+  late List<OjekDriverSetting> _drivers;
+  bool _isTransitioning = false;
 
   @override
   void initState() {
     super.initState();
     _order = widget.order;
+    _drivers = widget.drivers;
+  }
+
+  @override
+  void didUpdateWidget(covariant _OrderDetailDrawer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.drivers, widget.drivers)) {
+      _drivers = widget.drivers;
+    }
+  }
+
+  Future<void> _refreshDrawerDrivers() async {
+    final refreshDrivers = widget.refreshDrivers;
+    if (refreshDrivers == null) return;
+    try {
+      final refreshedDrivers = await refreshDrivers();
+      if (mounted) setState(() => _drivers = refreshedDrivers);
+    } catch (error) {
+      if (!mounted) return;
+      _drawerMessengerKey.currentState?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Perubahan tersimpan, tetapi daftar ojek gagal diperbarui: $error',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _performTransition(OnlineOrderStatus nextStatus) async {
@@ -1414,21 +1997,91 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
       if (rejectionReason == null || !mounted) return;
     }
 
-    final updatedOrder = _order.transitionTo(
-      nextStatus,
-      rejectionReason: rejectionReason,
+    if (_isTransitioning) return;
+    final dbStatus = switch (nextStatus) {
+      OnlineOrderStatus.menungguKonfirmasi => 'MENUNGGU_KONFIRMASI',
+      OnlineOrderStatus.diproses => 'DIPROSES',
+      OnlineOrderStatus.diantar => 'DIANTAR',
+      OnlineOrderStatus.selesai => 'SELESAI',
+      OnlineOrderStatus.ditolak => 'DITOLAK',
+    };
+    final keyName = '$dbStatus:${rejectionReason ?? ''}';
+    final idempotencyKey = _transitionIdempotencyKeys.putIfAbsent(
+      keyName,
+      () => newSupabaseIdempotencyKey('transition'),
     );
-    widget.onOrderChanged(updatedOrder);
-    setState(() => _order = updatedOrder);
+    setState(() => _isTransitioning = true);
+    try {
+      final result = await widget.transitionOrderStatus(
+        _order,
+        dbStatus,
+        rejectionReason,
+        idempotencyKey,
+      );
+      final persistedStatus = result['order_status'];
+      if (persistedStatus != dbStatus) {
+        if (!mounted) return;
+        setState(() => _isTransitioning = false);
+        _drawerMessengerKey.currentState?.showSnackBar(
+          SnackBar(
+            content: Text(
+              'Status aktual pesanan di Supabase adalah '
+              '${persistedStatus ?? 'tidak diketahui'}. Tutup dan buka kembali '
+              'detail untuk memuat keadaan terbaru.',
+            ),
+          ),
+        );
+        return;
+      }
+      _transitionIdempotencyKeys.remove(keyName);
+      final refreshedOrder = result['_updated_order'];
+      final updatedOrder = refreshedOrder is OnlineOrder
+          ? refreshedOrder
+          : _order.transitionTo(nextStatus, rejectionReason: rejectionReason);
+      widget.onOrderChanged(updatedOrder);
+      if (!mounted) return;
+      setState(() {
+        _order = updatedOrder;
+        _isTransitioning = false;
+      });
+      if (nextStatus == OnlineOrderStatus.selesai ||
+          nextStatus == OnlineOrderStatus.ditolak) {
+        await _refreshDrawerDrivers();
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isTransitioning = false);
+      _drawerMessengerKey.currentState?.showSnackBar(
+        SnackBar(content: Text('Perubahan status gagal disimpan: $error')),
+      );
+    }
   }
 
   Future<void> _openWhatsApp() async {
-    final digits = _order.whatsappNumber.replaceAll(RegExp(r'\D'), '');
-    final internationalNumber = digits.startsWith('0')
-        ? '62${digits.substring(1)}'
-        : digits;
+    final internationalNumber = normalizeWhatsappNumber(_order.whatsappNumber);
+    if (validateWhatsappNumber(internationalNumber) != null) {
+      _drawerMessengerKey.currentState?.showSnackBar(
+        const SnackBar(content: Text('Nomor WhatsApp pelanggan tidak valid.')),
+      );
+      return;
+    }
+    final message = buildCustomerOrderMessage(
+      ticketCode: _order.orderNumber,
+      customerName: _order.customerName,
+      status: _order.currentStatusLabel,
+      address: _order.address,
+      items: [
+        for (final item in _order.items)
+          DriverAssignmentItem(
+            name: item.name,
+            quantity: item.quantity,
+            toppings: item.toppings,
+            note: item.kitchenNote,
+          ),
+      ],
+    );
     final launched = await launchUrl(
-      Uri.https('wa.me', '/$internationalNumber'),
+      Uri.https('wa.me', '/$internationalNumber', {'text': message}),
       mode: LaunchMode.externalApplication,
     );
     if (!launched && mounted) {
@@ -1500,8 +2153,22 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
                               const SizedBox(height: 14),
                               if (_order.type == OnlineOrderType.delivery) ...[
                                 _OjekSelectionSection(
-                                  drivers: widget.drivers,
+                                  drivers: _drivers,
                                   order: _order,
+                                  onDriversChanged: (drivers) {
+                                    setState(() => _drivers = drivers);
+                                  },
+                                  refreshDrivers: widget.refreshDrivers,
+                                  startDriverAssignment:
+                                      widget.startDriverAssignment,
+                                  respondDriverAssignment:
+                                      widget.respondDriverAssignment,
+                                  cancelDriverAssignment:
+                                      widget.cancelDriverAssignment,
+                                  onOrderChanged: (updatedOrder) {
+                                    setState(() => _order = updatedOrder);
+                                    widget.onOrderChanged(updatedOrder);
+                                  },
                                 ),
                                 const SizedBox(height: 14),
                               ],
@@ -1717,8 +2384,9 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
               if (_order.status == OnlineOrderStatus.menungguKonfirmasi)
                 TextButton.icon(
                   key: const Key('order-action-reject'),
-                  onPressed: () =>
-                      _performTransition(OnlineOrderStatus.ditolak),
+                  onPressed: _isTransitioning
+                      ? null
+                      : () => _performTransition(OnlineOrderStatus.ditolak),
                   icon: const Icon(Icons.close, color: AdminColors.red),
                   label: const Text(
                     'Tolak Pesanan',
@@ -1733,13 +2401,15 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
               width: double.infinity,
               child: FilledButton.icon(
                 key: Key('order-action-${actionStatus.name}'),
-                onPressed: () => _performTransition(actionStatus),
+                onPressed: _isTransitioning
+                    ? null
+                    : () => _performTransition(actionStatus),
                 icon: Icon(switch (actionStatus) {
                   OnlineOrderStatus.diproses => Icons.soup_kitchen_outlined,
                   OnlineOrderStatus.diantar => Icons.delivery_dining_outlined,
                   _ => Icons.task_alt,
                 }),
-                label: Text(actionLabel),
+                label: Text(_isTransitioning ? 'Menyimpan...' : actionLabel),
                 style: FilledButton.styleFrom(
                   backgroundColor: actionStatus == OnlineOrderStatus.selesai
                       ? AdminColors.green

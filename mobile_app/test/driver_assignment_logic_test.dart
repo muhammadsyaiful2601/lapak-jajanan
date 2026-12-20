@@ -69,4 +69,20 @@ void main() {
     expect(message, isNot(contains('Alamat pengantaran')));
     expect(message, isNot(contains('Lokasi Google Maps')));
   });
+
+  test('customer WhatsApp message is prefilled with order details', () {
+    final message = buildCustomerOrderMessage(
+      ticketCode: '#TKT-103',
+      customerName: 'Pelanggan',
+      status: 'Diproses',
+      address: 'Jl. Contoh No. 12',
+      items: const [DriverAssignmentItem(name: 'Pentol Kuah', quantity: 2)],
+    );
+
+    expect(message, contains('#TKT-103'));
+    expect(message, contains('Pelanggan'));
+    expect(message, contains('Jl. Contoh No. 12'));
+    expect(message, contains('2x Pentol Kuah'));
+    expect(message, contains('secara manual'));
+  });
 }
