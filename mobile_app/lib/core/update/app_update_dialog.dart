@@ -1,6 +1,6 @@
+import 'package:lapak_jajanan/core/update/app_update_installer.dart';
 import 'package:lapak_jajanan/core/update/app_update_service.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// Tampilkan dialog pembaruan aplikasi.
 Future<void> showAppUpdateDialog(
@@ -8,6 +8,7 @@ Future<void> showAppUpdateDialog(
   AppUpdateInfo info, {
   VoidCallback? onDismissed,
   VoidCallback? onUpdate,
+  AppUpdateInstaller? installer,
 }) {
   return showDialog<void>(
     context: context,
@@ -17,6 +18,7 @@ Future<void> showAppUpdateDialog(
       info: info,
       onDismissed: onDismissed,
       onUpdate: onUpdate,
+      installer: installer ?? const AppUpdateInstaller(),
     ),
   );
 }
@@ -27,22 +29,25 @@ class AppUpdateDialog extends StatefulWidget {
     required this.info,
     this.onDismissed,
     this.onUpdate,
+    this.installer = const AppUpdateInstaller(),
   });
 
   final AppUpdateInfo info;
   final VoidCallback? onDismissed;
   final VoidCallback? onUpdate;
+  final AppUpdateInstaller installer;
 
   @override
   State<AppUpdateDialog> createState() => _AppUpdateDialogState();
 }
 
 class _AppUpdateDialogState extends State<AppUpdateDialog> {
-  bool _launching = false;
+  bool _downloading = false;
   bool _updating = false;
+  double? _progress;
   String? _error;
 
-  Future<void> _openDownload() async {
+  Future<void> _downloadAndInstall() async {
     final rawUrl = widget.info.release.apkUrl;
     final uri = rawUrl == null ? null : Uri.tryParse(rawUrl);
     final scheme = uri?.scheme.toLowerCase();
@@ -59,36 +64,65 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     }
 
     setState(() {
-      _launching = true;
+      _downloading = true;
       _updating = true;
+      _progress = 0;
       _error = null;
     });
 
     try {
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final fileName = _fileName(uri, widget.info.release);
+      final file = await widget.installer.downloadApk(
+        uri,
+        fileName: fileName,
+        onProgress: (received, total) {
+          if (!mounted) return;
+          setState(() {
+            _progress = total == null || total <= 0 ? null : received / total;
+          });
+        },
+      );
       if (!mounted) return;
-      if (!opened) {
-        setState(() {
-          _updating = false;
-          _error = 'Tidak dapat membuka tautan unduhan. Coba lagi nanti.';
-        });
-        return;
-      }
+      setState(() => _progress = 1);
+      await widget.installer.installApk(file);
+      if (!mounted) return;
       widget.onUpdate?.call();
-      // Dialog force update tetap terbuka agar aplikasi lama tidak bisa
-      // dipakai sebelum pengguna memasang versi baru.
+      // Android mengambil alih proses pemasangan. Untuk force update dialog
+      // tetap terbuka agar aplikasi lama tidak dipakai sebelum diganti.
       if (!widget.info.release.isForceUpdate) {
         Navigator.of(context).pop();
+      } else {
+        setState(() {
+          _updating = false;
+          _error = 'Installer dibuka. Selesaikan pemasangan untuk melanjutkan.';
+        });
       }
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() {
         _updating = false;
-        _error = 'Tidak dapat membuka tautan unduhan. Coba lagi nanti.';
+        _downloading = false;
+        _progress = null;
+        _error = error.toString().replaceFirst('Exception: ', '');
       });
     } finally {
-      if (mounted) setState(() => _launching = false);
+      if (mounted) {
+        setState(() {
+          _downloading = false;
+        });
+      }
     }
+  }
+
+  String _fileName(Uri uri, AppVersionRelease release) {
+    final segment = uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
+    if (segment.toLowerCase().endsWith('.apk')) return segment;
+    final version = release.versionName.replaceAll(
+      RegExp(r'[^0-9A-Za-z._-]+'),
+      '-',
+    );
+    final code = release.versionCode;
+    return 'lapak-jajanan-$version-$code.apk';
   }
 
   @override
@@ -160,7 +194,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                     ),
                     if (!forceUpdate)
                       IconButton(
-                        onPressed: _launching
+                        onPressed: _downloading
                             ? null
                             : () => Navigator.of(context).pop(),
                         tooltip: 'Tutup',
@@ -254,6 +288,19 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                             ],
                           ),
                         ],
+                        if (_downloading || _progress != null) ...[
+                          const SizedBox(height: 14),
+                          LinearProgressIndicator(value: _progress),
+                          const SizedBox(height: 8),
+                          Text(
+                            _progress == null
+                                ? 'Mengunduh pembaruan...'
+                                : 'Mengunduh pembaruan ${(_progress! * 100).clamp(0, 100).toStringAsFixed(0)}%',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                         if (_error case final error?) ...[
                           const SizedBox(height: 12),
                           Row(
@@ -286,7 +333,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                     if (!forceUpdate) ...[
                       Expanded(
                         child: OutlinedButton(
-                          onPressed: _launching
+                          onPressed: _downloading
                               ? null
                               : () => Navigator.of(context).pop(),
                           child: const Text('Nanti'),
@@ -297,8 +344,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                     Expanded(
                       flex: 2,
                       child: FilledButton.icon(
-                        onPressed: _launching ? null : _openDownload,
-                        icon: _launching
+                        onPressed: _downloading ? null : _downloadAndInstall,
+                        icon: _downloading
                             ? const SizedBox(
                                 width: 18,
                                 height: 18,
@@ -308,7 +355,11 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                               )
                             : const Icon(Icons.download_rounded, size: 20),
                         label: Text(
-                          _launching ? 'Membuka...' : 'Update Sekarang',
+                          _downloading
+                              ? 'Mengunduh...'
+                              : (_error == null
+                                    ? 'Update Sekarang'
+                                    : 'Coba Lagi'),
                         ),
                       ),
                     ),
