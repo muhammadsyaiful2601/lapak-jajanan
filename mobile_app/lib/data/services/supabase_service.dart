@@ -424,6 +424,13 @@ class SupabaseService {
     return _client.from('locations').select().order('created_at');
   }
 
+  /// Tambah lokasi operasional baru, kembalikan baris tersimpan.
+  Future<Map<String, dynamic>> insertLocation(
+    Map<String, dynamic> values,
+  ) async {
+    return _client.from('locations').insert(values).select().single();
+  }
+
   /// Perbarui satu lokasi (jam operasional / status aktif), kembalikan baris
   /// terbaru agar state aplikasi disinkronkan dengan data server.
   Future<Map<String, dynamic>> updateLocation(

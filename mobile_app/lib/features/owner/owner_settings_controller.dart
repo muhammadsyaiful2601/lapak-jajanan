@@ -90,6 +90,42 @@ class OwnerSettingsController extends Notifier<OwnerSettingsState> {
 
   // ---------- FR-A16: Jam operasional & status aktif lokasi ----------
 
+  /// Tambah lokasi operasional baru (FR-A16).
+  Future<void> addLocation({
+    required String name,
+    String? address,
+    required String openTime,
+    required String closeTime,
+    required bool isOpen,
+  }) async {
+    final values = <String, dynamic>{
+      'name': name.trim(),
+      'address': (address ?? '').trim().isEmpty ? null : address!.trim(),
+      'open_time': openTime,
+      'close_time': closeTime,
+      'is_open': isOpen,
+    };
+    if (_remote) {
+      final row = await _service.insertLocation(values);
+      final created = LocationSettings.fromMap(row);
+      final updated = [...state.locations, created]
+        ..sort((a, b) => a.name.compareTo(b.name));
+      state = state.copyWith(locations: updated);
+    } else {
+      final created = LocationSettings(
+        id: _localId(),
+        name: name.trim(),
+        address: (address ?? '').trim().isEmpty ? null : address!.trim(),
+        openTime: openTime,
+        closeTime: closeTime,
+        isOpen: isOpen,
+      );
+      final updated = [...state.locations, created]
+        ..sort((a, b) => a.name.compareTo(b.name));
+      state = state.copyWith(locations: updated);
+    }
+  }
+
   Future<void> updateLocationHours(
     String id, {
     required String openTime,

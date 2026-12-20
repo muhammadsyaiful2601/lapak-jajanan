@@ -106,15 +106,38 @@ class _LocationsTab extends ConsumerWidget {
     final state = ref.watch(adminSettingsProvider);
 
     if (state.locations.isEmpty) {
-      return const _EmptyState(
-        icon: Icons.storefront_outlined,
-        message: 'Belum ada lokasi operasional.',
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const _EmptyState(
+            icon: Icons.storefront_outlined,
+            message: 'Belum ada lokasi operasional. Tambahkan lokasi pertama.',
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              onPressed: () => _addLocationDialog(context, ref),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Tambah Lokasi'),
+            ),
+          ),
+        ],
       );
     }
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: OutlinedButton.icon(
+            onPressed: () => _addLocationDialog(context, ref),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Tambah Lokasi'),
+          ),
+        ),
+        const SizedBox(height: 12),
         for (final location in state.locations) ...[
           _LocationCard(location: location),
           const SizedBox(height: 12),
@@ -648,6 +671,118 @@ class _AvailabilityChip extends StatelessWidget {
 // ----------------------------------------------------------------------------
 
 /// Dialog edit detail lokasi: nama, alamat, dan koordinat GPS via map (FR-A16).
+Future<void> _addLocationDialog(BuildContext context, WidgetRef ref) async {
+  var name = '';
+  var address = '';
+  var isOpen = true;
+  var open = const TimeOfDay(hour: 8, minute: 0);
+  var close = const TimeOfDay(hour: 20, minute: 0);
+  var errorText = '';
+
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setDialogState) => AlertDialog(
+        title: const Text('Tambah Lokasi'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                key: const Key('location-name'),
+                initialValue: name,
+                decoration: const InputDecoration(
+                  labelText: 'Nama lokasi',
+                  hintText: 'Contoh: Cabang 2',
+                ),
+                onChanged: (value) => name = value,
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                key: const Key('location-address'),
+                initialValue: address,
+                decoration: const InputDecoration(
+                  labelText: 'Alamat (opsional)',
+                  hintText: 'Contoh: Jl. Melati No. 2',
+                ),
+                maxLines: 2,
+                onChanged: (value) => address = value,
+              ),
+              const SizedBox(height: 8),
+              _TimeTile(
+                label: 'Jam buka',
+                time: open,
+                onChanged: (value) => setDialogState(() => open = value),
+              ),
+              _TimeTile(
+                label: 'Jam tutup',
+                time: close,
+                onChanged: (value) => setDialogState(() => close = value),
+              ),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Status aktif'),
+                subtitle: Text(isOpen ? 'Menerima pesanan' : 'Tidak aktif'),
+                value: isOpen,
+                onChanged: (value) => setDialogState(() => isOpen = value),
+              ),
+              if (errorText.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    errorText,
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (name.trim().isEmpty) {
+                setDialogState(() => errorText = 'Nama lokasi wajib diisi.');
+                return;
+              }
+              final hoursError = validateOperatingHours(
+                _clockOf(open),
+                _clockOf(close),
+              );
+              if (hoursError != null) {
+                setDialogState(() => errorText = hoursError);
+                return;
+              }
+              Navigator.of(dialogContext).pop(true);
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  if (confirmed != true || !context.mounted) return;
+
+  try {
+    await ref.read(adminSettingsProvider.notifier).addLocation(
+          name: name.trim(),
+          address: address,
+          openTime: _clockOf(open),
+          closeTime: _clockOf(close),
+          isOpen: isOpen,
+        );
+    if (context.mounted) _showMessage(context, 'Lokasi "${name.trim()}" berhasil ditambahkan.');
+  } catch (error) {
+    if (context.mounted) {
+      _showMessage(context, 'Gagal menambah lokasi: ${friendlyErrorMessage(error)}');
+    }
+  }
+}
+
 Future<void> _editLocationDetailDialog(
   BuildContext context,
   WidgetRef ref,

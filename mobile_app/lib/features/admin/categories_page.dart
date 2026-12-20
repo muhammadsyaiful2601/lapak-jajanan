@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+﻿import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:lapak_jajanan/utils/error_message_helper.dart';
@@ -8,6 +8,7 @@ const Color _kCanvas = Color(0xFFF9F8F6); // background hangat bersih
 const Color _kBrand = Color(0xFF7C3A1F); // aksen cokelat brand
 const Color _kDivider = Color(0xFFEAE3D9); // pemisah lembut (neutral-100)
 const Color _kText = Color(0xFF2C1E16); // teks utama
+const Color _kMuted = Color(0xFF7A6A60); // teks sekunder
 
 class CategoriesPage extends StatefulWidget {
   const CategoriesPage({super.key});
@@ -28,7 +29,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
 
   Future<List<Map<String, dynamic>>> _fetchCategories() => _client
       .from('categories')
-      .select('id,name,sort_order')
+      .select('id,name,sort_order,menus(count)')
       .order('sort_order');
 
   Future<void> _reload() async {
@@ -73,7 +74,11 @@ class _CategoriesPageState extends State<CategoriesPage> {
       await _reload();
       if (mounted) _showMessage('Kategori "$name" berhasil ditambahkan.');
     } catch (error) {
-      if (mounted) _showMessage('Gagal menambahkan kategori: ${friendlyErrorMessage(error)}');
+      if (mounted) {
+        _showMessage(
+          'Gagal menambahkan kategori: ${friendlyErrorMessage(error)}',
+        );
+      }
     }
   }
 
@@ -112,7 +117,11 @@ class _CategoriesPageState extends State<CategoriesPage> {
       await _reload();
       if (mounted) _showMessage('Kategori diperbarui.');
     } catch (error) {
-      if (mounted) _showMessage('Gagal memperbarui kategori: ${friendlyErrorMessage(error)}');
+      if (mounted) {
+        _showMessage(
+          'Gagal memperbarui kategori: ${friendlyErrorMessage(error)}',
+        );
+      }
     }
   }
 
@@ -145,7 +154,9 @@ class _CategoriesPageState extends State<CategoriesPage> {
       await _reload();
       if (mounted) _showMessage('Kategori dihapus.');
     } catch (error) {
-      if (mounted) _showMessage('Gagal menghapus kategori: ${friendlyErrorMessage(error)}');
+      if (mounted) {
+        _showMessage('Gagal menghapus kategori: ${friendlyErrorMessage(error)}');
+      }
     }
   }
 
@@ -203,6 +214,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
                               ),
                             _CategoryRow(
                               row: rows[i],
+                              index: i + 1,
                               onEdit: () => _editCategory(rows[i]),
                               onDelete: () => _deleteCategory(rows[i]),
                             ),
@@ -236,61 +248,103 @@ class _CategoriesPageState extends State<CategoriesPage> {
 class _CategoryRow extends StatelessWidget {
   const _CategoryRow({
     required this.row,
+    required this.index,
     required this.onEdit,
     required this.onDelete,
   });
 
   final Map<String, dynamic> row;
+  final int index;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   String get _name => row['name'] as String? ?? '';
-  int get _sortOrder => (row['sort_order'] as num?)?.toInt() ?? 0;
+
+  int get _menuCount {
+    final menus = row['menus'];
+    if (menus is List && menus.isNotEmpty) {
+      final first = menus.first;
+      if (first is Map) return (first['count'] as num?)?.toInt() ?? 0;
+    }
+    if (menus is Map) return (menus['count'] as num?)?.toInt() ?? 0;
+    return 0;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      visualDensity: VisualDensity.compact,
-      leading: CircleAvatar(
-        radius: 17,
-        backgroundColor: _kBrand.withValues(alpha: 0.12),
-        child: Text(
-          '$_sortOrder',
-          style: const TextStyle(
-            color: _kBrand,
-            fontWeight: FontWeight.w800,
-            fontSize: 14,
-          ),
-        ),
-      ),
-      title: Text(
-        _name,
-        style: const TextStyle(
-          color: _kText,
-          fontWeight: FontWeight.w700,
-          fontSize: 15,
-        ),
-      ),
-      trailing: Row(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          IconButton(
-            tooltip: 'Edit $_name',
-            onPressed: onEdit,
-            icon: const Icon(Icons.edit_outlined),
-            color: _kBrand,
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-            padding: EdgeInsets.zero,
+          SizedBox(
+            width: 36,
+            height: 36,
+            child: CircleAvatar(
+              radius: 18,
+              backgroundColor: _kBrand.withValues(alpha: 0.12),
+              child: Text(
+                '$index',
+                style: const TextStyle(
+                  color: _kBrand,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                ),
+              ),
+            ),
           ),
-          IconButton(
-            tooltip: 'Hapus $_name',
-            onPressed: onDelete,
-            icon: const Icon(Icons.delete_outline),
-            color: AdminColors.red,
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-            padding: EdgeInsets.zero,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: _kText,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$_menuCount menu',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: _kMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Edit $_name',
+                onPressed: onEdit,
+                icon: const Icon(Icons.edit_outlined),
+                color: _kBrand,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+                padding: EdgeInsets.zero,
+              ),
+              IconButton(
+                tooltip: 'Hapus $_name',
+                onPressed: onDelete,
+                icon: const Icon(Icons.delete_outline),
+                color: AdminColors.red,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+                padding: EdgeInsets.zero,
+              ),
+            ],
           ),
         ],
       ),
@@ -341,7 +395,6 @@ class _AddCategoryDialogState extends State<AddCategoryDialog> {
         child: const Text('Batal'),
       ),
       FilledButton(
-        key: const Key('save-category'),
         onPressed: () {
           if (!_formKey.currentState!.validate()) return;
           Navigator.pop(context, _nameController.text.trim());
@@ -354,14 +407,17 @@ class _AddCategoryDialogState extends State<AddCategoryDialog> {
 
 class _StateMessage extends StatelessWidget {
   const _StateMessage({required this.message, required this.onRetry});
+
   final String message;
-  final Future<void> Function() onRetry;
+  final VoidCallback onRetry;
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.all(24),
     child: Column(
       children: [
-        Text(message),
+        Text(message, textAlign: TextAlign.center),
+        const SizedBox(height: 8),
         TextButton(onPressed: onRetry, child: const Text('Coba lagi')),
       ],
     ),
