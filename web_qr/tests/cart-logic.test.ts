@@ -176,6 +176,7 @@ describe('Checkout & cart edge-case validation', () => {
     customerWhatsapp: '081234567890',
     orderType: 'DELIVERY',
     deliveryAddress: 'Jl. Merdeka No. 10',
+    deliveryLandmark: 'Dekat masjid',
     ratesLoading: false,
     ratesError: '',
     selectedRate: { id: 'rate-1', zone_name: 'Zona 1', fee: 5000, is_active: true },
@@ -208,6 +209,17 @@ describe('Checkout & cart edge-case validation', () => {
       /Alamat/i,
     )
     assert.match(
+      validateCheckoutInput({ ...baseCheckoutInput, deliveryLandmark: '   ' }) ?? '',
+      /Patokan/i,
+    )
+    assert.match(
+      validateCheckoutInput({
+        ...baseCheckoutInput,
+        deliveryLandmark: 'x'.repeat(500),
+      }) ?? '',
+      /maksimal 500 karakter/i,
+    )
+    assert.match(
       validateCheckoutInput({ ...baseCheckoutInput, selectedRate: null }) ?? '',
       /zona pengantaran/i,
     )
@@ -219,6 +231,7 @@ describe('Checkout & cart edge-case validation', () => {
         ...baseCheckoutInput,
         orderType: 'PICKUP',
         deliveryAddress: '',
+        deliveryLandmark: '',
         selectedRate: null,
       }),
       null,

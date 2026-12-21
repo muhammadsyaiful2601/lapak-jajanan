@@ -11,6 +11,7 @@ export interface CheckoutValidationInput {
   customerWhatsapp: string
   orderType: OrderType
   deliveryAddress: string
+  deliveryLandmark: string
   ratesLoading: boolean
   ratesError: string
   selectedRate: ShippingRate | null
@@ -52,6 +53,16 @@ export function validateCheckoutInput(input: CheckoutValidationInput): string | 
   }
   if (input.orderType === 'DELIVERY' && !input.deliveryAddress.trim()) {
     return 'Alamat pengantaran wajib diisi.'
+  }
+  if (input.orderType === 'DELIVERY' && !input.deliveryLandmark.trim()) {
+    return 'Patokan pengantaran wajib diisi.'
+  }
+  if (
+    input.orderType === 'DELIVERY' &&
+    `${input.deliveryAddress.trim()}\nPatokan: ${input.deliveryLandmark.trim()}`
+      .length > 500
+  ) {
+    return 'Alamat dan patokan pengantaran maksimal 500 karakter.'
   }
   if (input.orderType === 'DELIVERY' && input.ratesLoading) {
     return 'Tunggu sampai tarif pengantaran selesai dimuat.'

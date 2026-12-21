@@ -70,6 +70,7 @@ export function CheckoutPage() {
   const [customerName, setCustomerName] = useState(() => readSavedContact().name ?? '')
   const [whatsapp, setWhatsapp] = useState(() => readSavedContact().whatsapp ?? '')
   const [deliveryAddress, setDeliveryAddress] = useState('')
+  const [deliveryLandmark, setDeliveryLandmark] = useState('')
   const [locationState, setLocationState] = useState<LocationState>('initial')
   const [coordinates, setCoordinates] = useState<{
     latitude: number
@@ -198,6 +199,7 @@ export function CheckoutPage() {
       customerWhatsapp: whatsapp,
       orderType,
       deliveryAddress,
+      deliveryLandmark,
       ratesLoading,
       ratesError,
       selectedRate,
@@ -229,7 +231,9 @@ export function CheckoutPage() {
             customer_name: customerName.trim(),
             customer_whatsapp: whatsapp.trim(),
             delivery_address:
-              orderType === 'DELIVERY' ? deliveryAddress.trim() : null,
+              orderType === 'DELIVERY'
+                ? `${deliveryAddress.trim()}\nPatokan: ${deliveryLandmark.trim()}`
+                : null,
             delivery_lat:
               orderType === 'DELIVERY' ? coordinates?.latitude ?? null : null,
             delivery_lng:
@@ -434,7 +438,7 @@ export function CheckoutPage() {
         <div className="c-checkout-grid">
           <div className="c-checkout-main">
         <SectionCard title="Data Penerima" icon="person_pin_circle">
-          <label className="c-field-label" style={{ marginTop: 12 }} htmlFor="cust-name">
+          <label className="c-field-label c-field-label-spaced" htmlFor="cust-name">
             Nama Lengkap
           </label>
           <div className="c-field-wrap">
@@ -453,7 +457,7 @@ export function CheckoutPage() {
             </span>
           </div>
 
-          <label className="c-field-label" style={{ marginTop: 12 }} htmlFor="cust-wa">
+          <label className="c-field-label c-field-label-spaced" htmlFor="cust-wa">
             Nomor WhatsApp Aktif
           </label>
           <div className="c-field-wrap">
@@ -523,8 +527,13 @@ export function CheckoutPage() {
 
           {orderType === 'DELIVERY' ? (
             <div className="c-panel">
-              <label className="c-field-label" htmlFor="delivery-address">
-                Alamat / Patokan Pengantaran
+              <p className="c-field-hint c-delivery-help">
+                Isi alamat lengkap dan patokan terdekat pada kolom terpisah agar
+                kurir mudah menemukan lokasi Anda.
+              </p>
+
+              <label className="c-field-label c-field-label-spaced" htmlFor="delivery-address">
+                Alamat lengkap (wajib)
               </label>
               <div className="c-field-wrap">
                 <Icon name="location_on" />
@@ -532,12 +541,44 @@ export function CheckoutPage() {
                   id="delivery-address"
                   className="c-field"
                   required
+                  aria-describedby="delivery-address-hint"
                   autoComplete="street-address"
                   value={deliveryAddress}
                   onChange={(event) => setDeliveryAddress(event.target.value)}
-                  placeholder="Nama jalan, nomor rumah, patokan"
+                  placeholder="Nama jalan, nomor rumah, RT/RW"
                 />
               </div>
+              <p
+                id="delivery-address-hint"
+                className="c-field-hint c-delivery-help"
+              >
+                Contoh: Jl. Merdeka No. 10, RT 02/RW 05.
+              </p>
+
+              <label
+                className="c-field-label c-field-label-spaced"
+                htmlFor="delivery-landmark"
+              >
+                Patokan terdekat untuk kurir (wajib)
+              </label>
+              <div className="c-field-wrap">
+                <Icon name="location_on" />
+                <input
+                  id="delivery-landmark"
+                  className="c-field"
+                  required
+                  aria-describedby="delivery-landmark-hint"
+                  value={deliveryLandmark}
+                  onChange={(event) => setDeliveryLandmark(event.target.value)}
+                  placeholder="Contoh: seberang masjid, pagar hijau"
+                />
+              </div>
+              <p
+                id="delivery-landmark-hint"
+                className="c-field-hint c-delivery-help"
+              >
+                Isi ciri atau tempat yang mudah dikenali dekat alamat Anda.
+              </p>
 
               <label className="c-field-label c-field-label-spaced" htmlFor="shipping-rate">
                 Zona Ongkos Kirim

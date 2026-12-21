@@ -192,33 +192,45 @@
 /* ---------- Field ---------- */
 .c-field-label {
   display: block;
+  margin-bottom: 6px;
   font-size: 11px;
   font-weight: 600;
   color: var(--c-on-surface-variant);
 }
 .c-field {
   width: 100%;
-  margin: 5px 0 0;
-  padding: 12px 40px 12px 40px;
-  border: 1px solid transparent;
-  border-radius: 11px;
-  background: var(--c-low);
+  margin: 0;
+  padding: 10px 40px 10px 44px;
+  border: 1px solid #D1D5DB;
+  border-radius: 12px;
+  background: #FAF9F7;
   font: inherit;
   font-size: 14px;
-  color: var(--c-on-surface);
+  color: #111827;
+  outline: none;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+.c-field::placeholder { color: #9CA3AF; }
+.c-field:focus {
+  background: #ffffff;
+  border-color: #7C3A1F;
+  box-shadow: 0 0 0 2px rgba(124, 58, 31, 0.15);
   outline: none;
 }
-.c-field:focus { border-color: var(--c-primary); }
 .c-field-select {
   appearance: none;
-  padding-left: 12px;
+  padding: 10px 12px;
   cursor: pointer;
 }
 .c-field-label-spaced { margin-top: 12px; }
 .c-field-hint {
-  margin: 5px 0 0;
-  font-size: 10px;
-  color: var(--c-on-surface-variant);
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #6B7280;
+}
+.c-delivery-help {
+  font-size: 12px;
+  line-height: 1.45;
 }
 .c-field-suffix .msym { font-size: 18px; color: var(--c-tertiary); }
 .c-delivery-location {
