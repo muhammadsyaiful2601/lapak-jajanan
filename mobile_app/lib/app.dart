@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 import 'package:lapak_jajanan/core/router/app_router.dart';
 import 'package:lapak_jajanan/core/theme/app_theme.dart';
 import 'package:lapak_jajanan/core/update/app_update_gate.dart';
+import 'package:lapak_jajanan/core/notification/order_notification_realtime_listener.dart';
 import 'package:lapak_jajanan/features/shared/widgets/order_sound_realtime_listener.dart';
 
 class LapakJajananApp extends StatelessWidget {
@@ -18,7 +19,9 @@ class LapakJajananApp extends StatelessWidget {
       routerConfig: appRouter,
       builder: (context, child) => AppUpdateGate(
         child: OrderSoundRealtimeListener(
-          child: child ?? const SizedBox.shrink(),
+          child: OrderNotificationRealtimeListener(
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
       localizationsDelegates: [

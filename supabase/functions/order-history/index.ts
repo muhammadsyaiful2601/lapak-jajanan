@@ -43,6 +43,8 @@ interface HistoryOrderRow {
   total_amount: number
   created_at: string
   paid_at: string | null
+  rejected_at: string | null
+  rejection_reason: string | null
   locations: { name: string } | Array<{ name: string }> | null
   ojek_drivers:
     | { name: string; vehicle_plate: string | null }
@@ -180,6 +182,8 @@ Deno.serve(async (req) => {
           'total_amount',
           'created_at',
           'paid_at',
+          'rejected_at',
+          'rejection_reason',
           'locations(name)',
           'ojek_drivers(name, vehicle_plate)',
         ].join(', '),
@@ -236,6 +240,8 @@ Deno.serve(async (req) => {
         total_amount: Number(row.total_amount),
         created_at: row.created_at,
         paid_at: row.paid_at,
+        rejected_at: row.rejected_at,
+        rejection_reason: row.rejection_reason,
         location_name: location?.name ?? null,
         ojek: ojek
           ? {

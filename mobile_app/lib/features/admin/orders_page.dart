@@ -130,6 +130,12 @@ class _OrdersPageState extends State<OrdersPage> {
     await _loadOrders();
   }
 
+  Future<void> _persistCashPayment(OnlineOrder order) async {
+    if (!_isLive || order.id == null) return;
+    await _repository.confirmCashPayment(order: order);
+    await _loadOrders();
+  }
+
   void _refreshNow() {
     if (_isLive) {
       unawaited(_loadOrders());
@@ -210,6 +216,7 @@ class _OrdersPageState extends State<OrdersPage> {
           order: order,
           onOrderChanged: _updateOrder,
           onPersistTransition: _persistTransition,
+          onPersistCashPayment: _persistCashPayment,
         ),
       ),
       transitionBuilder: (context, animation, secondaryAnimation, child) {
@@ -236,33 +243,167 @@ class _OrdersPageState extends State<OrdersPage> {
       (total, order) => total + order.totalPayment,
     );
 
+    if (MediaQuery.sizeOf(context).width >= 800) {
+      return _buildWideLayout(completedToday.length, completedRevenue);
+    }
+
     final compact = MediaQuery.sizeOf(context).width < 480;
     final horizontalPadding = compact ? 16.0 : 22.0;
-    return ListView(
-      key: const Key('orders-scroll-view'),
-      padding: EdgeInsets.fromLTRB(
-        horizontalPadding,
-        18,
-        horizontalPadding,
-        32,
+    return SafeArea(
+      child: ListView(
+        key: const Key('orders-scroll-view'),
+        padding: EdgeInsets.fromLTRB(
+          horizontalPadding,
+          18,
+          horizontalPadding,
+          32,
+        ),
+        children: [
+          _buildHeader(),
+          const SizedBox(height: 18),
+          if (_loadError != null) ...[
+            _buildErrorBanner(),
+            const SizedBox(height: 12),
+          ],
+          if (_isLoading && _orders.isEmpty) ...[
+            const LinearProgressIndicator(),
+            const SizedBox(height: 12),
+          ],
+          _buildMetrics(completedToday.length, completedRevenue),
+          const SizedBox(height: 14),
+          _buildFilters(),
+          const SizedBox(height: 14),
+          _buildOrdersList(),
+        ],
       ),
-      children: [
-        _buildHeader(),
-        const SizedBox(height: 18),
-        if (_loadError != null) ...[
-          _buildErrorBanner(),
-          const SizedBox(height: 12),
+    );
+  }
+
+  Widget _buildWideLayout(int completedCount, int completedRevenue) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final compactHeader = constraints.maxWidth < 900;
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (!compactHeader)
+                            Text(
+                              'OPERASIONAL ONLINE',
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: AdminColors.primary,
+                                    letterSpacing: 1,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                          Text(
+                            'Pesanan Pelanggan Online',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style:
+                                (compactHeader
+                                        ? Theme.of(context)
+                                              .textTheme
+                                              .titleMedium
+                                        : Theme.of(context)
+                                              .textTheme
+                                              .titleLarge)
+                                    ?.copyWith(
+                                      color: AdminColors.text,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (compactHeader)
+                      const Tooltip(
+                        message: 'Live Order Feed Aktif • Auto-Refresh 15s',
+                        child: Icon(
+                          Icons.circle,
+                          size: 10,
+                          color: AdminColors.green,
+                        ),
+                      )
+                    else
+                      const _LiveFeedBadge(),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      key: const Key('order-sound-toggle'),
+                      tooltip:
+                          'Suara Notifikasi: ${_soundEnabled ? 'Nyala' : 'Mati'}',
+                      onPressed: () =>
+                          setState(() => _soundEnabled = !_soundEnabled),
+                      icon: Icon(
+                        _soundEnabled
+                            ? Icons.volume_up_outlined
+                            : Icons.volume_off,
+                      ),
+                    ),
+                    IconButton.filled(
+                      key: const Key('order-refresh'),
+                      tooltip: 'Segarkan Sekarang',
+                      onPressed: _refreshNow,
+                      icon: const Icon(Icons.refresh),
+                    ),
+                  ],
+                );
+              },
+            ),
+            if (_loadError != null) ...[
+              const SizedBox(height: 6),
+              _buildCompactErrorBanner(),
+            ],
+            if (_isLoading && _orders.isEmpty)
+              const LinearProgressIndicator(minHeight: 2),
+            const SizedBox(height: 8),
+            _buildMetrics(completedCount, completedRevenue, wide: true),
+            const SizedBox(height: 8),
+            _buildFilters(compact: true),
+            const SizedBox(height: 8),
+            Expanded(child: _buildOrdersList(expanded: true)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompactErrorBanner() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDECEC),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFF3B5B5)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.cloud_off, color: Color(0xFFB3261E), size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Pesanan gagal dimuat: $_loadError',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Color(0xFF8C1D18), fontSize: 11),
+            ),
+          ),
+          TextButton(
+            onPressed: () => unawaited(_loadOrders()),
+            child: const Text('Coba lagi'),
+          ),
         ],
-        if (_isLoading && _orders.isEmpty) ...[
-          const LinearProgressIndicator(),
-          const SizedBox(height: 12),
-        ],
-        _buildMetrics(completedToday.length, completedRevenue),
-        const SizedBox(height: 14),
-        _buildFilters(),
-        const SizedBox(height: 14),
-        _buildOrdersList(),
-      ],
+      ),
     );
   }
 
@@ -452,7 +593,11 @@ class _OrdersPageState extends State<OrdersPage> {
     );
   }
 
-  Widget _buildMetrics(int completedCount, int completedRevenue) {
+  Widget _buildMetrics(
+    int completedCount,
+    int completedRevenue, {
+    bool wide = false,
+  }) {
     final metrics = [
       _OrderMetric(
         label: 'Menunggu Konfirmasi',
@@ -488,6 +633,23 @@ class _OrdersPageState extends State<OrdersPage> {
       ),
     ];
 
+    if (wide) {
+      return Row(
+        children: [
+          for (var index = 0; index < metrics.length; index++) ...[
+            if (index > 0) const SizedBox(width: 8),
+            Expanded(
+              child: SizedBox(
+                key: Key('order-metric-$index'),
+                height: 100,
+                child: _OrderMetricCard(metric: metrics[index]),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -506,7 +668,7 @@ class _OrdersPageState extends State<OrdersPage> {
     );
   }
 
-  Widget _buildFilters() {
+  Widget _buildFilters({bool compact = false}) {
     final filters = <(String, OnlineOrderStatus?)>[
       ('Semua', null),
       ('Menunggu Konfirmasi', OnlineOrderStatus.menungguKonfirmasi),
@@ -514,6 +676,62 @@ class _OrdersPageState extends State<OrdersPage> {
       ('Diantar', OnlineOrderStatus.diantar),
       ('Selesai', OnlineOrderStatus.selesai),
     ];
+
+    if (compact) {
+      return Material(
+        color: Colors.transparent,
+        child: Column(
+          children: [
+            SizedBox(
+              height: 32,
+              child: SingleChildScrollView(
+                key: const Key('order-status-filter-scroll'),
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var index = 0; index < filters.length; index++) ...[
+                      Builder(
+                        builder: (context) {
+                          final (label, status) = filters[index];
+                          final selected = _statusFilter == status;
+                          return ChoiceChip(
+                            key: Key('order-filter-${status?.name ?? 'all'}'),
+                            label: Text(
+                              '$label · ${status == null ? _orders.length : _countForStatus(status)}',
+                            ),
+                            selected: selected,
+                            onSelected: (_) =>
+                                setState(() => _statusFilter = status),
+                            selectedColor: AdminColors.primary,
+                            labelStyle: TextStyle(
+                              color: selected ? Colors.white : AdminColors.text,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 11,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          );
+                        },
+                      ),
+                      if (index < filters.length - 1) const SizedBox(width: 6),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(flex: 2, child: _buildSearchField()),
+                const SizedBox(width: 8),
+                Expanded(child: _buildTypeDropdown()),
+                const SizedBox(width: 8),
+                Expanded(child: _buildPaymentDropdown()),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
 
     return AdminSectionCard(
       title: 'Filter & Pencarian',
@@ -672,14 +890,34 @@ class _OrdersPageState extends State<OrdersPage> {
     );
   }
 
-  Widget _buildOrdersList() {
+  Widget _buildOrdersList({bool expanded = false}) {
     final orders = _visibleOrders;
     return AdminSectionCard(
       title: 'Daftar Pesanan Pelanggan',
       subtitle: '${orders.length} pesanan ditampilkan',
       padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
       child: orders.isEmpty
-          ? const _EmptyOrders()
+          ? expanded
+                ? const Expanded(child: _EmptyOrders())
+                : const _EmptyOrders()
+          : expanded
+          ? Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.only(bottom: 8),
+                itemCount: orders.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (context, index) => _OrderCard(
+                  order: orders[index],
+                  refreshedAt: _lastRefreshedAt,
+                  onDetail: () => _showOrderDetail(orders[index]),
+                  onProcess:
+                      orders[index].status ==
+                          OnlineOrderStatus.menungguKonfirmasi
+                      ? () => _showOrderDetail(orders[index])
+                      : null,
+                ),
+              ),
+            )
           : Column(
               children: [
                 for (var index = 0; index < orders.length; index++) ...[
@@ -975,22 +1213,22 @@ class _OrderMetricCard extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 Container(
-                  width: 30,
-                  height: 30,
+                  width: 24,
+                  height: 24,
                   decoration: BoxDecoration(
                     color: metric.background,
                     borderRadius: BorderRadius.circular(9),
                   ),
-                  child: Icon(metric.icon, color: metric.color, size: 16),
+                  child: Icon(metric.icon, color: metric.color, size: 14),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 4),
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerRight,
@@ -1018,10 +1256,10 @@ class _OrderMetricCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             Text(
               metric.label,
-              maxLines: 2,
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: AdminColors.muted,
@@ -1188,6 +1426,7 @@ class _OrderDetailDrawer extends StatefulWidget {
     required this.order,
     required this.onOrderChanged,
     this.onPersistTransition,
+    this.onPersistCashPayment,
   });
 
   final OnlineOrder order;
@@ -1200,6 +1439,7 @@ class _OrderDetailDrawer extends StatefulWidget {
     String? rejectionReason,
   )?
   onPersistTransition;
+  final Future<void> Function(OnlineOrder order)? onPersistCashPayment;
 
   @override
   State<_OrderDetailDrawer> createState() => _OrderDetailDrawerState();
@@ -1209,6 +1449,7 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
   final GlobalKey<ScaffoldMessengerState> _drawerMessengerKey =
       GlobalKey<ScaffoldMessengerState>();
   late OnlineOrder _order;
+  bool _isConfirmingPayment = false;
 
   @override
   void initState() {
@@ -1262,7 +1503,9 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
         if (!mounted) return;
         _drawerMessengerKey.currentState?.showSnackBar(
           SnackBar(
-            content: Text('Status gagal disimpan: ${friendlyErrorMessage(error)}'),
+            content: Text(
+              'Status gagal disimpan: ${friendlyErrorMessage(error)}',
+            ),
             backgroundColor: const Color(0xFFB3261E),
           ),
         );
@@ -1273,6 +1516,56 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
     if (!mounted) return;
     widget.onOrderChanged(updatedOrder);
     setState(() => _order = updatedOrder);
+  }
+
+  Future<void> _confirmCashPayment() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Konfirmasi pembayaran tunai?'),
+        content: Text(
+          'Pastikan pembayaran ${_formatRupiah(_order.totalPayment)} untuk '
+          '${_order.orderNumber} sudah diterima. Status pesanan tetap '
+          '${_order.currentStatusLabel}.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Kembali'),
+          ),
+          FilledButton(
+            key: const Key('confirm-cash-payment'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Ya, Pembayaran Diterima'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isConfirmingPayment = true);
+    try {
+      final paidOrder = _order.confirmCashPayment();
+      final persist = widget.onPersistCashPayment;
+      if (persist != null && _order.id != null) {
+        await persist(_order);
+      }
+      if (!mounted) return;
+      widget.onOrderChanged(paidOrder);
+      setState(() => _order = paidOrder);
+    } catch (error) {
+      if (!mounted) return;
+      _drawerMessengerKey.currentState?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Pembayaran gagal diperbarui: ${friendlyErrorMessage(error)}',
+          ),
+          backgroundColor: const Color(0xFFB3261E),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isConfirmingPayment = false);
+    }
   }
 
   Future<void> _openWhatsApp() async {
@@ -1303,7 +1596,10 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
     OnlineOrderStatus.menungguKonfirmasi =>
       'Terima & Proses Pesanan (Kirim ke Dapur)',
     OnlineOrderStatus.diproses => 'Kirim Pesanan / Panggil Kurir',
-    OnlineOrderStatus.diantar => 'Selesaikan Pesanan',
+    OnlineOrderStatus.diantar =>
+      _order.canConfirmCashPayment
+          ? 'Selesaikan & Konfirmasi Tunai'
+          : 'Selesaikan Pesanan',
     OnlineOrderStatus.selesai || OnlineOrderStatus.ditolak => null,
   };
 
@@ -1559,6 +1855,19 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
                 icon: const Icon(Icons.print_outlined, size: 18),
                 label: const Text('Cetak Struk Dapur'),
               ),
+              if (_order.canConfirmCashPayment)
+                OutlinedButton.icon(
+                  key: const Key('order-confirm-cash-payment'),
+                  onPressed: _isConfirmingPayment ? null : _confirmCashPayment,
+                  icon: _isConfirmingPayment
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.payments_outlined, size: 18),
+                  label: const Text('Konfirmasi Pembayaran Tunai'),
+                ),
               if (_order.status == OnlineOrderStatus.menungguKonfirmasi)
                 TextButton.icon(
                   key: const Key('order-action-reject'),
@@ -1791,11 +2100,9 @@ class _OrderProgressStepper extends StatelessWidget {
       OnlineOrderStatus.selesai => 3,
     };
     final labels = [
-      'Menunggu',
-      'Dapur (Diproses)',
-      order.type == OnlineOrderType.pickup
-          ? 'Diantar (Siap Diambil)'
-          : 'Diantar (Kurir)',
+      'Menunggu Konfirmasi',
+      'Diproses di Dapur',
+      order.type == OnlineOrderType.pickup ? 'Siap Diambil' : 'Diantar Kurir',
       'Selesai',
     ];
     final timestamps = [

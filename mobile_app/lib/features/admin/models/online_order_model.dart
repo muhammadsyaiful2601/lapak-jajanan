@@ -9,7 +9,7 @@ enum OnlineOrderStatus {
 extension OnlineOrderStatusLabel on OnlineOrderStatus {
   String get label => switch (this) {
     OnlineOrderStatus.menungguKonfirmasi => 'Menunggu Konfirmasi',
-    OnlineOrderStatus.diproses => 'Diproses Dapur',
+    OnlineOrderStatus.diproses => 'Diproses di Dapur',
     OnlineOrderStatus.diantar => 'Diantar Kurir',
     OnlineOrderStatus.selesai => 'Selesai',
     OnlineOrderStatus.ditolak => 'Ditolak / Dibatalkan',
@@ -27,7 +27,7 @@ extension OnlineOrderTypeLabel on OnlineOrderType {
 
 enum OnlinePaymentMethod { qris, cash }
 
-enum OnlinePaymentStatus { lunas, kasir }
+enum OnlinePaymentStatus { pending, lunas, expired, failed, refunded }
 
 class StatusTimestamp {
   const StatusTimestamp({
@@ -126,6 +126,7 @@ class OnlineOrder {
     this.rejectionReason,
     this.id,
     this.ticketCode,
+    this.paidAt,
     this.driverName,
     this.driverPlate,
   }) : assert(subtotalMenu >= 0),
@@ -136,6 +137,7 @@ class OnlineOrder {
 
   /// `orders.ticket_code` asli, mis. `TKT-101` (null untuk data pratinjau).
   final String? ticketCode;
+  final DateTime? paidAt;
 
   /// Nama & pelat ojek yang ditugaskan, bila ada.
   final String? driverName;
@@ -163,14 +165,26 @@ class OnlineOrder {
   String get paymentLabel {
     final method = switch (paymentMethod) {
       OnlinePaymentMethod.qris => 'QRIS',
-      OnlinePaymentMethod.cash => 'Cash',
+      OnlinePaymentMethod.cash => 'Tunai',
     };
     final payment = switch (paymentStatus) {
       OnlinePaymentStatus.lunas => 'Lunas',
-      OnlinePaymentStatus.kasir => 'Kasir',
+      OnlinePaymentStatus.pending =>
+        paymentMethod == OnlinePaymentMethod.cash
+            ? 'Bayar di Kasir'
+            : 'Belum Dibayar',
+      OnlinePaymentStatus.expired => 'Kedaluwarsa',
+      OnlinePaymentStatus.failed => 'Gagal',
+      OnlinePaymentStatus.refunded => 'Direfund',
     };
     return '$method • $payment';
   }
+
+  bool get canConfirmCashPayment =>
+      paymentMethod == OnlinePaymentMethod.cash &&
+      paymentStatus == OnlinePaymentStatus.pending &&
+      status != OnlineOrderStatus.selesai &&
+      status != OnlineOrderStatus.ditolak;
 
   String get currentStatusLabel =>
       type == OnlineOrderType.pickup && status == OnlineOrderStatus.diantar
@@ -236,11 +250,61 @@ class OnlineOrder {
       subtotalMenu: subtotalMenu,
       deliveryFee: deliveryFee,
       paymentMethod: paymentMethod,
-      paymentStatus: paymentStatus,
+      paymentStatus:
+          nextStatus == OnlineOrderStatus.selesai &&
+              paymentMethod == OnlinePaymentMethod.cash &&
+              paymentStatus == OnlinePaymentStatus.pending
+          ? OnlinePaymentStatus.lunas
+          : paymentStatus,
       status: nextStatus,
       timestamps: timestamps.recordTransition(nextStatus, changedAt),
       id: id,
       ticketCode: ticketCode,
+      paidAt:
+          nextStatus == OnlineOrderStatus.selesai &&
+              paymentMethod == OnlinePaymentMethod.cash &&
+              paymentStatus == OnlinePaymentStatus.pending
+          ? paidAt ?? changedAt
+          : paidAt,
+      driverName: driverName,
+      driverPlate: driverPlate,
+    );
+  }
+
+  OnlineOrder confirmCashPayment({DateTime? at}) {
+    if (!canConfirmCashPayment) {
+      throw StateError('Pesanan ini tidak menunggu pembayaran tunai.');
+    }
+
+    final paidTime = at ?? DateTime.now();
+    if (paidTime.isBefore(timestamps.createdAt)) {
+      throw ArgumentError.value(
+        paidTime,
+        'at',
+        'Waktu pembayaran tidak boleh lebih awal dari waktu pesanan masuk.',
+      );
+    }
+
+    return OnlineOrder(
+      orderNumber: orderNumber,
+      customerName: customerName,
+      whatsappNumber: whatsappNumber,
+      type: type,
+      address: address,
+      driverNote: driverNote,
+      distanceKm: distanceKm,
+      estimatedDeliveryMinutes: estimatedDeliveryMinutes,
+      rejectionReason: rejectionReason,
+      items: items,
+      subtotalMenu: subtotalMenu,
+      deliveryFee: deliveryFee,
+      paymentMethod: paymentMethod,
+      paymentStatus: OnlinePaymentStatus.lunas,
+      status: status,
+      timestamps: timestamps,
+      id: id,
+      ticketCode: ticketCode,
+      paidAt: paidTime,
       driverName: driverName,
       driverPlate: driverPlate,
     );
@@ -292,9 +356,7 @@ class OnlineOrder {
       paymentMethod: (row['payment_method'] ?? '').toString() == 'QRIS'
           ? OnlinePaymentMethod.qris
           : OnlinePaymentMethod.cash,
-      paymentStatus: (row['payment_status'] ?? '').toString() == 'PAID'
-          ? OnlinePaymentStatus.lunas
-          : OnlinePaymentStatus.kasir,
+      paymentStatus: _onlinePaymentStatusFromDb(row['payment_status']),
       status: status,
       timestamps: StatusTimestamp(
         createdAt: _asDate(row['created_at']) ?? DateTime.now(),
@@ -305,12 +367,23 @@ class OnlineOrder {
         rejectedAt: _asDate(row['rejected_at']),
       ),
       rejectionReason: _optionalString(row['rejection_reason']),
+      paidAt: _asDate(row['paid_at']),
       driverName: ojekRow == null ? null : _optionalString(ojekRow['name']),
       driverPlate: ojekRow == null
           ? null
           : _optionalString(ojekRow['vehicle_plate']),
     );
   }
+}
+
+OnlinePaymentStatus _onlinePaymentStatusFromDb(Object? value) {
+  return switch (value?.toString()) {
+    'PAID' => OnlinePaymentStatus.lunas,
+    'EXPIRED' => OnlinePaymentStatus.expired,
+    'FAILED' => OnlinePaymentStatus.failed,
+    'REFUNDED' => OnlinePaymentStatus.refunded,
+    _ => OnlinePaymentStatus.pending,
+  };
 }
 
 OnlineOrderStatus _onlineStatusFromDb(Object? value) {

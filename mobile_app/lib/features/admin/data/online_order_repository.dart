@@ -67,9 +67,10 @@ class OnlineOrderRepository {
         patch['delivered_at'] = now;
       case OnlineOrderStatus.selesai:
         patch['completed_at'] = now;
-        // Uang tunai dianggap diterima saat kasir menyelesaikan pesanan.
-        // QRIS tetap menunggu konfirmasi gateway/webhook.
-        if (order.paymentMethod == OnlinePaymentMethod.cash) {
+        // Completing a cash order also confirms payment if the cashier has
+        // not recorded it separately yet.
+        if (order.paymentMethod == OnlinePaymentMethod.cash &&
+            order.paymentStatus == OnlinePaymentStatus.pending) {
           patch['payment_status'] = 'PAID';
           patch['paid_at'] = now;
         }
@@ -77,7 +78,8 @@ class OnlineOrderRepository {
         patch['rejected_at'] = now;
         patch['rejection_reason'] = rejectionReason?.trim();
         // Batalkan pembayaran agar tidak terhitung sebagai pendapatan.
-        patch['payment_status'] = order.paymentStatus == OnlinePaymentStatus.lunas
+        patch['payment_status'] =
+            order.paymentStatus == OnlinePaymentStatus.lunas
             ? 'REFUNDED'
             : 'FAILED';
       case OnlineOrderStatus.menungguKonfirmasi:
@@ -94,6 +96,36 @@ class OnlineOrderRepository {
       throw StateError(
         'Status pesanan tidak berubah. Pastikan akun kasir memiliki role '
         'admin pada app_metadata dan kebijakan RLS sudah dipasang.',
+      );
+    }
+  }
+
+  /// Confirms a cash payment without changing the order's fulfillment state.
+  Future<void> confirmCashPayment({required OnlineOrder order}) async {
+    final id = order.id;
+    if (id == null) {
+      throw StateError(
+        'Pesanan ini berasal dari data pratinjau lokal dan tidak tersimpan '
+        'di Supabase.',
+      );
+    }
+    if (!order.canConfirmCashPayment) {
+      throw StateError('Pesanan ini tidak menunggu pembayaran tunai.');
+    }
+
+    final now = DateTime.now().toUtc().toIso8601String();
+    final updated = await client
+        .from('orders')
+        .update({'payment_status': 'PAID', 'paid_at': now, 'updated_at': now})
+        .eq('id', id)
+        .eq('payment_method', 'CASH')
+        .eq('payment_status', 'PENDING')
+        .select('id');
+
+    if ((updated as List).isEmpty) {
+      throw StateError(
+        'Pembayaran tidak berubah. Muat ulang pesanan dan periksa status '
+        'pembayaran terbaru.',
       );
     }
   }

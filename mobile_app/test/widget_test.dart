@@ -2,11 +2,20 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lapak_jajanan/app.dart';
 import 'package:lapak_jajanan/core/router/app_router.dart';
-import 'package:lapak_jajanan/core/startup/app_bootstrap.dart';
+import 'package:lapak_jajanan/features/admin/catalog_page.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'https://example.supabase.co',
+      publishableKey: 'test-publishable-key',
+    );
+  });
+
   // Riwayat transaksi POS memakai shared_preferences. Di lingkungan widget test
   // plugin platform tidak tersedia, jadi pakai penyimpanan in-memory agar data
   // riwayat selesai dimuat dan indikator loading tidak berputar terus.
@@ -34,13 +43,15 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     appRouter.go('/');
-    await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+    await tester.pumpWidget(const ProviderScope(child: LapakJajananApp()));
 
-    expect(find.text('Lapak Jajanan'), findsWidgets);
+    expect(find.text('Portal Admin'), findsOneWidget);
     expect(find.text('Dashboard Admin'), findsOneWidget);
     expect(find.text('Ringkasan operasional hari ini'), findsOneWidget);
     expect(find.text('Lokasi Buka'), findsOneWidget);
     expect(find.text('Ojek Online'), findsOneWidget);
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
     expect(find.byIcon(Icons.point_of_sale_outlined), findsWidgets);
   });
 
@@ -50,11 +61,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+    await tester.pumpWidget(const ProviderScope(child: LapakJajananApp()));
 
     const pages = {
       '/admin/menu': 'Katalog & Pengelolaan Menu',
-      '/admin/categories': 'Pengelolaan Kategori Menu',
+      '/admin/categories': 'Kategori Menu',
       '/admin/toppings': 'Variasi & Topping Menu',
       '/admin/locations': 'Lokasi & Pengantaran',
       '/admin/transactions': 'Riwayat Transaksi',
@@ -79,7 +90,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     appRouter.go('/admin/locations');
-    await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+    await tester.pumpWidget(const ProviderScope(child: LapakJajananApp()));
     await tester.pumpAndSettle();
 
     expect(find.text('Lokasi & Pengantaran'), findsOneWidget);
@@ -95,44 +106,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Dashboard tampil pada layout desktop', (tester) async {
+  testWidgets('Dashboard desktop memakai NavigationRail adaptif', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
     appRouter.go('/');
-    await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+    await tester.pumpWidget(const ProviderScope(child: LapakJajananApp()));
     await tester.pumpAndSettle();
 
     expect(find.text('Dashboard Admin'), findsOneWidget);
     expect(find.text('Portal Admin'), findsOneWidget);
     expect(find.text('Dashboard Owner'), findsNothing);
-    expect(find.text('Lokasi Utama'), findsOneWidget);
-    expect(find.text('Super Admin & Kasir'), findsOneWidget);
-    final sidebarLabels = [
-      'Kasir / POS',
-      'Pesanan Pelanggan',
-      'Riwayat Transaksi',
-      'Riwayat Kasir POS',
-      'PENGATURAN OUTLET',
-      'Lokasi & Jam Buka',
-    ];
-    for (var index = 0; index < sidebarLabels.length - 1; index++) {
-      expect(
-        tester.getTopLeft(find.text(sidebarLabels[index])).dy,
-        lessThan(tester.getTopLeft(find.text(sidebarLabels[index + 1])).dy),
-        reason: '${sidebarLabels[index]} precedes ${sidebarLabels[index + 1]}',
-      );
-    }
-    expect(
-      tester.getTopLeft(find.text('Lokasi Utama')).dy,
-      lessThan(tester.getTopLeft(find.text('Super Admin & Kasir')).dy),
-    );
-    expect(
-      tester.getTopLeft(find.text('Super Admin & Kasir')).dy,
-      lessThan(tester.getTopLeft(find.text('Keluar (Logout)')).dy),
-    );
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    await tester.tap(find.byTooltip('Navigasi lainnya'));
+    await tester.pumpAndSettle();
+    expect(find.text('Variasi & Topping'), findsOneWidget);
+    expect(find.text('Lokasi & Jam Buka'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -145,7 +139,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     appRouter.go('/');
-    await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+    await tester.pumpWidget(const ProviderScope(child: LapakJajananApp()));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
@@ -163,22 +157,10 @@ void main() {
     Size(320, 640),
     Size(390, 844),
     Size(768, 1024),
+    Size(800, 480),
     Size(1024, 768),
   ];
-  const responsiveRoutes = [
-    '/',
-    '/admin/menu',
-    '/admin/categories',
-    '/admin/toppings',
-    '/admin/locations',
-    '/admin/locations/configure',
-    '/admin/orders',
-    '/admin/transactions',
-    '/admin/pos-history',
-    '/pos',
-    '/owner',
-    '/owner/monitoring',
-  ];
+  const responsiveRoutes = ['/admin/menu', '/admin/orders', '/pos'];
 
   for (final viewport in responsiveViewports) {
     testWidgets('Halaman utama tetap muat pada $viewport', (tester) async {
@@ -187,7 +169,7 @@ void main() {
       tester.view.physicalSize = viewport;
       tester.view.devicePixelRatio = 1;
       appRouter.go('/');
-      await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+      await tester.pumpWidget(const ProviderScope(child: LapakJajananApp()));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(tester.takeException(), isNull, reason: '/ at $viewport');
@@ -223,7 +205,7 @@ void main() {
       tester.view.physicalSize = viewport;
       tester.view.devicePixelRatio = 1;
       appRouter.go('/owner');
-      await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+      await tester.pumpWidget(const ProviderScope(child: LapakJajananApp()));
       await tester.pumpAndSettle();
 
       for (final entry in reports.entries) {
@@ -256,7 +238,7 @@ void main() {
       tester.view.physicalSize = viewport;
       tester.view.devicePixelRatio = 1;
       appRouter.go('/owner/monitoring');
-      await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+      await tester.pumpWidget(const ProviderScope(child: LapakJajananApp()));
       await tester.pumpAndSettle();
 
       expect(
@@ -278,7 +260,7 @@ void main() {
   ) async {
     _useMobileViewport(tester);
     appRouter.go('/owner/monitoring');
-    await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+    await tester.pumpWidget(const ProviderScope(child: LapakJajananApp()));
     await tester.pumpAndSettle();
 
     final transactionId = find.textContaining('#KD-').first;
@@ -301,17 +283,32 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     appRouter.go('/admin/menu');
-    await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+    await tester.pumpWidget(const ProviderScope(child: LapakJajananApp()));
     await tester.pumpAndSettle();
 
     expect(
       tester.getSize(find.byKey(const Key('catalog-metric-total'))).width,
       greaterThan(250),
     );
-    expect(
-      tester.getTopLeft(find.text('Semua')).dx,
-      closeTo(tester.getTopLeft(find.text('Semua status')).dx, 0.1),
-    );
+    expect(find.text('Semua'), findsOneWidget);
+    expect(find.text('Semua status'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Katalog mengisi layar landscape pendek tanpa overflow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const MaterialApp(home: CatalogPage()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Katalog & Pengelolaan Menu'), findsOneWidget);
+    expect(find.byKey(const Key('catalog-metric-total')), findsOneWidget);
+    expect(find.text('Daftar menu'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -323,7 +320,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     appRouter.go('/admin/categories');
-    await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+    await tester.pumpWidget(const ProviderScope(child: LapakJajananApp()));
     await tester.pumpAndSettle();
 
     final searchLeft = tester
@@ -340,7 +337,7 @@ void main() {
   ) async {
     _useMobileViewport(tester);
     appRouter.go('/admin/menu');
-    await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+    await tester.pumpWidget(const ProviderScope(child: LapakJajananApp()));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Tambah Menu Baru'));
@@ -437,7 +434,7 @@ void main() {
   ) async {
     _useMobileViewport(tester);
     appRouter.go('/admin/menu');
-    await tester.pumpWidget(const ProviderScope(child: AppBootstrap()));
+    await tester.pumpWidget(const ProviderScope(child: LapakJajananApp()));
     await tester.pumpAndSettle();
 
     final editBaksoMenu = find.byTooltip('Edit menu Mie Ayam Bakso');

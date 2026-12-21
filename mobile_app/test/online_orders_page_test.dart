@@ -13,10 +13,81 @@ OnlineOrder _scrollTestOrder() {
     subtotalMenu: 22000,
     deliveryFee: 0,
     paymentMethod: OnlinePaymentMethod.cash,
-    paymentStatus: OnlinePaymentStatus.kasir,
+    paymentStatus: OnlinePaymentStatus.pending,
     status: OnlineOrderStatus.menungguKonfirmasi,
     timestamps: StatusTimestamp(createdAt: DateTime.utc(2026, 12, 12, 4)),
   );
+}
+
+List<OnlineOrder> _testOrders() {
+  final now = DateTime.now().toUtc();
+  final createdAt = now.subtract(const Duration(hours: 1));
+
+  OnlineOrder order(
+    String number,
+    OnlineOrderStatus status, {
+    String? whatsapp,
+    OnlineOrderType type = OnlineOrderType.pickup,
+    bool completedToday = false,
+  }) {
+    final timestamps = StatusTimestamp(
+      createdAt: createdAt,
+      confirmedAt:
+          status == OnlineOrderStatus.diproses ||
+              status == OnlineOrderStatus.diantar ||
+              status == OnlineOrderStatus.selesai
+          ? createdAt.add(const Duration(minutes: 5))
+          : null,
+      processedAt:
+          status == OnlineOrderStatus.diproses ||
+              status == OnlineOrderStatus.diantar ||
+              status == OnlineOrderStatus.selesai
+          ? createdAt.add(const Duration(minutes: 10))
+          : null,
+      deliveredAt:
+          status == OnlineOrderStatus.diantar ||
+              status == OnlineOrderStatus.selesai
+          ? createdAt.add(const Duration(minutes: 20))
+          : null,
+      completedAt: completedToday ? now : null,
+      rejectedAt: status == OnlineOrderStatus.ditolak ? now : null,
+    );
+    return OnlineOrder(
+      orderNumber: number,
+      customerName: number == '#KD-5091' ? 'Udin Gaming' : 'Pelanggan $number',
+      whatsappNumber: whatsapp ?? '081234567899',
+      type: type,
+      address: 'Jl. Merdeka No. 10',
+      driverNote: 'Rumah pagar hijau dekat masjid',
+      items: const [
+        OnlineOrderItem(name: 'Bakso Urat', quantity: 1, unitPrice: 22000),
+      ],
+      subtotalMenu: 22000,
+      deliveryFee: type == OnlineOrderType.delivery ? 5000 : 0,
+      paymentMethod: OnlinePaymentMethod.cash,
+      paymentStatus: OnlinePaymentStatus.pending,
+      status: status,
+      timestamps: timestamps,
+    );
+  }
+
+  return [
+    order(
+      '#KD-5091',
+      OnlineOrderStatus.menungguKonfirmasi,
+      whatsapp: '081234567810',
+      type: OnlineOrderType.delivery,
+    ),
+    order('#KD-5090', OnlineOrderStatus.menungguKonfirmasi),
+    order('#KD-5089', OnlineOrderStatus.diproses),
+    order('#KD-5088', OnlineOrderStatus.diproses),
+    order('#KD-5087', OnlineOrderStatus.diantar),
+    order('#KD-5086', OnlineOrderStatus.diantar),
+    order('#KD-5085', OnlineOrderStatus.selesai, completedToday: true),
+    order('#KD-5084', OnlineOrderStatus.selesai, completedToday: true),
+    order('#KD-5083', OnlineOrderStatus.ditolak),
+    order('#KD-5082', OnlineOrderStatus.ditolak),
+  ];
 }
 
 void main() {
@@ -28,7 +99,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: OrdersPage()));
+    await tester.pumpWidget(
+      MaterialApp(home: OrdersPage(initialOrders: _testOrders())),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Pesanan Pelanggan Online'), findsOneWidget);
@@ -66,7 +139,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: OrdersPage()));
+    await tester.pumpWidget(
+      MaterialApp(home: OrdersPage(initialOrders: _testOrders())),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(
@@ -87,7 +162,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: OrdersPage()));
+    await tester.pumpWidget(
+      MaterialApp(home: OrdersPage(initialOrders: _testOrders())),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('order-detail-#KD-5091')));
@@ -145,7 +222,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: OrdersPage()));
+    await tester.pumpWidget(
+      MaterialApp(home: OrdersPage(initialOrders: _testOrders())),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('order-detail-#KD-5091')));
     await tester.pumpAndSettle();
@@ -186,6 +265,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('cashier confirms cash payment without changing order status', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(home: OrdersPage(initialOrders: [_scrollTestOrder()])),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('order-detail-#TKT-116')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tunai • Bayar di Kasir'), findsAtLeastNWidgets(1));
+    await tester.tap(find.byKey(const Key('order-confirm-cash-payment')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-cash-payment')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tunai • Lunas'), findsAtLeastNWidgets(1));
+    expect(find.text('Menunggu Konfirmasi'), findsAtLeastNWidgets(1));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('drawer confirms kitchen slip printing with a snackbar', (
     tester,
   ) async {
@@ -194,7 +299,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: OrdersPage()));
+    await tester.pumpWidget(
+      MaterialApp(home: OrdersPage(initialOrders: _testOrders())),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('order-detail-#KD-5091')));
     await tester.pumpAndSettle();
@@ -211,7 +318,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const MaterialApp(home: OrdersPage()));
+    await tester.pumpWidget(
+      MaterialApp(home: OrdersPage(initialOrders: _testOrders())),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Pesanan Pelanggan Online'), findsOneWidget);
@@ -255,6 +364,32 @@ void main() {
       tester.getSize(find.byKey(const Key('order-card-#TKT-116'))).width,
       lessThanOrEqualTo(390),
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('wide orders dashboard fits short landscape with four metrics', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(home: OrdersPage(initialOrders: _testOrders())),
+    );
+    await tester.pumpAndSettle();
+
+    final metricTop = tester
+        .getTopLeft(find.byKey(const Key('order-metric-0')))
+        .dy;
+    for (var index = 1; index < 4; index++) {
+      expect(
+        tester.getTopLeft(find.byKey(Key('order-metric-$index'))).dy,
+        closeTo(metricTop, 0.1),
+      );
+    }
+    expect(find.text('10 pesanan ditampilkan'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

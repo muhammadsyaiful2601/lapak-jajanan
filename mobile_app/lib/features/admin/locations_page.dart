@@ -138,7 +138,7 @@ class _LocationsTab extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 12),
-        for (final location in state.locations) ...[
+        for (final location in state.locations.where((l) => !l.isDeleted)) ...[
           _LocationCard(location: location),
           const SizedBox(height: 12),
         ],
@@ -269,6 +269,11 @@ class _LocationCard extends ConsumerWidget {
                   tooltip: 'Atur jam operasional',
                   icon: const Icon(Icons.edit_outlined),
                   onPressed: () => _editHoursDialog(context, ref, location),
+                ),
+                IconButton(
+                  tooltip: 'Hapus lokasi',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => _confirmDeleteLocation(context, ref, location),
                 ),
               ],
             ),
@@ -1609,6 +1614,54 @@ Future<void> _ojekDialog(
     if (context.mounted) _showMessage(context, 'Data ojek tersimpan.');
   } catch (error) {
     if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
+  }
+}
+
+/// Dialog konfirmasi hapus lokasi dengan cek relasi pesanan.
+Future<void> _confirmDeleteLocation(
+  BuildContext context,
+  WidgetRef ref,
+  app_model.LocationSettings location,
+) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text('Hapus lokasi "${location.name}"?'),
+      content: const Text(
+        'Lokasi akan dihapus dari daftar dan tidak dapat dipilih pelanggan. '
+        'Jika lokasi masih memiliki pesanan, lokasi akan dinonaktifkan '
+        'secara sementara (soft delete) agar data pesanan tetap aman.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(dialogContext).colorScheme.error,
+          ),
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('Hapus'),
+        ),
+      ],
+    ),
+  );
+
+  if (confirmed != true || !context.mounted) return;
+
+  try {
+    await ref.read(adminSettingsProvider.notifier).deleteLocation(location.id);
+    if (context.mounted) {
+      _showMessage(context, 'Lokasi "${location.name}" dihapus dari daftar.');
+    }
+  } catch (error) {
+    if (context.mounted) {
+      _showMessage(
+        context,
+        'Gagal menghapus lokasi: ${friendlyErrorMessage(error)}',
+      );
+    }
   }
 }
 

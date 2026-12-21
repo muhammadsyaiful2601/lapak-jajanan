@@ -148,7 +148,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: PosPage())),
+      ProviderScope(
+        child: MaterialApp(home: PosPage(initialMenus: _layoutMenus())),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -198,7 +200,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: PosPage())),
+      ProviderScope(
+        child: MaterialApp(home: PosPage(initialMenus: _layoutMenus())),
+      ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
@@ -342,7 +346,7 @@ void main() {
     }
   });
 
-  testWidgets('POS wide desktop shows shortcut badges beside cart panel', (
+  testWidgets('POS wide desktop keeps the cart panel beside a 4-column menu', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1440, 900);
@@ -357,23 +361,41 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('pos-shortcut-badges')), findsOneWidget);
-    expect(find.text('F1'), findsOneWidget);
-    expect(find.text('Cari Menu'), findsOneWidget);
-    expect(find.text('F4'), findsOneWidget);
-    expect(find.text('F8'), findsOneWidget);
-    expect(find.text('F9'), findsOneWidget);
     expect(find.text('Cari menu atau SKU...'), findsOneWidget);
     expect(find.byKey(const Key('pos-cart-bar')), findsNothing);
     expect(find.byType(FloatingActionButton), findsNothing);
     expect(find.text('ANTRIAN AKTIF'), findsOneWidget);
+    expect(find.text('PROSES TRANSAKSI'), findsOneWidget);
 
     final grid = tester.widget<GridView>(
       find.byKey(const Key('pos-menu-grid')),
     );
     final delegate =
         grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
-    expect(delegate.crossAxisCount, 2);
+    expect(delegate.crossAxisCount, 4);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('POS compact landscape pins payment controls without overflow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(home: PosPage(initialMenus: _layoutMenus())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cari menu atau SKU...'), findsOneWidget);
+    expect(find.text('ANTRIAN AKTIF'), findsOneWidget);
+    expect(find.text('TOTAL TAGIHAN'), findsOneWidget);
+    expect(find.text('PROSES TRANSAKSI'), findsOneWidget);
+    expect(find.byKey(const Key('pos-cart-bar')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -386,7 +408,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: PosPage())),
+      ProviderScope(
+        child: MaterialApp(home: PosPage(initialMenus: _layoutMenus())),
+      ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
@@ -418,6 +442,11 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.f2);
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pos-cart-bar')), findsNothing);
+    await tester.tap(find.text('Dimsum Mentai').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tambahkan ke Keranjang (Rp20.000)'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
     expect(find.text('Transaksi Baru #0046'), findsOneWidget);
@@ -433,7 +462,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: PosPage())),
+      ProviderScope(
+        child: MaterialApp(home: PosPage(initialMenus: _layoutMenus())),
+      ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
@@ -475,7 +506,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: PosPage())),
+      ProviderScope(
+        child: MaterialApp(home: PosPage(initialMenus: _layoutMenus())),
+      ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
@@ -502,13 +535,15 @@ void main() {
 
     await tester.tap(find.text('Transaksi Baru [F2]'));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pos-cart-bar')), findsNothing);
+    await tester.tap(find.text('Dimsum Mentai').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tambahkan ke Keranjang (Rp20.000)'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
     expect(find.text('Transaksi Baru #0046'), findsOneWidget);
-    expect(
-      find.text('Keranjang kosong. Pilih menu di sisi kiri.'),
-      findsOneWidget,
-    );
+    expect(find.text('1 item • Rp20.000'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -521,7 +556,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: PosPage())),
+      ProviderScope(
+        child: MaterialApp(home: PosPage(initialMenus: _layoutMenus())),
+      ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dimsum Mentai').first);
@@ -547,16 +584,14 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.f4);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Keranjang kosong. Pilih menu di sisi kiri.'),
-      findsOneWidget,
-    );
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pos-cart-bar')), findsNothing);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pos-cart-bar')), findsNothing);
+    await tester.tap(find.text('Dimsum Mentai').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tambahkan ke Keranjang (Rp20.000)'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('pos-cart-bar-button')));
     await tester.pumpAndSettle();
@@ -592,7 +627,9 @@ PosMenuItem _menuFixture() => PosMenuItem(
       options: [PosVariationOption(name: 'Lvl 0 Tidak Pedas')],
     ),
   ],
-  optionalToppings: const [PosTopping(name: 'Topping uji', price: 3000)],
+  optionalToppings: const [
+    PosTopping(name: 'Ekstra Saus Mentai Torched', price: 3000),
+  ],
 );
 
 List<PosMenuItem> _layoutMenus() => const [
@@ -613,6 +650,10 @@ List<PosMenuItem> _layoutMenus() => const [
     basePrice: 20000,
     placeholderIcon: Icons.dining,
     statusBadge: 'Favorit',
+    optionalToppings: [
+      PosTopping(name: 'Keju Mozzarella', price: 4000),
+      PosTopping(name: 'Ekstra Saus Mentai', price: 3000),
+    ],
   ),
   PosMenuItem(
     id: 'layout-3',

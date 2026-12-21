@@ -5,6 +5,7 @@ export type OrderStatus =
   | 'DIPROSES'
   | 'DIANTAR'
   | 'SELESAI'
+  | 'DITOLAK'
 
 export type OrderType = 'DELIVERY' | 'PICKUP'
 export type PaymentMethod = 'CASH' | 'QRIS'
@@ -112,6 +113,8 @@ export interface Order {
   processed_at?: string | null
   delivered_at?: string | null
   completed_at?: string | null
+  rejected_at?: string | null
+  rejection_reason?: string | null
   updated_at?: string | null
   /** Relasi opsional dari `select('*, ojek_drivers(*)')`. */
   ojek_drivers?: OjekDriver | OjekDriver[] | null

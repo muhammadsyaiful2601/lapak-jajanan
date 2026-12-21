@@ -186,6 +186,37 @@ class OwnerSettingsController extends Notifier<OwnerSettingsState> {
     }
   }
 
+  /// Hapus lokasi operasional.
+  ///
+  /// Bila lokasi masih direferensikan oleh tabel pesanan, dilakukan soft
+  /// delete (ditandai `isDeleted = true` dan dinonaktifkan) agar tidak
+  /// melanggar batasan foreign key di Supabase. Lokasi yang dihapus langsung
+  /// hilang dari daftar UI dan tidak muncul lagi di pilihan pelanggan.
+  Future<void> deleteLocation(String id) async {
+    final current = _location(id);
+    int orderCount = 0;
+    if (_remote) {
+      try {
+        orderCount = await _service.countOrdersByLocation(id);
+      } catch (_) {
+        orderCount = 0;
+      }
+    }
+
+    if (orderCount > 0) {
+      if (_remote) {
+        await _service.updateLocation(id, {'is_open': false, 'is_deleted': true});
+      }
+      _replaceLocation(current.copyWith(isDeleted: true, isOpen: false));
+      return;
+    }
+
+    if (_remote) await _service.deleteLocation(id);
+    state = state.copyWith(
+      locations: state.locations.where((l) => l.id != id).toList(),
+    );
+  }
+
   // ---------- FR-A17: Tarif ongkir ----------
 
   Future<void> saveRate({

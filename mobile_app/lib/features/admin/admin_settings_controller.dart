@@ -193,6 +193,39 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
     }
   }
 
+  /// Hapus lokasi operasional.
+  ///
+  /// Bila lokasi masih direferensikan oleh tabel pesanan, dilakukan soft
+  /// delete (ditandai `isDeleted = true` dan dinonaktifkan) agar tidak
+  /// melanggar batasan foreign key di Supabase. Lokasi yang dihapus langsung
+  /// hilang dari daftar UI dan tidak muncul lagi di pilihan pelanggan.
+  Future<void> deleteLocation(String id) async {
+    final current = _location(id);
+    int orderCount = 0;
+    if (_remote) {
+      try {
+        orderCount = await _service.countOrdersByLocation(id);
+      } catch (_) {
+        orderCount = 0;
+      }
+    }
+
+    if (orderCount > 0) {
+      // Soft delete: tandai dihapus dan nonaktifkan agar tidak terpilih pelanggan.
+      if (_remote) {
+        await _service.updateLocation(id, {'is_open': false, 'is_deleted': true});
+      }
+      _replaceLocation(current.copyWith(isDeleted: true, isOpen: false));
+      return;
+    }
+
+    // Tidak ada pesanan yang merujuk: hard delete dari server.
+    if (_remote) await _service.deleteLocation(id);
+    state = state.copyWith(
+      locations: state.locations.where((l) => l.id != id).toList(),
+    );
+  }
+
   // ---------- FR-A17: Tarif ongkir ----------
 
   /// Tambah/perbarui zona tarif ongkir (FR-A17). Nama zona wajib unik dan

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:lapak_jajanan/core/notification/notification_service.dart';
 import 'package:lapak_jajanan/core/router/app_router.dart';
 import 'package:lapak_jajanan/core/update/app_update_dialog.dart';
 import 'package:lapak_jajanan/core/update/app_update_github_service.dart';
@@ -75,6 +76,12 @@ class _AppUpdateGateState extends State<AppUpdateGate>
     try {
       final info = await _service.checkForUpdate();
       if (!mounted || info == null || _dialogOpen) return;
+
+      // Notifikasi pembaruan via saluran updates_channel.
+      unawaited(NotificationService.instance.showUpdateAvailableNotification(
+        versionName: info.release.versionName,
+        versionCode: info.release.versionCode,
+      ));
 
       final navigatorContext = appNavigatorKey.currentContext;
       if (navigatorContext == null || !navigatorContext.mounted) return;

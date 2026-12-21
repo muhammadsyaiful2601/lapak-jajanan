@@ -68,38 +68,49 @@ class AppShell extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth >= 1000) {
+        if (constraints.maxWidth >= 800) {
+          final primaryIndex = _mobileDestinations.indexWhere(
+            (destination) => destination.path == selectedPath,
+          );
+          final selectedIndex = primaryIndex < 0
+              ? (selectedPath.startsWith('/admin/') ? 1 : 0)
+              : primaryIndex;
           return Scaffold(
             backgroundColor: AdminColors.canvas,
-            body: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: 258,
-                  child: _DesktopSidebar(
-                    selectedPath: selectedPath,
-                    managementDestinations: _managementDestinations,
-                    operationalDestinations: _operationalDestinations,
-                    outletDestinations: _outletDestinations,
+            body: SafeArea(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _DesktopNavigationRail(
+                    selectedIndex: selectedIndex,
+                    primaryDestinations: _mobileDestinations,
+                    additionalDestinations: _destinations
+                        .where(
+                          (destination) => !_mobileDestinations.any(
+                            (primary) => primary.path == destination.path,
+                          ),
+                        )
+                        .toList(),
                   ),
-                ),
-                Expanded(
-                  child: Column(
-                    children: [
-                      const _DesktopHeader(),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.topCenter,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 1500),
-                            child: child,
+                  Expanded(
+                    child: Column(
+                      children: [
+                        if (constraints.maxHeight >= 600)
+                          const _DesktopHeader(),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 1500),
+                              child: child,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         }
@@ -134,7 +145,7 @@ class AppShell extends StatelessWidget {
               ),
             ],
           ),
-          body: child,
+          body: SafeArea(top: false, bottom: false, child: child),
           bottomNavigationBar: NavigationBar(
             selectedIndex: mobileIndex < 0 ? 0 : mobileIndex,
             onDestinationSelected: (index) =>
@@ -164,205 +175,75 @@ class AppShell extends StatelessWidget {
   }
 }
 
-class _DesktopSidebar extends StatelessWidget {
-  const _DesktopSidebar({
-    required this.selectedPath,
-    required this.managementDestinations,
-    required this.operationalDestinations,
-    required this.outletDestinations,
+class _DesktopNavigationRail extends StatelessWidget {
+  const _DesktopNavigationRail({
+    required this.selectedIndex,
+    required this.primaryDestinations,
+    required this.additionalDestinations,
   });
 
-  final String selectedPath;
-  final List<_Destination> managementDestinations;
-  final List<_Destination> operationalDestinations;
-  final List<_Destination> outletDestinations;
+  final int selectedIndex;
+  final List<_Destination> primaryDestinations;
+  final List<_Destination> additionalDestinations;
 
   @override
   Widget build(BuildContext context) {
     return Material(
       color: AdminColors.surface,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 22, 14, 14),
+      child: SizedBox(
+        width: 76,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: AdminColors.primary,
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: const Icon(
-                    Icons.storefront_outlined,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(width: 11),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Lapak Jajanan',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                        ),
+            Expanded(
+              child: NavigationRail(
+                minWidth: 76,
+                selectedIndex: selectedIndex,
+                labelType: NavigationRailLabelType.none,
+                backgroundColor: AdminColors.surface,
+                indicatorColor: AdminColors.soft,
+                onDestinationSelected: (index) =>
+                    context.go(primaryDestinations[index].path),
+                destinations: [
+                  for (final destination in primaryDestinations)
+                    NavigationRailDestination(
+                      icon: Tooltip(
+                        message: destination.label,
+                        child: Icon(destination.icon),
                       ),
-                      Text(
-                        'Admin Portal & Kasir',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: AdminColors.muted,
-                          fontSize: 11,
-                        ),
+                      selectedIcon: Tooltip(
+                        message: destination.label,
+                        child: Icon(destination.icon),
                       ),
-                    ],
+                      label: Text(destination.label),
+                    ),
+                ],
+              ),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'Navigasi lainnya',
+              onSelected: (path) async {
+                if (path == '/__logout') {
+                  await AuthService.signOut();
+                  if (context.mounted) context.go('/login');
+                } else {
+                  context.go(path);
+                }
+              },
+              itemBuilder: (context) => [
+                for (final destination in additionalDestinations)
+                  PopupMenuItem(
+                    value: destination.path,
+                    child: Text(destination.label),
                   ),
+                const PopupMenuDivider(),
+                const PopupMenuItem(
+                  value: '/__logout',
+                  child: Text('Keluar (Logout)'),
                 ),
               ],
-            ),
-            const SizedBox(height: 22),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-              decoration: BoxDecoration(
-                color: AdminColors.soft,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Row(
-                children: [
-                  Icon(
-                    Icons.storefront_outlined,
-                    size: 18,
-                    color: AdminColors.green,
-                  ),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text('Lokasi Utama', style: TextStyle(fontSize: 13)),
-                  ),
-                  AdminStatusPill(label: 'Buka'),
-                ],
-              ),
-            ),
-            const SizedBox(height: 22),
-            Expanded(
-              child: ListView(
-                padding: EdgeInsets.zero,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(left: 8, bottom: 8),
-                    child: Text(
-                      'MANAJEMEN MENU & TOKO',
-                      style: TextStyle(
-                        fontSize: 10,
-                        letterSpacing: 0.8,
-                        color: AdminColors.muted,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  for (final destination in managementDestinations)
-                    _SidebarItem(
-                      destination: destination,
-                      isSelected: destination.path == selectedPath,
-                    ),
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(8, 18, 8, 8),
-                    child: Text(
-                      'OPERASIONAL & KASIR',
-                      style: TextStyle(
-                        fontSize: 10,
-                        letterSpacing: 0.8,
-                        color: AdminColors.muted,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  for (final destination in operationalDestinations)
-                    _SidebarItem(
-                      destination: destination,
-                      isSelected: destination.path == selectedPath,
-                    ),
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(8, 18, 8, 8),
-                    child: Text(
-                      'PENGATURAN OUTLET',
-                      style: TextStyle(
-                        fontSize: 10,
-                        letterSpacing: 0.8,
-                        color: AdminColors.muted,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  for (final destination in outletDestinations)
-                    _SidebarItem(
-                      destination: destination,
-                      isSelected: destination.path == selectedPath,
-                    ),
-                ],
-              ),
-            ),
-            const Divider(color: AdminColors.border),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(11),
-              decoration: BoxDecoration(
-                color: AdminColors.soft,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Row(
-                children: [
-                  CircleAvatar(
-                    radius: 17,
-                    backgroundColor: Color(0xFFF5DBCD),
-                    child: Icon(
-                      Icons.person_outline,
-                      size: 19,
-                      color: AdminColors.primary,
-                    ),
-                  ),
-                  SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Admin Lapak',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        Text(
-                          'Super Admin & Kasir',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AdminColors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            TextButton.icon(
-              onPressed: () async {
-                await AuthService.signOut();
-              },
-              icon: const Icon(Icons.logout, color: AdminColors.red),
-              label: const Text(
-                'Keluar (Logout)',
-                style: TextStyle(color: AdminColors.red),
+              child: const Padding(
+                padding: EdgeInsets.all(14),
+                child: Icon(Icons.more_horiz, color: AdminColors.muted),
               ),
             ),
           ],

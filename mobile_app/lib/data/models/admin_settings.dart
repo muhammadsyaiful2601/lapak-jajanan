@@ -17,6 +17,7 @@ class LocationSettings {
     required this.openTime,
     required this.closeTime,
     required this.isOpen,
+    this.isDeleted = false,
   });
 
   factory LocationSettings.fromMap(Map<String, dynamic> map) {
@@ -29,6 +30,7 @@ class LocationSettings {
       openTime: _clockOrNull(map['open_time']) ?? '00:00',
       closeTime: _clockOrNull(map['close_time']) ?? '00:00',
       isOpen: map['is_open'] as bool? ?? false,
+      isDeleted: map['is_deleted'] as bool? ?? false,
     );
   }
 
@@ -51,6 +53,11 @@ class LocationSettings {
   /// Saklar status aktif yang diatur admin — bukan hasil hitung jam.
   final bool isOpen;
 
+  /// Tandai lokasi yang dihapus (soft delete) — tidak muncul dalam daftar UI
+  /// maupun pilihan pelanggan. Disimpan secara lokal saat server belum punya
+  /// kolom `is_deleted`.
+  final bool isDeleted;
+
   /// `true` bila koordinat GPS tersedia.
   bool get hasCoordinates => latitude != null && longitude != null;
 
@@ -67,6 +74,7 @@ class LocationSettings {
         'open_time': openTime,
         'close_time': closeTime,
         'is_open': isOpen,
+        if (isDeleted) 'is_deleted': true,
       };
 
   LocationSettings copyWith({
@@ -79,6 +87,7 @@ class LocationSettings {
     String? openTime,
     String? closeTime,
     bool? isOpen,
+    bool? isDeleted,
   }) {
     return LocationSettings(
       id: id,
@@ -89,6 +98,7 @@ class LocationSettings {
       openTime: openTime ?? this.openTime,
       closeTime: closeTime ?? this.closeTime,
       isOpen: isOpen ?? this.isOpen,
+      isDeleted: isDeleted ?? this.isDeleted,
     );
   }
 

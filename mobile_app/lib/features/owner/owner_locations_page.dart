@@ -100,7 +100,8 @@ class _LocationsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final locations = ref.watch(ownerSettingsProvider).locations;
-    if (locations.isEmpty) {
+    final activeLocations = locations.where((l) => !l.isDeleted).toList();
+    if (activeLocations.isEmpty) {
       return ListView(
         padding: const EdgeInsets.only(top: 12),
         children: [
@@ -133,7 +134,7 @@ class _LocationsTab extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 12),
-        for (final location in locations) ...[
+        for (final location in locations.where((l) => !l.isDeleted)) ...[
           _LocationCard(location: location),
           const SizedBox(height: 12),
         ],
@@ -226,6 +227,11 @@ class _LocationCard extends ConsumerWidget {
                   tooltip: 'Atur detail tempat',
                   icon: const Icon(Icons.edit_outlined),
                   onPressed: () => _locationDialog(context, ref, location),
+                ),
+                IconButton(
+                  tooltip: 'Hapus lokasi',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => _confirmDeleteLocation(context, ref, location),
                 ),
               ],
             ),
@@ -1063,6 +1069,56 @@ Future<void> _ojekDialog(
     if (context.mounted) _showMessage(context, 'Data ojek tersimpan.');
   } catch (error) {
     if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
+  }
+}
+
+/// Dialog konfirmasi hapus lokasi dengan cek relasi pesanan.
+Future<void> _confirmDeleteLocation(
+  BuildContext context,
+  WidgetRef ref,
+  LocationSettings location,
+) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text('Hapus lokasi "${location.name}"?'),
+      content: const Text(
+        'Lokasi akan dihapus dari daftar dan tidak dapat dipilih pelanggan. '
+        'Jika lokasi masih memiliki pesanan, lokasi akan dinonaktifkan '
+        'secara sementara (soft delete) agar data pesanan tetap aman.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(dialogContext).colorScheme.error,
+          ),
+          child: const Text('Hapus'),
+        ),
+      ],
+    ),
+  );
+
+  if (confirmed != true || !context.mounted) return;
+
+  try {
+    await ref
+        .read(ownerSettingsProvider.notifier)
+        .deleteLocation(location.id);
+    if (context.mounted) {
+      _showMessage(context, 'Lokasi "${location.name}" dihapus dari daftar.');
+    }
+  } catch (error) {
+    if (context.mounted) {
+      _showMessage(
+        context,
+        'Gagal menghapus lokasi: ${friendlyErrorMessage(error)}',
+      );
+    }
   }
 }
 

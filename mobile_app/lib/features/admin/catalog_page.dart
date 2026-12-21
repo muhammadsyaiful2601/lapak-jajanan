@@ -96,7 +96,9 @@ class _CatalogPageState extends State<CatalogPage> {
         'dan diperbarui realtime ke website.',
       );
     } on Object catch (error) {
-      if (mounted) _showMessage('Gagal memperbarui stok: ${friendlyErrorMessage(error)}');
+      if (mounted) {
+        _showMessage('Gagal memperbarui stok: ${friendlyErrorMessage(error)}');
+      }
     }
   }
 
@@ -127,6 +129,9 @@ class _CatalogPageState extends State<CatalogPage> {
   Widget build(BuildContext context) {
     final availableCount = _menus.where((menu) => menu.isAvailable).length;
     final categories = _menus.map((menu) => menu.category).toSet().toList();
+    if (MediaQuery.sizeOf(context).width >= 800) {
+      return _buildWideLayout(availableCount, categories);
+    }
 
     return Stack(
       children: [
@@ -313,6 +318,272 @@ class _CatalogPageState extends State<CatalogPage> {
     );
   }
 
+  Widget _buildWideLayout(int availableCount, List<String> categories) {
+    final theme = Theme.of(context);
+    final metrics = [
+      _CatalogMetricCard(
+        key: const Key('catalog-metric-total'),
+        label: 'Total hidangan',
+        value: '${_menus.length}',
+        detail: 'Item terdaftar',
+        icon: Icons.restaurant_menu_outlined,
+      ),
+      _CatalogMetricCard(
+        label: 'Siap dipesan',
+        value: '$availableCount',
+        detail: 'Aktif',
+        icon: Icons.check_circle_outline,
+        tint: AdminColors.green,
+        background: AdminColors.greenSoft,
+      ),
+      _CatalogMetricCard(
+        label: 'Habis / kosong',
+        value: '${_menus.length - availableCount}',
+        detail: 'Perlu restock',
+        icon: Icons.remove_circle_outline,
+        tint: AdminColors.red,
+        background: AdminColors.redSoft,
+      ),
+      _CatalogMetricCard(
+        label: 'Kategori aktif',
+        value: '${categories.length}',
+        detail: 'Grup menu',
+        icon: Icons.category_outlined,
+        background: const Color(0xFFF5DBCD),
+      ),
+    ];
+
+    return SafeArea(
+      child: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'MANAJEMEN DAPUR & MENU',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: AdminColors.primary,
+                              letterSpacing: 1,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            'Katalog & Pengelolaan Menu',
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              color: AdminColors.text,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_isLoading)
+                      const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                  ],
+                ),
+                if (_loadError != null) ...[
+                  const SizedBox(height: 8),
+                  Card(
+                    color: Theme.of(context).colorScheme.errorContainer,
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.cloud_off_outlined),
+                      title: const Text('Katalog gagal dimuat dari Supabase'),
+                      subtitle: Text(_loadError!),
+                      trailing: TextButton(
+                        onPressed: _isLoading ? null : _loadCatalog,
+                        child: const Text('Coba lagi'),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    for (var index = 0; index < metrics.length; index++) ...[
+                      if (index > 0) const SizedBox(width: 8),
+                      Expanded(
+                        child: SizedBox(height: 72, child: metrics[index]),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Daftar menu',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: AdminColors.text,
+                            ),
+                          ),
+                          Text(
+                            '${_visibleMenus.length} dari ${_menus.length} hidangan',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: AdminColors.muted,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 2,
+                                child: SizedBox(
+                                  height: 40,
+                                  child: TextField(
+                                    controller: _searchController,
+                                    decoration: const InputDecoration(
+                                      hintText:
+                                          'Cari nama menu atau kategori...',
+                                      prefixIcon: Icon(Icons.search),
+                                      isDense: true,
+                                    ),
+                                    onChanged: (_) => setState(() {}),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                flex: 3,
+                                child: SizedBox(
+                                  height: 38,
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: Row(
+                                      children: [
+                                        for (final category in [
+                                          'Semua',
+                                          ...categories,
+                                        ])
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              right: 6,
+                                            ),
+                                            child: ChoiceChip(
+                                              label: Text(category),
+                                              selected:
+                                                  _selectedCategory == category,
+                                              onSelected: (_) => setState(
+                                                () => _selectedCategory =
+                                                    category,
+                                              ),
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          SizedBox(
+                            height: 34,
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  for (final availability in [
+                                    'Semua status',
+                                    'Tersedia',
+                                    'Habis',
+                                  ])
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: ChoiceChip(
+                                        label: Text(availability),
+                                        selected:
+                                            _selectedAvailability ==
+                                            availability,
+                                        onSelected: (_) => setState(
+                                          () => _selectedAvailability =
+                                              availability,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Expanded(
+                            child: _isLoading && _menus.isEmpty
+                                ? const Center(
+                                    child: CircularProgressIndicator(),
+                                  )
+                                : _visibleMenus.isEmpty
+                                ? const Center(
+                                    child: Text(
+                                      'Belum ada menu yang tersimpan di Supabase.',
+                                      style: TextStyle(
+                                        color: AdminColors.muted,
+                                      ),
+                                    ),
+                                  )
+                                : ListView.separated(
+                                    padding: const EdgeInsets.only(bottom: 64),
+                                    itemCount: _visibleMenus.length,
+                                    separatorBuilder: (_, _) =>
+                                        const SizedBox(height: 8),
+                                    itemBuilder: (context, index) {
+                                      final menu = _visibleMenus[index];
+                                      return _MenuRow(
+                                        menu: menu,
+                                        onAvailabilityChanged: (value) =>
+                                            _changeAvailability(menu, value),
+                                        onEdit: () => _editMenu(menu),
+                                        onDelete: () => _deleteMenu(menu),
+                                      );
+                                    },
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            right: 18,
+            bottom: 18,
+            child: FloatingActionButton.extended(
+              heroTag: 'catalog-add-menu',
+              onPressed: _isLoading ? null : () => _editMenu(),
+              backgroundColor: AdminColors.primary,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add),
+              label: const Text('Tambah Menu'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Upload [imageBytes] ke Supabase Storage bucket `menu-images` dan
   /// kembalikan URL publik-nya. Nama file menggunakan [menuId] agar tiap menu
   /// hanya punya satu file (otomatis menimpa foto lama).
@@ -425,7 +696,9 @@ class _CatalogPageState extends State<CatalogPage> {
       await _loadCatalog();
       if (mounted) _showMessage('Menu tersimpan di Supabase.');
     } catch (error) {
-      if (mounted) _showMessage('Gagal menyimpan menu: ${friendlyErrorMessage(error)}');
+      if (mounted) {
+        _showMessage('Gagal menyimpan menu: ${friendlyErrorMessage(error)}');
+      }
     }
   }
 
@@ -457,7 +730,9 @@ class _CatalogPageState extends State<CatalogPage> {
         await _loadCatalog();
         if (mounted) _showMessage('Menu dihapus dari Supabase.');
       } catch (error) {
-        if (mounted) _showMessage('Gagal menghapus menu: ${friendlyErrorMessage(error)}');
+        if (mounted) {
+          _showMessage('Gagal menghapus menu: ${friendlyErrorMessage(error)}');
+        }
       }
     }
   }
@@ -491,7 +766,7 @@ class _CatalogMetricCard extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
           children: [
             Container(

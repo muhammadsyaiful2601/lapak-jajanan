@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/app.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/core/notification/notification_service.dart';
 import 'package:lapak_jajanan/core/router/app_router.dart';
 import 'package:lapak_jajanan/core/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -39,6 +40,8 @@ class _AppBootstrapState extends State<AppBootstrap> {
         url: AppConfig.supabaseUrl,
         publishableKey: AppConfig.apiKey,
       );
+      // Inisialisasi notifikasi lokal (2 channel: pesanan baru & pembaruan).
+      unawaited(NotificationService.instance.initialize());
       // Router sudah dibuat sebelum Supabase siap; mulai dengarkan perubahan
       // sesi login sekarang agar redirect /login bekerja otomatis.
       authRefreshNotifier.attach();

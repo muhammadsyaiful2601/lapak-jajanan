@@ -42,6 +42,12 @@ const STEP_META: Record<
     time: 'Estimasi 12:55 WIB',
     icon: 'flag',
   },
+  DITOLAK: {
+    title: 'Ditolak / Dibatalkan',
+    description: 'Pesanan tidak dapat diproses oleh gerai.',
+    time: 'Dibatalkan',
+    icon: 'cancel',
+  },
 }
 
 const WA_NUMBER = '+62 813-8899-2345'
@@ -72,6 +78,8 @@ function statusTimestamp(order: TrackingOrder, status: OrderStatus): string {
         : formatWibTime(order.delivered_at)
     case 'SELESAI':
       return formatWibTime(order.completed_at)
+    case 'DITOLAK':
+      return formatWibTime(order.rejected_at)
   }
 }
 
@@ -89,6 +97,9 @@ function statusDescription(
       }`
     }
     return 'Pesanan akan diantar kurir setelah selesai disiapkan.'
+  }
+  if (status === 'DITOLAK') {
+    return order.rejection_reason ?? STEP_META.DITOLAK.description
   }
   return STEP_META[status].description
 }
@@ -460,8 +471,8 @@ export function TrackingPage() {
                   <Icon name="cancel" />
                   <span>
                     <strong>Pesanan ditolak oleh gerai.</strong>
-                    {(order as unknown as { rejection_reason?: string | null })?.rejection_reason
-                      ? ` Alasan: ${(order as unknown as { rejection_reason: string }).rejection_reason}`
+                    {order.rejection_reason
+                      ? ` Alasan: ${order.rejection_reason}`
                       : ' Silakan hubungi gerai atau buat pesanan baru.'}
                   </span>
                 </div>

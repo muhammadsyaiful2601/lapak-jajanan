@@ -445,6 +445,21 @@ class SupabaseService {
         .single();
   }
 
+  /// Hapus lokasi operasional dari tabel `locations` (hard delete).
+  Future<void> deleteLocation(String id) async {
+    await _client.from('locations').delete().eq('id', id);
+  }
+
+  /// Hitung jumlah pesanan yang merujuk pada lokasi [locationId].
+  /// Digunakan sebelum hapus lokasi agar tidak melanggar batasan foreign key.
+  Future<int> countOrdersByLocation(String locationId) async {
+    final rows = await _client
+        .from('orders')
+        .select('id')
+        .eq('location_id', locationId);
+    return (rows as List).length;
+  }
+
   /// Daftar tarif ongkir per zona (FR-A17), termasuk yang nonaktif agar
   /// admin tetap bisa mengaktifkan kembali zona lama.
   Future<List<Map<String, dynamic>>> fetchShippingRates() async {

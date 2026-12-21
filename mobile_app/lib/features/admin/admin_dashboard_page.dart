@@ -33,104 +33,178 @@ class AdminDashboardPage extends ConsumerWidget {
         : 'Sistem Online';
     final isOnline = AppConfig.isConfigured && settings.loadError == null;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-      children: [
-        Text(
-          'Dashboard Admin',
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-            color: AdminColors.text,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Ringkasan operasional hari ini',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AdminColors.muted,
+    final wide = MediaQuery.sizeOf(context).width >= 800;
+    final metrics = <Widget>[
+      _MetricCard(
+        label: 'Lokasi Buka',
+        value: hasLocations ? '$openCount/${settings.locations.length}' : '0',
+        icon: Icons.storefront_outlined,
+      ),
+      _MetricCard(
+        label: 'Ojek Online',
+        value: '$onlineCount',
+        icon: Icons.two_wheeler_outlined,
+      ),
+      const _MetricCard(
+        label: 'Pesanan Aktif',
+        value: '0',
+        icon: Icons.shopping_bag_outlined,
+      ),
+      const _MetricCard(
+        label: 'Omzet Hari Ini',
+        value: 'Rp0',
+        icon: Icons.payments_outlined,
+      ),
+    ];
+    final shortcuts = <Widget>[
+      _Shortcut(
+        label: 'Tambah Menu',
+        icon: Icons.add_box_outlined,
+        onTap: () => context.go('/admin/menu'),
+      ),
+      _Shortcut(
+        label: 'Status Gerai',
+        icon: Icons.storefront_outlined,
+        onTap: () => context.go('/admin/locations'),
+      ),
+      _Shortcut(
+        label: 'Atur Ojek',
+        icon: Icons.two_wheeler_outlined,
+        onTap: () => context.go('/admin/locations?tab=ojek'),
+      ),
+      _Shortcut(
+        label: 'Laporan Harian',
+        icon: Icons.receipt_long_outlined,
+        onTap: () => context.go('/admin/transactions'),
+      ),
+    ];
+
+    if (wide) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Dashboard Admin',
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: AdminColors.text,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Ringkasan operasional hari ini',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AdminColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _SystemStatusBadge(label: statusLabel, isOnline: isOnline),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  for (var index = 0; index < metrics.length; index++) ...[
+                    if (index > 0) const SizedBox(width: 10),
+                    Expanded(
+                      child: SizedBox(height: 112, child: metrics[index]),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Pintasan',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: AdminColors.text,
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            _SystemStatusBadge(label: statusLabel, isOnline: isOnline),
-          ],
-        ),
-        const SizedBox(height: 16),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          mainAxisExtent: 112,
-          children: [
-            _MetricCard(
-              label: 'Lokasi Buka',
-              value: hasLocations
-                  ? '$openCount/${settings.locations.length}'
-                  : '0',
-              icon: Icons.storefront_outlined,
-            ),
-            _MetricCard(
-              label: 'Ojek Online',
-              value: '$onlineCount',
-              icon: Icons.two_wheeler_outlined,
-            ),
-            const _MetricCard(
-              label: 'Pesanan Aktif',
-              value: '0',
-              icon: Icons.shopping_bag_outlined,
-            ),
-            const _MetricCard(
-              label: 'Omzet Hari Ini',
-              value: 'Rp0',
-              icon: Icons.payments_outlined,
-            ),
-          ],
-        ),
-        const SizedBox(height: 22),
-        Text(
-          'Pintasan',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: AdminColors.text,
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (var index = 0; index < shortcuts.length; index++) ...[
+                    if (index > 0) const SizedBox(width: 10),
+                    Expanded(
+                      child: SizedBox(height: 60, child: shortcuts[index]),
+                    ),
+                  ],
+                ],
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 10),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          mainAxisExtent: 60,
-          children: [
-            _Shortcut(
-              label: 'Tambah Menu',
-              icon: Icons.add_box_outlined,
-              onTap: () => context.go('/admin/menu'),
+      );
+    }
+
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        children: [
+          Text(
+            'Dashboard Admin',
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: AdminColors.text,
             ),
-            _Shortcut(
-              label: 'Status Gerai',
-              icon: Icons.storefront_outlined,
-              onTap: () => context.go('/admin/locations'),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Ringkasan operasional hari ini',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AdminColors.muted,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _SystemStatusBadge(label: statusLabel, isOnline: isOnline),
+            ],
+          ),
+          const SizedBox(height: 16),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            mainAxisExtent: 112,
+            children: metrics,
+          ),
+          const SizedBox(height: 22),
+          Text(
+            'Pintasan',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: AdminColors.text,
             ),
-            _Shortcut(
-              label: 'Atur Ojek',
-              icon: Icons.two_wheeler_outlined,
-              onTap: () => context.go('/admin/locations?tab=ojek'),
-            ),
-            _Shortcut(
-              label: 'Laporan Harian',
-              icon: Icons.receipt_long_outlined,
-              onTap: () => context.go('/admin/transactions'),
-            ),
-          ],
-        ),
-      ],
+          ),
+          const SizedBox(height: 10),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            mainAxisExtent: 60,
+            children: shortcuts,
+          ),
+        ],
+      ),
     );
   }
 }

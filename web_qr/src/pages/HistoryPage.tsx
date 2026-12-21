@@ -50,9 +50,10 @@ function readSavedContact(): SavedContact {
 
 const STATUS_LABEL: Record<Order['order_status'], string> = {
   MENUNGGU_KONFIRMASI: 'Menunggu Konfirmasi',
-  DIPROSES: 'Diproses',
-  DIANTAR: 'Diantar',
+  DIPROSES: 'Diproses di Dapur',
+  DIANTAR: 'Diantar Kurir',
   SELESAI: 'Selesai',
+  DITOLAK: 'Ditolak / Dibatalkan',
 }
 
 function progressOf(order: Order): number {
@@ -65,21 +66,26 @@ function progressOf(order: Order): number {
       return 2 / 3
     case 'SELESAI':
       return 1
+    case 'DITOLAK':
+      return 0
   }
 }
 
 function paymentStatusBadge(order: Order): string {
+  const method = order.payment_method === 'CASH' ? 'Tunai' : 'QRIS'
   switch (order.payment_status) {
     case 'PAID':
-      return order.payment_method === 'CASH' ? 'Tunai Lunas' : 'QRIS Lunas'
+      return `${method} • Lunas`
     case 'EXPIRED':
-      return 'Pembayaran Kedaluwarsa'
+      return `${method} • Kedaluwarsa`
     case 'FAILED':
-      return 'Pembayaran Gagal'
+      return `${method} • Gagal`
     case 'REFUNDED':
-      return 'Direfund'
+      return `${method} • Direfund`
     default:
-      return 'Belum Dibayar'
+      return order.payment_method === 'CASH'
+        ? 'Tunai • Bayar di Kasir'
+        : 'QRIS • Belum Dibayar'
   }
 }
 
@@ -111,6 +117,7 @@ export function HistoryPage() {
   const [realtime, setRealtime] = useState<RealtimeState>('connecting')
   const [lastSync, setLastSync] = useState<Date | null>(null)
   const autoLoadRef = useRef(false)
+  const loadRequestRef = useRef(0)
 
   const loadOrders = useCallback(
     async (waTerm: string, ticketTerm: string, silent = false) => {
@@ -118,14 +125,18 @@ export function HistoryPage() {
         setSearching(false)
         return
       }
+      const requestId = ++loadRequestRef.current
       if (!silent) setSearching(true)
 
       try {
         const result = await fetchOrderHistory(waTerm, ticketTerm)
+        if (requestId !== loadRequestRef.current) return
         setOrders(result.orders)
         setItemsByOrder(result.items_by_order)
         setSearchError('')
+        setLastSync(new Date())
       } catch (caught) {
+        if (requestId !== loadRequestRef.current || silent) return
         setOrders([])
         setItemsByOrder({})
         setSearchError(
@@ -134,8 +145,7 @@ export function HistoryPage() {
             : 'Riwayat pesanan gagal dimuat.',
         )
       } finally {
-        setLastSync(new Date())
-        setSearching(false)
+        if (requestId === loadRequestRef.current) setSearching(false)
       }
     },
     [],
@@ -213,15 +223,36 @@ export function HistoryPage() {
     }
   }, [activeQuery, searched, loadOrders])
 
-  const activeOrders = orders.filter((order) => order.order_status !== 'SELESAI')
-  const completedOrders = orders.filter((order) => order.order_status === 'SELESAI')
+  const activeOrders = orders.filter(
+    (order) => order.order_status !== 'SELESAI' && order.order_status !== 'DITOLAK',
+  )
+  const completedOrders = orders.filter(
+    (order) => order.order_status === 'SELESAI' || order.order_status === 'DITOLAK',
+  )
 
   const activeCount = activeOrders.length
   const completedCount = completedOrders.length
 
   const activeOrder = activeOrders[0]
   const activeOjek = activeOrder?.ojek ?? null
+  const activeStatusLabel = activeOrder
+    ? activeOrder.order_type === 'PICKUP' && activeOrder.order_status === 'DIANTAR'
+      ? 'Siap Diambil'
+      : STATUS_LABEL[activeOrder.order_status]
+    : ''
   const noSearchResults = searched && !searching && !searchError && orders.length === 0
+
+  // Keep history fresh even when Realtime cannot deliver updates to anonymous sessions.
+  useEffect(() => {
+    if (!searched || !activeQuery.whatsapp || !activeQuery.ticketCode || activeCount === 0) {
+      return
+    }
+
+    const timer = window.setInterval(() => {
+      void loadOrders(activeQuery.whatsapp, activeQuery.ticketCode, true)
+    }, 8000)
+    return () => window.clearInterval(timer)
+  }, [activeCount, activeQuery, searched, loadOrders])
 
   const items = activeOrder ? (itemsByOrder[activeOrder.id] ?? []) : []
   const total = activeOrder ? Number(activeOrder.total_amount) : 0
@@ -304,7 +335,7 @@ export function HistoryPage() {
               onClick={() => setShowCompleted(true)}
             >
               <History size={15} strokeWidth={1.8} aria-hidden="true" />
-              Riwayat Selesai ({completedCount})
+              Riwayat Pesanan ({completedCount})
             </button>
           </div>
 
@@ -371,12 +402,12 @@ export function HistoryPage() {
                 <h2>
                   {noSearchResults
                     ? 'Tidak ada pesanan untuk nomor ini'
-                    : 'Belum ada riwayat pesanan selesai'}
+                    : 'Belum ada riwayat pesanan'}
                 </h2>
                 <p>
                   {noSearchResults
                     ? 'Periksa kembali nomor WhatsApp atau kode pesanan yang kamu masukkan.'
-                    : 'Pesanan yang sudah selesai akan tersimpan di sini untuk memudahkan pemesanan berikutnya.'}
+                    : 'Pesanan selesai dan pesanan yang dibatalkan akan tersimpan di sini.'}
                 </p>
                 <div className="history-empty-actions">
                   <Link to="/" className="history-empty-primary">
@@ -397,6 +428,7 @@ export function HistoryPage() {
               <div className="history-list">
                 {completedOrders.map((order) => {
                   const entry = order as Order & { date?: string; type?: string }
+                  const isRejected = order.order_status === 'DITOLAK'
                   const ticket = entry.ticket_code
                   const date =
                     entry.date ??
@@ -412,17 +444,21 @@ export function HistoryPage() {
                   return (
                     <article className="c-completed-card" key={ticket}>
                       <div className="c-completed-top">
-                        <span className="c-completed-check">
-                          <Icon name="check" />
+                        <span className={`c-completed-check${isRejected ? ' rejected' : ''}`}>
+                          <Icon name={isRejected ? 'cancel' : 'check'} />
                         </span>
                         <div className="c-completed-main">
                           <div className="c-top">
                             <span className="c-ticket">{ticket}</span>
-                            <span className={`c-badge tiny${type === 'Pickup' ? '' : ' green'}`}>
-                              {type}
+                            <span
+                              className={`c-badge tiny${isRejected ? ' rejected' : type === 'Pickup' ? '' : ' green'}`}
+                            >
+                              {isRejected ? 'Dibatalkan' : type}
                             </span>
                           </div>
-                          <small>{date}</small>
+                          <small>
+                            {date} · {STATUS_LABEL[order.order_status]}
+                          </small>
                         </div>
                         <span className="c-completed-amount">
                           {formatRupiah(Number(entry.total_amount))}
@@ -473,11 +509,11 @@ export function HistoryPage() {
                     <p>
                       {activeOrder.payment_status === 'EXPIRED'
                         ? 'Pembayaran kedaluwarsa • Silakan pesan ulang'
-                        : activeOrder.order_status === 'SELESAI'
-                          ? 'Pesanan selesai. Terima kasih!'
-                          : activeOjek
-                            ? `${STATUS_LABEL[activeOrder.order_status]} • Ojek: ${activeOjek.name}`
-                            : `${STATUS_LABEL[activeOrder.order_status]} • Tiba ~10 mnt`}
+                        : activeOjek
+                          ? `${activeStatusLabel} • Ojek: ${activeOjek.name}`
+                          : activeOrder.order_type === 'PICKUP'
+                            ? `${activeStatusLabel} • Ambil di gerai`
+                            : `${activeStatusLabel} • Tiba ~10 mnt`}
                     </p>
                   </div>
                   <button
@@ -663,7 +699,7 @@ export function HistoryPage() {
                   className="history-empty-link"
                   onClick={() => setShowCompleted(true)}
                 >
-                  Riwayat Selesai
+                  Riwayat Pesanan
                   <ArrowRight size={14} strokeWidth={1.9} aria-hidden="true" />
                 </button>
               </div>

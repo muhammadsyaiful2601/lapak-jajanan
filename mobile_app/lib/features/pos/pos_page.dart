@@ -1,11 +1,8 @@
 import 'package:flutter/services.dart';
 
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:lapak_jajanan/core/auth/auth_service.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -16,8 +13,8 @@ import 'models/pos_models.dart';
 import 'models/pos_transaction.dart';
 import 'widgets/menu_card.dart';
 import 'widgets/pos_shared.dart';
-import 'widgets/pos_sidebar.dart';
 import 'widgets/pos_top_bar.dart';
+
 import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 class PosPage extends ConsumerStatefulWidget {
@@ -49,6 +46,7 @@ class _PosPageState extends ConsumerState<PosPage> {
   bool _menusLoading = false;
   String? _menusError;
   StateSetter? _sheetSet;
+  BuildContext? _sheetContext;
 
   @override
   void initState() {
@@ -118,7 +116,7 @@ class _PosPageState extends ConsumerState<PosPage> {
 
   void _mutate(VoidCallback fn) {
     setState(fn);
-    _sheetSet?.call(() {});
+    if (_sheetContext?.mounted ?? false) _sheetSet?.call(() {});
   }
 
   void _toast(String msg, {bool error = false}) {
@@ -132,14 +130,6 @@ class _PosPageState extends ConsumerState<PosPage> {
           duration: const Duration(milliseconds: 2200),
         ),
       );
-  }
-
-  void _handlePosNav(String destination, {bool error = false}) {
-    if (destination == 'Logout (demo)') {
-      unawaited(AuthService.signOut());
-      return;
-    }
-    _toast(destination);
   }
 
   // ---- cart actions
@@ -340,6 +330,7 @@ class _PosPageState extends ConsumerState<PosPage> {
       builder: (_) => StatefulBuilder(
         builder: (ctx, set) {
           _sheetSet = set;
+          _sheetContext = ctx;
           return SizedBox(
             height: MediaQuery.of(ctx).size.height * 0.98,
             child: Padding(
@@ -351,7 +342,10 @@ class _PosPageState extends ConsumerState<PosPage> {
           );
         },
       ),
-    ).whenComplete(() => _sheetSet = null);
+    ).whenComplete(() {
+      _sheetSet = null;
+      _sheetContext = null;
+    });
   }
 
   // ---------------------------------------------------------------- BUILD
@@ -372,81 +366,59 @@ class _PosPageState extends ConsumerState<PosPage> {
         autofocus: true,
         child: LayoutBuilder(
           builder: (context, c) {
-            final wide = c.maxWidth >= 1100;
+            final wide = MediaQuery.sizeOf(context).width >= 800;
+            final compact =
+                c.maxHeight < 800 ||
+                MediaQuery.viewInsetsOf(context).bottom > 0;
             return Scaffold(
               bottomNavigationBar: !wide && _itemCount > 0
                   ? _mobileCartBar()
                   : null,
-              body: Row(
-                children: [
-                  if (wide)
-                    SizedBox(
-                      width: 272,
-                      child: PosSidebar(onNav: _handlePosNav),
+              body: SafeArea(
+                child: Column(
+                  children: [
+                    PosTopBar(
+                      wide: wide,
+                      searchFocusNode: _searchFocus,
+                      searchController: _searchCtrl,
+                      query: _query,
+                      onQueryChanged: (value) => setState(() => _query = value),
+                      selectedCategory: _category,
+                      onCategorySelected: (value) =>
+                          setState(() => _category = value),
+                      menuItems: _menus,
                     ),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        PosTopBar(
-                          wide: wide,
-                          searchFocusNode: _searchFocus,
-                          searchController: _searchCtrl,
-                          query: _query,
-                          onQueryChanged: (value) =>
-                              setState(() => _query = value),
-                          selectedCategory: _category,
-                          onCategorySelected: (value) =>
-                              setState(() => _category = value),
-                          menuItems: _menus,
-                        ),
-                        Expanded(
-                          child: wide
-                              ? Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      flex: 7,
-                                      child: _menuSection(wide),
+                    Expanded(
+                      child: wide
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(flex: 13, child: _menuSection(wide)),
+                                Expanded(
+                                  flex: 7,
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      0,
+                                      compact ? 6 : 12,
+                                      compact ? 8 : 16,
+                                      compact ? 6 : 12,
                                     ),
-                                    Expanded(
-                                      flex: 5,
-                                      child: Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                          0,
-                                          16,
-                                          24,
-                                          16,
-                                        ),
-                                        child: LayoutBuilder(
-                                          builder: (context, cartBox) {
-                                            // Layar pendek: seluruh panel ikut
-                                            // menggulir agar ringkasan &
-                                            // pembayaran tidak terpotong.
-                                            final compactHeight =
-                                                cartBox.maxHeight < 700;
-                                            return Container(
-                                              decoration: BoxDecoration(
-                                                color: PosAppColors.white,
-                                                borderRadius:
-                                                    BorderRadius.circular(24),
-                                                boxShadow: posShadow,
-                                              ),
-                                              child: _cartPanel(
-                                                scrollable: compactHeight,
-                                              ),
-                                            );
-                                          },
-                                        ),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: PosAppColors.white,
+                                        borderRadius: BorderRadius.circular(20),
+                                        boxShadow: posShadow,
                                       ),
+                                      child: _cartPanel(compact: compact),
                                     ),
-                                  ],
-                                )
-                              : _menuSection(wide),
-                        ),
-                      ],
+                                  ),
+                                ),
+                              ],
+                            )
+                          : _menuSection(wide),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             );
           },
@@ -509,21 +481,29 @@ class _PosPageState extends ConsumerState<PosPage> {
                             ],
                           ),
                   )
-                : GridView.builder(
-                    key: const Key('pos-menu-grid'),
-                    padding: EdgeInsets.only(bottom: _itemCount > 0 ? 76 : 16),
-                    itemCount: items.length,
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
+                : LayoutBuilder(
+                    builder: (context, gridConstraints) {
+                      final crossAxisCount = wide
+                          ? (gridConstraints.maxWidth >= 760 ? 4 : 3)
+                          : 2;
+                      return GridView.builder(
+                        key: const Key('pos-menu-grid'),
+                        padding: EdgeInsets.only(
+                          bottom: _itemCount > 0 ? 76 : 16,
+                        ),
+                        itemCount: items.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: crossAxisCount,
                           mainAxisExtent: 188,
                           crossAxisSpacing: 10,
                           mainAxisSpacing: 10,
                         ),
-                    itemBuilder: (_, i) => MenuCard(
-                      item: items[i],
-                      onTap: () => _onTapMenu(items[i]),
-                    ),
+                        itemBuilder: (_, i) => MenuCard(
+                          item: items[i],
+                          onTap: () => _onTapMenu(items[i]),
+                        ),
+                      );
+                    },
                   ),
           ),
         ],
@@ -609,19 +589,293 @@ class _PosPageState extends ConsumerState<PosPage> {
   }
 
   // ---------------------------------------------------------------- CART SIDE
-  Widget _cartPanel({bool scrollable = false}) {
+  Widget _compactCartPanel() {
+    final tableField = TextField(
+      controller: _tableCtrl,
+      decoration: InputDecoration(
+        labelText: 'Meja',
+        hintText: 'Meja 03',
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        filled: true,
+        fillColor: PosAppColors.surfaceLow,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+      ),
+    );
+    final guestField = TextField(
+      controller: _guestCtrl,
+      decoration: InputDecoration(
+        labelText: 'Nama tamu',
+        hintText: 'Nama tamu',
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        filled: true,
+        fillColor: PosAppColors.surfaceLow,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+      ),
+    );
+
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          decoration: const BoxDecoration(
+            color: PosAppColors.surfaceLow,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: Row(
+            children: [
+              posIconBox(Icons.point_of_sale),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'ANTRIAN AKTIF',
+                      style: TextStyle(
+                        fontSize: 10,
+                        letterSpacing: 1,
+                        fontWeight: FontWeight.w800,
+                        color: PosAppColors.primary,
+                      ),
+                    ),
+                    Text(
+                      'Transaksi Baru #${_orderNo.toString().padLeft(4, '0')}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Kosongkan [F4]',
+                visualDensity: VisualDensity.compact,
+                onPressed: _clearCart,
+                icon: const Icon(Icons.delete_sweep, color: PosAppColors.error),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(8),
+            children: [
+              posSegmented(
+                left: ('Dine-in', Icons.restaurant),
+                right: ('Takeaway', Icons.takeout_dining),
+                leftSelected: _dineIn,
+                onChange: (value) => _mutate(() => _dineIn = value),
+              ),
+              if (_dineIn) ...[
+                const SizedBox(height: 6),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth < 280) {
+                      return Column(
+                        children: [
+                          tableField,
+                          const SizedBox(height: 6),
+                          guestField,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: tableField),
+                        const SizedBox(width: 6),
+                        Expanded(child: guestField),
+                      ],
+                    );
+                  },
+                ),
+              ],
+              if (_note.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: PosAppColors.secondaryContainer.withValues(
+                      alpha: .5,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.note_alt_outlined,
+                        size: 16,
+                        color: PosAppColors.onSecondaryContainer,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _note,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: PosAppColors.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              if (_cart.isEmpty)
+                SizedBox(height: 120, child: _emptyCart())
+              else
+                for (final item in _cart) ...[
+                  _cartTile(item),
+                  const SizedBox(height: 6),
+                ],
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: PosAppColors.surfaceLow,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  children: [
+                    _row('Subtotal ($_itemCount Item)', rp(_subtotal)),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'TOTAL TAGIHAN',
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  letterSpacing: .8,
+                                  color: PosAppColors.outline,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                rp(_total),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                  color: PosAppColors.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        posPill(
+                          'Belum Dibayar',
+                          bg: PosAppColors.primaryFixed,
+                          fg: const Color(0xFF3A0A00),
+                          small: true,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              posSegmented(
+                left: ('Tunai', Icons.payments),
+                right: ('QRIS', Icons.qr_code_scanner),
+                leftSelected: !_isQris,
+                onChange: (value) => _setPay(!value),
+              ),
+              const SizedBox(height: 6),
+              _isQris ? _qrisPanel(compact: true) : _cashPanel(compact: true),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 42,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: PosAppColors.primary,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: _canCheckout ? _checkout : null,
+                        icon: const Icon(Icons.verified),
+                        label: const Text(
+                          'PROSES TRANSAKSI',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Cetak Bill',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _toast(
+                        'Mencetak bill sementara ke printer thermal...',
+                      ),
+                      icon: const Icon(Icons.print, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: 'Catatan',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _editNote,
+                      icon: const Icon(Icons.note_alt_outlined, size: 18),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _cartPanel({bool scrollable = false, bool compact = false}) {
+    if (compact && !scrollable) return _compactCartPanel();
+
     final panel = Column(
       children: [
         // header
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.all(compact ? 8 : 16),
           decoration: const BoxDecoration(
             color: PosAppColors.surfaceLow,
             borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final compact = constraints.maxWidth < 420;
+              final narrow = constraints.maxWidth < 420;
               return Row(
                 children: [
                   posIconBox(Icons.point_of_sale),
@@ -643,22 +897,23 @@ class _PosPageState extends ConsumerState<PosPage> {
                           'Transaksi Baru #${_orderNo.toString().padLeft(4, '0')}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15,
+                          style: TextStyle(
+                            fontSize: compact ? 13 : 15,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        const Text(
-                          'Kasir: Bambang Irawan',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: PosAppColors.onSurfaceVariant,
+                        if (!compact)
+                          const Text(
+                            'Kasir: Bambang Irawan',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: PosAppColors.onSurfaceVariant,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
-                  if (compact)
+                  if (narrow)
                     IconButton(
                       tooltip: 'Kosongkan [F4]',
                       onPressed: _clearCart,
@@ -693,9 +948,14 @@ class _PosPageState extends ConsumerState<PosPage> {
         ),
         // order type
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          padding: EdgeInsets.fromLTRB(
+            compact ? 10 : 16,
+            compact ? 6 : 12,
+            compact ? 10 : 16,
+            0,
+          ),
           child: posSegmented(
-            left: ('Dine-in / Meja', Icons.restaurant),
+            left: (compact ? 'Dine-in' : 'Dine-in / Meja', Icons.restaurant),
             right: ('Takeaway', Icons.takeout_dining),
             leftSelected: _dineIn,
             onChange: (l) => _mutate(() => _dineIn = l),
@@ -703,13 +963,18 @@ class _PosPageState extends ConsumerState<PosPage> {
         ),
         if (_dineIn)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            padding: EdgeInsets.fromLTRB(
+              compact ? 10 : 16,
+              compact ? 6 : 10,
+              compact ? 10 : 16,
+              0,
+            ),
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final tableField = TextField(
                   controller: _tableCtrl,
                   decoration: InputDecoration(
-                    labelText: 'Nomor Meja',
+                    labelText: compact ? 'Meja' : 'Nomor Meja',
                     hintText: 'Meja 03',
                     isDense: true,
                     filled: true,
@@ -723,7 +988,7 @@ class _PosPageState extends ConsumerState<PosPage> {
                 final guestField = TextField(
                   controller: _guestCtrl,
                   decoration: InputDecoration(
-                    labelText: 'Nama Tamu (opsional)',
+                    labelText: compact ? 'Nama tamu' : 'Nama Tamu (opsional)',
                     hintText: 'Nama tamu',
                     isDense: true,
                     filled: true,
@@ -755,10 +1020,18 @@ class _PosPageState extends ConsumerState<PosPage> {
           ),
         if (_note.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            padding: EdgeInsets.fromLTRB(
+              compact ? 10 : 16,
+              compact ? 6 : 10,
+              compact ? 10 : 16,
+              0,
+            ),
             child: Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 8 : 12,
+                vertical: compact ? 5 : 8,
+              ),
               decoration: BoxDecoration(
                 color: PosAppColors.secondaryContainer.withValues(alpha: .5),
                 borderRadius: BorderRadius.circular(10),
@@ -774,7 +1047,7 @@ class _PosPageState extends ConsumerState<PosPage> {
                   Expanded(
                     child: Text(
                       _note,
-                      maxLines: 2,
+                      maxLines: compact ? 1 : 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 11,
@@ -793,12 +1066,17 @@ class _PosPageState extends ConsumerState<PosPage> {
           Expanded(child: _cartLines()),
         // totals + payment
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          padding: EdgeInsets.fromLTRB(
+            compact ? 10 : 16,
+            0,
+            compact ? 10 : 16,
+            compact ? 8 : 16,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.all(compact ? 8 : 16),
                 decoration: BoxDecoration(
                   color: PosAppColors.surfaceLow,
                   borderRadius: BorderRadius.circular(16),
@@ -806,10 +1084,10 @@ class _PosPageState extends ConsumerState<PosPage> {
                 child: Column(
                   children: [
                     _row('Subtotal ($_itemCount Item)', rp(_subtotal)),
-                    const SizedBox(height: 10),
+                    SizedBox(height: compact ? 4 : 10),
                     LayoutBuilder(
                       builder: (context, constraints) {
-                        final compact = constraints.maxWidth < 380;
+                        final narrow = constraints.maxWidth < 380;
                         final totalLabel = Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -825,7 +1103,7 @@ class _PosPageState extends ConsumerState<PosPage> {
                             Text(
                               rp(_total),
                               style: TextStyle(
-                                fontSize: compact ? 26 : 32,
+                                fontSize: compact ? 22 : (narrow ? 26 : 32),
                                 fontWeight: FontWeight.w800,
                                 color: PosAppColors.primary,
                               ),
@@ -837,7 +1115,7 @@ class _PosPageState extends ConsumerState<PosPage> {
                           bg: PosAppColors.primaryFixed,
                           fg: const Color(0xFF3A0A00),
                         );
-                        return compact
+                        return narrow
                             ? Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -857,19 +1135,24 @@ class _PosPageState extends ConsumerState<PosPage> {
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: compact ? 6 : 12),
               posSegmented(
-                left: ('Tunai / Cash [F8]', Icons.payments),
-                right: ('QRIS Instant [F9]', Icons.qr_code_scanner),
+                left: (compact ? 'Tunai' : 'Tunai / Cash [F8]', Icons.payments),
+                right: (
+                  compact ? 'QRIS' : 'QRIS Instant [F9]',
+                  Icons.qr_code_scanner,
+                ),
                 leftSelected: !_isQris,
                 onChange: (l) => _setPay(!l),
               ),
-              const SizedBox(height: 12),
-              _isQris ? _qrisPanel() : _cashPanel(),
-              const SizedBox(height: 12),
+              SizedBox(height: compact ? 6 : 12),
+              _isQris
+                  ? _qrisPanel(compact: compact)
+                  : _cashPanel(compact: compact),
+              SizedBox(height: compact ? 6 : 12),
               SizedBox(
                 width: double.infinity,
-                height: 54,
+                height: compact ? 42 : 54,
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: PosAppColors.primary,
@@ -888,22 +1171,51 @@ class _PosPageState extends ConsumerState<PosPage> {
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: _ghostButton(
-                      Icons.print,
-                      'Cetak Bill Sementara',
-                      () => _toast(
-                        'Mencetak bill sementara ke printer thermal...',
+              if (compact)
+                SizedBox(
+                  height: 32,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextButton.icon(
+                          onPressed: () => _toast(
+                            'Mencetak bill sementara ke printer thermal...',
+                          ),
+                          icon: const Icon(Icons.print, size: 15),
+                          label: const Text('Cetak Bill'),
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Catatan',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _editNote,
+                        icon: const Icon(Icons.note_alt_outlined, size: 18),
+                      ),
+                    ],
+                  ),
+                )
+              else ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _ghostButton(
+                        Icons.print,
+                        'Cetak Bill Sementara',
+                        () => _toast(
+                          'Mencetak bill sementara ke printer thermal...',
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  _ghostButton(Icons.note_alt, 'Catatan', _editNote),
-                ],
-              ),
+                    const SizedBox(width: 8),
+                    _ghostButton(Icons.note_alt, 'Catatan', _editNote),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -940,22 +1252,49 @@ class _PosPageState extends ConsumerState<PosPage> {
   }
 
   Widget _emptyCart() {
-    return const Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.shopping_basket_outlined,
-            size: 40,
-            color: PosAppColors.outline,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxHeight < 80) {
+          return const Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.shopping_basket_outlined,
+                  size: 20,
+                  color: PosAppColors.outline,
+                ),
+                SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'Keranjang kosong',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: PosAppColors.outline),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+        return const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.shopping_basket_outlined,
+                size: 40,
+                color: PosAppColors.outline,
+              ),
+              SizedBox(height: 6),
+              Text(
+                'Keranjang kosong. Pilih menu di sisi kiri.',
+                style: TextStyle(color: PosAppColors.outline),
+              ),
+            ],
           ),
-          SizedBox(height: 6),
-          Text(
-            'Keranjang kosong. Pilih menu di sisi kiri.',
-            style: TextStyle(color: PosAppColors.outline),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -1116,7 +1455,7 @@ class _PosPageState extends ConsumerState<PosPage> {
     );
   }
 
-  Widget _cashPanel() {
+  Widget _cashPanel({bool compact = false}) {
     final change = _received - _total;
     final ok = change >= 0 && _cart.isNotEmpty;
     final changeText = _cart.isEmpty
@@ -1124,6 +1463,60 @@ class _PosPageState extends ConsumerState<PosPage> {
         : change >= 0
         ? rp(change)
         : '-${rp(-change)}';
+    if (compact) {
+      return Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _cashCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                  ),
+                  onChanged: (value) =>
+                      _mutate(() => _received = int.tryParse(value) ?? 0),
+                  decoration: InputDecoration(
+                    labelText: 'Diterima (Rp)',
+                    prefixText: 'Rp ',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 9,
+                    ),
+                    filled: true,
+                    fillColor: PosAppColors.surfaceLow,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SizedBox(width: 72, child: _quickCash('Uang Pas', _total)),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              'Kembalian: $changeText',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: ok ? PosAppColors.tertiary : PosAppColors.error,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     return Column(
       children: [
         Row(
@@ -1212,7 +1605,43 @@ class _PosPageState extends ConsumerState<PosPage> {
     );
   }
 
-  Widget _qrisPanel() {
+  Widget _qrisPanel({bool compact = false}) {
+    if (compact) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: PosAppColors.surfaceLow,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.qr_code_2, size: 44),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'QRIS Dinamis',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    '#${_orderNo.toString().padLeft(4, '0')} • ${rp(_total)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: PosAppColors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),

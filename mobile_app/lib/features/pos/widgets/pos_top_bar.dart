@@ -44,8 +44,67 @@ class PosTopBar extends StatelessWidget {
           .toList()
         ..sort(),
     ];
+    final searchField = TextField(
+      focusNode: searchFocusNode,
+      controller: searchController,
+      onChanged: onQueryChanged,
+      decoration: InputDecoration(
+        hintText: 'Cari menu atau SKU...',
+        prefixIcon: const Icon(Icons.search, color: PosAppColors.outline),
+        suffixIcon: query.isEmpty
+            ? null
+            : IconButton(
+                tooltip: 'Hapus pencarian',
+                onPressed: () {
+                  searchController.clear();
+                  onQueryChanged('');
+                },
+                icon: const Icon(Icons.close),
+              ),
+        filled: true,
+        fillColor: PosAppColors.surface,
+        contentPadding: const EdgeInsets.symmetric(vertical: 12),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+      ),
+    );
+    final categoryFilters = SizedBox(
+      height: 34,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: categories.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final category = categories[index];
+          final count = category == 'Semua Menu'
+              ? menuItems.length
+              : menuItems.where((item) => item.category == category).length;
+          final selected = category == selectedCategory;
+          return ChoiceChip(
+            key: ValueKey('pos-category-$category'),
+            label: Text('$category  $count'),
+            selected: selected,
+            showCheckmark: false,
+            selectedColor: PosAppColors.primary,
+            backgroundColor: PosAppColors.surface,
+            side: BorderSide(
+              color: selected ? PosAppColors.primary : PosAppColors.surfaceHigh,
+            ),
+            shape: const StadiumBorder(),
+            labelStyle: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: selected ? Colors.white : PosAppColors.onSurface,
+            ),
+            onSelected: (_) => onCategorySelected(category),
+          );
+        },
+      ),
+    );
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+      padding: EdgeInsets.fromLTRB(16, wide ? 8 : 12, 16, wide ? 8 : 10),
       decoration: BoxDecoration(
         color: PosAppColors.white,
         boxShadow: [
@@ -113,130 +172,23 @@ class PosTopBar extends StatelessWidget {
             ],
           ),
           if (wide) ...[
+            const SizedBox(height: 7),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: SizedBox(height: 40, child: searchField),
+                ),
+                const SizedBox(width: 10),
+                Expanded(flex: 3, child: categoryFilters),
+              ],
+            ),
+          ] else ...[
             const SizedBox(height: 10),
-            SizedBox(
-              key: const Key('pos-shortcut-badges'),
-              height: 28,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: const [
-                  _ShortcutBadge(keyLabel: 'F1', label: 'Cari Menu'),
-                  SizedBox(width: 6),
-                  _ShortcutBadge(keyLabel: 'F4', label: 'Kosongkan'),
-                  SizedBox(width: 6),
-                  _ShortcutBadge(keyLabel: 'F8', label: 'Cash'),
-                  SizedBox(width: 6),
-                  _ShortcutBadge(keyLabel: 'F9', label: 'QRIS'),
-                ],
-              ),
-            ),
+            searchField,
+            const SizedBox(height: 8),
+            categoryFilters,
           ],
-          const SizedBox(height: 10),
-          TextField(
-            focusNode: searchFocusNode,
-            controller: searchController,
-            onChanged: onQueryChanged,
-            decoration: InputDecoration(
-              hintText: 'Cari menu atau SKU...',
-              prefixIcon: const Icon(Icons.search, color: PosAppColors.outline),
-              suffixIcon: query.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Hapus pencarian',
-                      onPressed: () {
-                        searchController.clear();
-                        onQueryChanged('');
-                      },
-                      icon: const Icon(Icons.close),
-                    ),
-              filled: true,
-              fillColor: PosAppColors.surface,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 34,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: categories.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final category = categories[index];
-                final count = category == 'Semua Menu'
-                    ? menuItems.length
-                    : menuItems
-                          .where((item) => item.category == category)
-                          .length;
-                final selected = category == selectedCategory;
-                return ChoiceChip(
-                  key: ValueKey('pos-category-$category'),
-                  label: Text('$category  $count'),
-                  selected: selected,
-                  showCheckmark: false,
-                  selectedColor: PosAppColors.primary,
-                  backgroundColor: PosAppColors.surface,
-                  side: BorderSide(
-                    color: selected
-                        ? PosAppColors.primary
-                        : PosAppColors.surfaceHigh,
-                  ),
-                  shape: const StadiumBorder(),
-                  labelStyle: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? Colors.white : PosAppColors.onSurface,
-                  ),
-                  onSelected: (_) => onCategorySelected(category),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ShortcutBadge extends StatelessWidget {
-  final String keyLabel;
-  final String label;
-
-  const _ShortcutBadge({required this.keyLabel, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: PosAppColors.surface,
-        border: Border.all(color: PosAppColors.surfaceHigh),
-        borderRadius: BorderRadius.circular(7),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            keyLabel,
-            style: const TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              color: PosAppColors.primary,
-            ),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: PosAppColors.onSurfaceVariant,
-            ),
-          ),
         ],
       ),
     );

@@ -97,6 +97,8 @@ export interface TrackingOrder extends Omit<Order, 'customer_whatsapp'> {
   processed_at: string | null
   delivered_at: string | null
   completed_at: string | null
+  rejected_at: string | null
+  rejection_reason: string | null
   location_name: string | null
   ojek: {
     name: string
