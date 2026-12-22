@@ -34,10 +34,10 @@ git push -u origin pbl
 ## 3. Supabase (backend)
 
 1. Buat project baru di https://supabase.com/dashboard (pilih region terdekat, mis. Singapore).
-2. Buka **SQL Editor > New query**, lalu jalankan `database/database_schema.sql`. File tunggal ini memuat delapan tabel, index, trigger, kebijakan RLS, grants, Realtime, status penolakan, kolom QRIS, serta fungsi `next_ticket_code()`.
+2. Buka **SQL Editor > New query**, lalu jalankan `database/database_schema.sql`. File tunggal ini adalah skrip reset penuh yang sudah memuat seluruh skema dan migrasi: 12 tabel, index, trigger, kebijakan RLS, grants, storage bucket/policy (`menu-images`, `notification-sounds`), Realtime, pg_cron, kolom QRIS/koordinat/soft-delete, serta fungsi `next_ticket_code()`, `check_rate_limit()`, `create_online_order()`, dan `expire_pending_qris_orders()`.
 3. Buka **Project Settings → API**, salin `Project URL` dan `publishable key` (project lama bisa pakai `anon key`).
-4. Buat Storage bucket `menu-images` (public) lewat **Storage → New bucket** untuk foto menu.
-5. Aktifkan **Authentication > Providers > Email**. Untuk membuat akun development admin dan owner, jalankan `database/seed_dev_accounts.ps1` dari PowerShell.
+4. (Opsional, khusus development/UAT) Jalankan `database/seed_dev.sql` untuk data contoh dan akun dev, atau `database/seed_dev_accounts.ps1` untuk akun dengan password custom. Jangan jalankan seed dev di produksi.
+5. Aktifkan **Authentication > Providers > Email**.
 
 Catatan keamanan:
 - Publishable/anon key boleh digunakan di klien; jangan pernah menaruh `service_role key` di aplikasi atau browser.
@@ -121,4 +121,4 @@ mobile_app/lib/
 | Web blank setelah build | Cek `.env` dan console browser, pastikan anon key benar |
 | Koneksi Supabase tidak disiapkan | Pastikan `.env` ada di `mobile_app/` dan berisi `SUPABASE_URL` serta `SUPABASE_PUBLISHABLE_KEY`, lalu jalankan ulang `flutter run` |
 | Push Git diminta login | Gunakan Personal Access Token sebagai password / siapkan GitHub Credential Manager |
-| Realtime tidak jalan | Pastikan tabel `orders`, `menus`, dan `menu_toppings` sudah masuk `supabase_realtime` publication (diatur oleh `database_schema.sql` / migrasi realtime) |
+| Realtime tidak jalan | Pastikan tabel `orders`, `menus`, dan `menu_toppings` sudah masuk `supabase_realtime` publication (diatur otomatis oleh `database/database_schema.sql`) |

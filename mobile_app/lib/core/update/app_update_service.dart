@@ -65,11 +65,19 @@ class AppUpdateInfo {
 
 /// Kontrak sumber pembaruan yang dipakai [AppUpdateGate].
 abstract interface class AppUpdateSource {
+  /// Mengembalikan pembaruan yang tersedia selama versi terpasang belum
+  /// menyamai rilis terbaru. Status dialog yang pernah ditutup tidak
+  /// memengaruhi hasil di sini agar tombol update di dashboard tetap tampil.
   Future<AppUpdateInfo?> checkForUpdate();
 
-  /// Menandai rilis yang sudah ditanggapi pengguna (Nanti/Update) agar
-  /// tidak muncul berulang pada pemeriksaan berikutnya.
-  Future<void> markSeen(AppUpdateInfo info);
+  /// Apakah dialog pembaruan perlu dimunculkan otomatis untuk rilis ini.
+  Future<bool> shouldPrompt(AppUpdateInfo info);
+
+  /// Menandai rilis sudah ditanggapi pengguna.
+  ///
+  /// [updateTriggered] bernilai `true` saat pengguna menekan tombol update
+  /// (bukan sekadar menutup dialog), sehingga baseline rilis ikut diperbarui.
+  Future<void> markSeen(AppUpdateInfo info, {bool updateTriggered = false});
 }
 
 /// Membandingkan build number lokal dengan `version_code` terbaru di Supabase.
@@ -137,7 +145,18 @@ class AppUpdateService implements AppUpdateSource {
   }
 
   @override
-  Future<void> markSeen(AppUpdateInfo info) async {
+  Future<bool> shouldPrompt(AppUpdateInfo info) async {
+    final key = info.releaseKey;
+    if (key == null || key.isEmpty) return true;
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getString(_seenKey) != key;
+  }
+
+  @override
+  Future<void> markSeen(
+    AppUpdateInfo info, {
+    bool updateTriggered = false,
+  }) async {
     final key = info.releaseKey;
     if (key == null || key.isEmpty) return;
     final preferences = await SharedPreferences.getInstance();

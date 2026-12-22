@@ -39,9 +39,23 @@ class _AppBootstrapState extends State<AppBootstrap> {
       await Supabase.initialize(
         url: AppConfig.supabaseUrl,
         publishableKey: AppConfig.apiKey,
+        // Biarkan Realtime tetap tersambung saat aplikasi di background agar
+        // pesanan baru dari web tetap memicu suara & notifikasi.
+        realtimeLifecycleOptions: const RealtimeLifecycleOptions.manual(),
       );
       // Inisialisasi notifikasi lokal (2 channel: pesanan baru & pembaruan).
-      unawaited(NotificationService.instance.initialize());
+      try {
+        await NotificationService.instance.initialize();
+      } catch (error, stackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'Supabase initialization',
+            context: ErrorDescription('while initializing notifications'),
+          ),
+        );
+      }
       // Router sudah dibuat sebelum Supabase siap; mulai dengarkan perubahan
       // sesi login sekarang agar redirect /login bekerja otomatis.
       authRefreshNotifier.attach();
@@ -57,6 +71,29 @@ class _AppBootstrapState extends State<AppBootstrap> {
       setState(() => _initializationError = error);
     } finally {
       if (mounted) setState(() => _isReady = true);
+      if (_initializationError == null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          unawaited(_requestNotificationPermissions());
+          unawaited(
+            NotificationService.instance.handlePendingLaunchNotification(),
+          );
+        });
+      }
+    }
+  }
+
+  Future<void> _requestNotificationPermissions() async {
+    try {
+      await NotificationService.instance.requestPermissions();
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'Supabase initialization',
+          context: ErrorDescription('while requesting notification permission'),
+        ),
+      );
     }
   }
 

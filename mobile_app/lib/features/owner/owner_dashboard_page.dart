@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/data/models/owner_sales_models.dart';
 import 'package:lapak_jajanan/data/services/supabase_service.dart';
+import 'package:lapak_jajanan/features/shared/widgets/update_available_banner.dart';
 
 import '../../core/theme/owner_theme.dart';
 import '../../data/models/analytics_models.dart';
@@ -158,6 +159,7 @@ class _OwnerDashboardContentState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        const DashboardUpdateBanner(),
         _buildHeaderBanner(),
         if (!AppConfig.isConfigured) ...[
           const SizedBox(height: 8),

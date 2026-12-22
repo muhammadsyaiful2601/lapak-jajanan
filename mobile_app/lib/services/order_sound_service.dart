@@ -3,7 +3,6 @@ import 'dart:math';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/data/services/supabase_service.dart';
@@ -12,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const _notificationSoundsBucket = 'notification-sounds';
 const orderSoundMaxBytes = 2 * 1024 * 1024;
 const _orderSoundDebounce = Duration(seconds: 2);
+const _defaultSoundAsset = 'sounds/order_alert.wav';
 
 final orderSoundServiceProvider = Provider<OrderSoundService>((ref) {
   final service = OrderSoundService(ref.watch(supabaseClientProvider));
@@ -40,6 +40,14 @@ class OrderSoundService {
 
   final SupabaseClient _client;
   final Random _random;
+
+  static final AudioContext _notificationAudioContext = AudioContext(
+    android: const AudioContextAndroid(
+      contentType: AndroidContentType.sonification,
+      usageType: AndroidUsageType.notification,
+      audioFocus: AndroidAudioFocus.none,
+    ),
+  );
 
   AudioPlayer? _player;
   RealtimeChannel? _channel;
@@ -125,7 +133,7 @@ class OrderSoundService {
           stack: stackTrace,
           library: 'order notification sound',
           context: ErrorDescription(
-            'while loading settings; using the system alert sound',
+            'while loading settings; using the bundled alert sound',
           ),
         ),
       );
@@ -229,31 +237,36 @@ class OrderSoundService {
   }
 
   Future<void> _play(String? url) async {
-    if (url == null || url.trim().isEmpty) {
-      await _playSystemAlert();
-      return;
+    final player = _player ??= AudioPlayer();
+    final normalizedUrl = url?.trim() ?? '';
+    if (normalizedUrl.isNotEmpty) {
+      try {
+        await player.stop();
+        await player.play(
+          UrlSource(normalizedUrl),
+          ctx: _notificationAudioContext,
+        );
+        return;
+      } catch (error) {
+        debugPrint(
+          'Gagal memutar suara pesanan kustom; memakai suara bawaan: $error',
+        );
+      }
     }
 
     try {
-      final player = _player ??= AudioPlayer();
       await player.stop();
-      await player.play(UrlSource(url));
-    } catch (error) {
-      debugPrint('Gagal memutar suara pesanan; memakai bunyi sistem: $error');
-      await _playSystemAlert();
-    }
-  }
-
-  Future<void> _playSystemAlert() async {
-    try {
-      await SystemSound.play(SystemSoundType.alert);
+      await player.play(
+        AssetSource(_defaultSoundAsset),
+        ctx: _notificationAudioContext,
+      );
     } catch (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: error,
           stack: stackTrace,
           library: 'order notification sound',
-          context: ErrorDescription('while playing the system alert sound'),
+          context: ErrorDescription('while playing the default alert sound'),
         ),
       );
     }

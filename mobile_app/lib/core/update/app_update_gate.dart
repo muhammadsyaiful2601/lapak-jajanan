@@ -1,9 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lapak_jajanan/core/notification/notification_service.dart';
 import 'package:lapak_jajanan/core/router/app_router.dart';
-import 'package:lapak_jajanan/core/update/app_update_dialog.dart';
-import 'package:lapak_jajanan/core/update/app_update_github_service.dart';
+import 'package:lapak_jajanan/core/update/app_update_controller.dart';
 import 'package:lapak_jajanan/core/update/app_update_service.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,29 +14,35 @@ import 'package:material_ui/material_ui.dart';
 /// aplikasi tetap bisa dibuka tanpa dialog pembaruan. Rilis dengan
 /// `version_code` sama tetap dianggap pembaruan bila APK/catatan/updated_at
 /// GitHub-nya berubah.
-class AppUpdateGate extends StatefulWidget {
-  const AppUpdateGate({super.key, required this.child, this.service});
+///
+/// Dialog otomatis hanya muncul sekali per rilis, tetapi status pembaruan
+/// tetap disimpan di [appUpdateControllerProvider] agar tombol update di
+/// dashboard tetap tampil sampai aplikasi diperbarui.
+class AppUpdateGate extends ConsumerStatefulWidget {
+  const AppUpdateGate({super.key, required this.child});
 
   final Widget child;
-  final AppUpdateSource? service;
 
   @override
-  State<AppUpdateGate> createState() => _AppUpdateGateState();
+  ConsumerState<AppUpdateGate> createState() => _AppUpdateGateState();
 }
 
-class _AppUpdateGateState extends State<AppUpdateGate>
+class _AppUpdateGateState extends ConsumerState<AppUpdateGate>
     with WidgetsBindingObserver {
-  late final AppUpdateSource _service;
   Timer? _periodicTimer;
   bool _isChecking = false;
   bool _dialogOpen = false;
   bool _hasChecked = false;
   DateTime _lastCheck = DateTime.now();
 
+  AppUpdateSource get _service => ref.read(appUpdateServiceProvider);
+
+  AppUpdateController get _controller =>
+      ref.read(appUpdateControllerProvider.notifier);
+
   @override
   void initState() {
     super.initState();
-    _service = widget.service ?? GitHubAppUpdateService();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_checkForUpdate());
@@ -75,13 +81,23 @@ class _AppUpdateGateState extends State<AppUpdateGate>
 
     try {
       final info = await _service.checkForUpdate();
-      if (!mounted || info == null || _dialogOpen) return;
+      if (!mounted) return;
+
+      // Simpan status pembaruan agar tombol di dashboard selalu mengikuti
+      // ketersediaan rilis terbaru, termasuk setelah dialog ditutup.
+      _controller.setAvailableUpdate(info);
+      if (info == null) return;
+
+      final shouldPrompt = await _service.shouldPrompt(info);
+      if (!mounted || !shouldPrompt || _dialogOpen) return;
 
       // Notifikasi pembaruan via saluran updates_channel.
-      unawaited(NotificationService.instance.showUpdateAvailableNotification(
-        versionName: info.release.versionName,
-        versionCode: info.release.versionCode,
-      ));
+      unawaited(
+        NotificationService.instance.showUpdateAvailableNotification(
+          versionName: info.release.versionName,
+          versionCode: info.release.versionCode,
+        ),
+      );
 
       final navigatorContext = appNavigatorKey.currentContext;
       if (navigatorContext == null || !navigatorContext.mounted) return;
@@ -100,31 +116,11 @@ class _AppUpdateGateState extends State<AppUpdateGate>
       final navigatorContext = appNavigatorKey.currentContext;
       if (navigatorContext == null || !navigatorContext.mounted) return;
 
-      await showAppUpdateDialog(
-        navigatorContext,
-        info,
-        onDismissed: () => _markSeen(info),
-        onUpdate: () =>
-            _markSeen(info, forceUpdate: info.release.isForceUpdate),
-      );
+      await _controller.showUpdateDialog(navigatorContext, info);
     } catch (error) {
       debugPrint('Gagal menampilkan dialog pembaruan: $error');
     } finally {
       _dialogOpen = false;
-    }
-  }
-
-  void _markSeen(AppUpdateInfo info, {bool forceUpdate = false}) {
-    // Force update harus tetap muncul bila pengguna belum memasang versi baru.
-    if (forceUpdate) return;
-    unawaited(_markSeenSafe(info));
-  }
-
-  Future<void> _markSeenSafe(AppUpdateInfo info) async {
-    try {
-      await _service.markSeen(info);
-    } catch (error) {
-      debugPrint('Gagal menyimpan status pembaruan: $error');
     }
   }
 

@@ -28,8 +28,10 @@ git tag v1.0.1  ──push──▶  release-mobile.yml
 ```
 
 Catatan penting: pengecekan pembaruan utama tidak lagi memerlukan Supabase
-`app_versions`. Rilis dengan `version_code` sama tetap dianggap pembaruan
-bila asset APK/catatan/`updated_at` GitHub berubah. Lihat bagian 5 dan 8.
+`app_versions`. Rilis dipilih dari versi tag terbaru, lalu dibandingkan dengan
+versi/build lokal; rilis dengan versi dan `version_code` sama tetap dianggap
+pembaruan bila asset APK/catatan/`updated_at` GitHub berubah. Lihat bagian 5
+dan 7.
 
 ## 1. Buat keystore rilis (PowerShell)
 
@@ -135,21 +137,34 @@ Fungsi ini:
 
 ## 5. Pengecekan GitHub langsung dan versi sama
 
-Aplikasi membuka `GET /repos/<owner>/<repo>/releases?per_page=20` dan memilih
-rilis non-draft/non-prerelease dengan `version_code` tertinggi. Rilis tanpa
-asset `.apk` dilewati.
+Aplikasi membuka `GET /repos/<owner>/<repo>/releases?per_page=20`, melewati
+rilis draft/prerelease atau yang tidak punya asset `.apk`, lalu memilih rilis
+terbaru berdasarkan **nama versi dari tag** (mis. `v1.0.2` > `v1.0.0beta`),
+baru `version_code`, lalu waktu update. Pengurutan tidak hanya memakai
+`version_code` karena penanda di body rilis bisa basi bila tag dibuat pada
+commit yang `pubspec.yaml`-nya belum di-bump.
 
-- `version_code` lebih tinggi dari build lokal -> tampilkan dialog.
-- `version_code` sama -> tampilkan bila fingerprint rilis berubah (tag, id
-  asset APK, URL unduhan, `updated_at`, flag force). Ini mendukung "trigger
-  versi sama tapi ada pembaruan", mis. re-upload APK atau edit catatan rilis.
-- `version_code` lebih rendah -> abaikan.
+- Nama versi tag lebih baru dari versi lokal (dari `PackageInfo.version`) ->
+  tampilkan dialog walau `version_code` di marker lebih rendah/sama.
+- Nama versi tag sama dan `version_code` lebih tinggi dari build lokal ->
+  tampilkan dialog.
+- Nama versi tag sama dan `version_code` sama -> tampilkan bila fingerprint
+  rilis berubah (tag, id asset APK, URL unduhan, `updated_at`, flag force).
+  Ini mendukung "trigger versi sama tapi ada pembaruan", mis. re-upload APK
+  atau edit catatan rilis.
+- Nama versi tag atau `version_code` lebih rendah dari aplikasi lokal ->
+  abaikan agar tidak terjadi downgrade/update berulang.
+
+Rilis lama tanpa penanda `<!-- version_code: N -->` tidak dibandingkan
+berdasarkan perkiraan angka dari tag; perubahannya dideteksi lewat fingerprint
+APK dengan baseline build lokal.
 
 Fingerprint dan build baseline disimpan di SharedPreferences. Saat pengguna
 memilih **Nanti** atau **Update Sekarang** (untuk pembaruan biasa), rilis
-ditandai sebagai sudah ditanggapi. Untuk force update, penandaan ditahan sampai
-versi baru terpasang, sehingga dialog tetap muncul bila aplikasi lama belum
-di-update.
+ditandai sebagai sudah ditanggapi. Status pembaruan tetap disimpan agar tombol
+**Update** di dashboard tetap tampil sampai aplikasi diperbarui. Untuk force
+update, penandaan ditahan sampai versi baru terpasang, sehingga dialog tetap
+muncul bila aplikasi lama belum di-update.
 
 Repo GitHub default adalah `muhammadsyaiful2601/lapak-jajanan`. Untuk fork/
 kustomisasi, setel `GITHUB_REPO=owner/repo` di `.env` atau
@@ -193,7 +208,9 @@ sukses berisi JSON seperti:
 
 1. Naikkan versi di `mobile_app/pubspec.yaml`, misalnya `version: 1.0.1+2`.
    Angka setelah `+` adalah `version_code` yang dibandingkan aplikasi.
-2. Commit, lalu buat tag dan push:
+2. Commit, lalu buat tag dan push. Tag harus sama dengan nama versi di
+   `pubspec.yaml` (`v1.0.1` untuk `version: 1.0.1+2`); workflow menolak build
+   bila tag dan `pubspec.yaml` tidak cocok:
 
    ```powershell
    git add mobile_app/pubspec.yaml
@@ -202,6 +219,12 @@ sukses berisi JSON seperti:
    git push origin HEAD
    git push origin v1.0.1
    ```
+
+   > Jangan membuat tag versi baru (`v1.0.2`) pada commit yang `pubspec.yaml`-nya
+   > masih versi lama (`1.0.1+3`), karena APK, versi di Pengaturan Android, dan
+   > penanda `version_code` akan ikut versi lama. Jika tag versi sudah terlanjur
+   > terbit, naikkan ke versi berikutnya (mis. `1.0.3+5` + tag `v1.0.3`) atau
+   > hapus lalu buat ulang rilis/tag yang sama dari commit yang sudah benar.
 
 3. Workflow `Release Mobile APK` berjalan otomatis: build APK, unggah artifact,
    dan publikasikan GitHub Release berisi `app-release.apk`.

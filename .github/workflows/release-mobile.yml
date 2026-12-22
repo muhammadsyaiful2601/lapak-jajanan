@@ -50,6 +50,11 @@ jobs:
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VERSION" != "$VERSION_NAME" ]; then
+              echo "::error::Tag ${GITHUB_REF_NAME} tidak sama dengan version ${VERSION_NAME} di mobile_app/pubspec.yaml. Commit kenaikan version (plus build number) terlebih dahulu, lalu push tag baru yang sesuai; jangan menandai tag versi baru pada commit yang pubspec-nya masih versi lama."
+              exit 1
+            fi
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
             echo "tag=v${VERSION_NAME}" >> "$GITHUB_OUTPUT"

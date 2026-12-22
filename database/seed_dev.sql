@@ -6,7 +6,7 @@
 --   JANGAN PERNAH jalankan script ini di database produksi!
 --
 -- Prasyarat:
---   Jalankan `database/database_schema.sql` (dan migrasi di `supabase/migrations/`)
+--   Jalankan `database/database_schema.sql` (sudah mencakup semua migrasi)
 --   terlebih dahulu sebelum menjalankan file ini.
 --
 -- Aman dijalankan ulang (idempoten) menggunakan deterministic UUID + ON CONFLICT.
@@ -177,16 +177,18 @@ ON CONFLICT (id) DO UPDATE SET
   is_available = EXCLUDED.is_available;
 
 -- 5. Zona & Tarif Ongkir (5 zona: 4 aktif, 1 nonaktif)
-INSERT INTO public.shipping_rates (id, zone_name, fee, is_active)
+INSERT INTO public.shipping_rates (id, zone_name, fee, min_distance_km, max_distance_km, is_active)
 VALUES
-  ('50000000-0000-4000-8000-000000000001', 'Zona 1 — Sekitar Gerai (< 2 km)', 5000, TRUE),
-  ('50000000-0000-4000-8000-000000000002', 'Zona 2 — Dalam Kota (2–4 km)', 8000, TRUE),
-  ('50000000-0000-4000-8000-000000000003', 'Zona 3 — Kampus & Perumahan (4–6 km)', 12000, TRUE),
-  ('50000000-0000-4000-8000-000000000004', 'Zona 4 — Pinggiran Kota (6–8 km)', 16000, TRUE),
-  ('50000000-0000-4000-8000-000000000005', 'Zona 5 — Luar Area (Nonaktif)', 25000, FALSE)
+  ('50000000-0000-4000-8000-000000000001', 'Zona 1 — Sekitar Gerai (0–2 km)', 5000, 0, 2, TRUE),
+  ('50000000-0000-4000-8000-000000000002', 'Zona 2 — Dalam Kota (2–4 km)', 8000, 2, 4, TRUE),
+  ('50000000-0000-4000-8000-000000000003', 'Zona 3 — Kampus & Perumahan (4–6 km)', 12000, 4, 6, TRUE),
+  ('50000000-0000-4000-8000-000000000004', 'Zona 4 — Pinggiran Kota (6–8 km)', 16000, 6, 8, TRUE),
+  ('50000000-0000-4000-8000-000000000005', 'Zona 5 — Luar Area (> 8 km)', 25000, 8, NULL, FALSE)
 ON CONFLICT (id) DO UPDATE SET
   zone_name = EXCLUDED.zone_name,
   fee       = EXCLUDED.fee,
+  min_distance_km = EXCLUDED.min_distance_km,
+  max_distance_km = EXCLUDED.max_distance_km,
   is_active = EXCLUDED.is_active;
 
 -- 6. Master Ojek Langganan (3 driver: 2 online [1 siap, 1 sibuk], 1 offline)

@@ -17,6 +17,7 @@ class GitHubRelease {
     required this.tagName,
     required this.versionName,
     required this.versionCode,
+    required this.hasExplicitVersionCode,
     required this.releaseNotes,
     required this.apkUrl,
     required this.isForceUpdate,
@@ -27,6 +28,13 @@ class GitHubRelease {
 
   final String tagName;
   final String versionName;
+
+  /// `version_code` yang tertulis eksplisit di body rilis GitHub.
+  ///
+  /// Bila `false`, [versionCode] hanya hasil perkiraan dari tag. Rilis tanpa
+  /// marker diperlakukan seperti rilis bergulir: perubahan fingerprint APK
+  /// dideteksi tanpa membandingkan angka perkiraan tag dengan build lokal.
+  final bool hasExplicitVersionCode;
   final int versionCode;
   final String? releaseNotes;
   final String? apkUrl;
@@ -55,11 +63,13 @@ class GitHubRelease {
     final tag = (json['tag_name'] as String? ?? '').trim();
     final body = json['body'] is String ? json['body'] as String : null;
     final asset = _findApkAsset(json['assets']);
+    final explicitVersionCode = _explicitVersionCode(body);
 
     return GitHubRelease(
       tagName: tag,
-      versionName: tag.replaceFirst(RegExp('^v'), ''),
-      versionCode: _versionCode(body, tag),
+      versionName: tag.replaceFirst(RegExp('^[vV]'), '').trim(),
+      versionCode: explicitVersionCode ?? _versionCodeFromTag(tag),
+      hasExplicitVersionCode: explicitVersionCode != null,
       releaseNotes: _cleanNotes(body),
       apkUrl: asset?.url,
       isForceUpdate: _isForceUpdate(body),
@@ -84,13 +94,16 @@ class GitHubRelease {
     return null;
   }
 
-  static int _versionCode(String? body, String tag) {
+  static int? _explicitVersionCode(String? body) {
     final marker = RegExp(
       r'<!--\s*version_code:\s*(\d+)\s*-->',
       caseSensitive: false,
     ).firstMatch(body ?? '');
-    if (marker != null) return int.tryParse(marker.group(1) ?? '') ?? 0;
+    if (marker == null) return null;
+    return int.tryParse(marker.group(1) ?? '');
+  }
 
+  static int _versionCodeFromTag(String tag) {
     final match = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)').firstMatch(tag);
     if (match == null) return 0;
     final major = int.parse(match.group(1)!);
@@ -160,43 +173,106 @@ class GitHubAppUpdateService implements AppUpdateSource {
     final prefs = preferences ?? await SharedPreferences.getInstance();
     await _migrateSeenBuild(prefs);
 
-    final dismissed = prefs.getString(_dismissedKey);
-    if (dismissed == release.fingerprint) return null;
+    final seenBuild = prefs.getInt(_seenBuildKey);
+    final seenFingerprint = prefs.getString(_seenFingerprintKey);
+
+    if (!release.hasExplicitVersionCode) {
+      // Rilis tanpa marker `<!-- version_code: N -->` (misalnya rilis lama
+      // yang APK-nya terus diperbarui) tidak boleh dibandingkan memakai
+      // perkiraan version_code dari tag. Perkiraan seperti v1.0.0beta -> 10000
+      // akan selalu lebih besar daripada build lokal sehingga pembaruan
+      // terus muncul walau aplikasi sudah di-update. Gunakan baseline build
+      // dan fingerprint APK sebagai penentu.
+      if (seenBuild != current.buildNumber ||
+          seenFingerprint == null ||
+          seenFingerprint.isEmpty) {
+        await _rememberBaseline(
+          prefs,
+          build: current.buildNumber,
+          fingerprint: release.fingerprint,
+        );
+        return null;
+      }
+      if (seenFingerprint == release.fingerprint) return null;
+      return _buildInfo(current, release);
+    }
+
+    // Rilis ber-marker `version_code` yang lebih lama bisa saja tag-nya lebih
+    // baru (mis. workflow lama membangun commit dengan pubspec belum di-bump,
+    // sehingga tag v1.0.2 berisi marker version_code 3). Karena itu bandingkan
+    // juga nama versi dari tag terhadap versi lokal, bukan hanya angka marker.
+    final versionComparison = _compareVersionNames(
+      release.versionName,
+      current.versionName,
+    );
+    if (versionComparison < 0) {
+      // Aplikasi lokal sudah lebih baru dari rilis GitHub terbaru.
+      if (seenBuild != current.buildNumber) {
+        await _rememberBaseline(
+          prefs,
+          build: current.buildNumber,
+          fingerprint: '',
+        );
+      }
+      return null;
+    }
+    if (versionComparison > 0) {
+      return _buildInfo(current, release);
+    }
 
     if (release.versionCode > current.buildNumber) {
       return _buildInfo(current, release);
     }
 
     if (release.versionCode < current.buildNumber) {
-      // Aplikasi lebih baru dari rilis GitHub. Jaga baseline untuk build
-      // lokal agar re-upload versi yang sama tetap dapat dideteksi.
-      if (prefs.getInt(_seenBuildKey) != current.buildNumber) {
-        await prefs.setInt(_seenBuildKey, current.buildNumber);
-        await prefs.setString(_seenFingerprintKey, '');
+      // Versi sama tetapi build lokal lebih tinggi (mis. build dari source
+      // dengan version_code lebih baru). Jaga baseline agar re-upload rilis
+      // versi ini tetap dapat dideteksi bila suatu saat marker disamakan.
+      if (seenBuild != current.buildNumber) {
+        await _rememberBaseline(
+          prefs,
+          build: current.buildNumber,
+          fingerprint: '',
+        );
       }
       return null;
     }
 
-    // version_code sama.
-    final seenBuild = prefs.getInt(_seenBuildKey);
-    final seenFingerprint = prefs.getString(_seenFingerprintKey);
-
+    // Nama versi dan version_code sama dengan build lokal.
     if (seenBuild == current.buildNumber &&
         seenFingerprint == release.fingerprint) {
       return null;
     }
 
-    if (seenBuild != current.buildNumber) {
+    if (seenBuild != current.buildNumber ||
+        seenFingerprint == null ||
+        seenFingerprint.isEmpty) {
       // Build baru (termasuk hasil instal manual): anggap rilis ini sudah
       // terpasang, jangan tampilkan dialog, dan jadikan baseline.
-      await prefs.setInt(_seenBuildKey, current.buildNumber);
-      await prefs.setString(_seenFingerprintKey, release.fingerprint);
+      await _rememberBaseline(
+        prefs,
+        build: current.buildNumber,
+        fingerprint: release.fingerprint,
+      );
       return null;
     }
 
     // Build sama tapi fingerprint berbeda: ini pembaruan versi yang sama
     // (APK/catatan/updated_at berubah).
     return _buildInfo(current, release);
+  }
+
+  Future<void> _rememberBaseline(
+    SharedPreferences prefs, {
+    required int build,
+    required String fingerprint,
+  }) async {
+    if (prefs.getInt(_seenBuildKey) == build &&
+        prefs.getString(_seenFingerprintKey) == fingerprint) {
+      return;
+    }
+    await prefs.setInt(_seenBuildKey, build);
+    await prefs.setString(_seenFingerprintKey, fingerprint);
   }
 
   Future<void> _migrateSeenBuild(SharedPreferences prefs) async {
@@ -220,14 +296,32 @@ class GitHubAppUpdateService implements AppUpdateSource {
   }
 
   @override
-  Future<void> markSeen(AppUpdateInfo info) async {
+  Future<bool> shouldPrompt(AppUpdateInfo info) async {
+    final key = info.releaseKey;
+    if (key == null || !key.startsWith('github:')) return true;
+    final fingerprint = key.substring('github:'.length);
+    final prefs = preferences ?? await SharedPreferences.getInstance();
+    return prefs.getString(_dismissedKey) != fingerprint;
+  }
+
+  @override
+  Future<void> markSeen(
+    AppUpdateInfo info, {
+    bool updateTriggered = false,
+  }) async {
     final key = info.releaseKey;
     if (key == null || !key.startsWith('github:')) return;
     final fingerprint = key.substring('github:'.length);
     final prefs = preferences ?? await SharedPreferences.getInstance();
-    await prefs.setInt(_seenBuildKey, info.release.versionCode);
-    await prefs.setString(_seenFingerprintKey, fingerprint);
+    // `dismissed` hanya menahan dialog otomatis. Pembaruan tetap dianggap
+    // tersedia agar tombol update di dashboard terus muncul sampai terpasang.
     await prefs.setString(_dismissedKey, fingerprint);
+    if (updateTriggered) {
+      // Simpan build yang sedang terpasang, bukan version_code perkiraan dari
+      // tag, agar pengecekan berikutnya tahu update sudah dijalankan.
+      await prefs.setInt(_seenBuildKey, info.currentBuildNumber);
+      await prefs.setString(_seenFingerprintKey, fingerprint);
+    }
   }
 
   Future<GitHubRelease?> _fetchLatestRelease() async {
@@ -264,16 +358,61 @@ class GitHubAppUpdateService implements AppUpdateSource {
 
       if (releases.isEmpty) return null;
 
-      releases.sort((a, b) {
-        final byCode = b.versionCode.compareTo(a.versionCode);
-        if (byCode != 0) return byCode;
-        return b.updatedAt.compareTo(a.updatedAt);
-      });
+      releases.sort(_compareReleases);
       return releases.first;
     } catch (error) {
       debugPrint('Pemeriksaan pembaruan GitHub gagal: $error');
       return null;
     }
+  }
+
+  /// Pilih rilis terbaru berdasarkan nama versi semantik dari tag terlebih
+  /// dahulu, baru `version_code`, lalu waktu update. Jangan mengurutkan dengan
+  /// `version_code` saja karena marker bisa basi (tag lebih baru dari marker)
+  /// dan rilis tanpa marker mendapat angka perkiraan tag yang bisa keliru.
+  static int _compareReleases(GitHubRelease a, GitHubRelease b) {
+    final byName = _compareVersionNames(b.versionName, a.versionName);
+    if (byName != 0) return byName;
+    final byCode = b.versionCode.compareTo(a.versionCode);
+    if (byCode != 0) return byCode;
+    final byUpdated = b.updatedAt.compareTo(a.updatedAt);
+    if (byUpdated != 0) return byUpdated;
+    return b.publishedAt.compareTo(a.publishedAt);
+  }
+
+  static int _compareVersionNames(String left, String right) {
+    final a = _versionParts(left);
+    final b = _versionParts(right);
+    for (var index = 0; index < 3; index++) {
+      final comparison = a.numbers[index].compareTo(b.numbers[index]);
+      if (comparison != 0) return comparison;
+    }
+    if (a.suffix == b.suffix) return 0;
+    if (a.suffix.isEmpty) return 1;
+    if (b.suffix.isEmpty) return -1;
+    return a.suffix.compareTo(b.suffix);
+  }
+
+  static ({List<int> numbers, String suffix}) _versionParts(String value) {
+    final normalized = value
+        .trim()
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .split('+')
+        .first
+        .trim();
+    final match = RegExp(r'^(\d+)(?:\.(\d+))?(?:\.(\d+))?')
+        .firstMatch(normalized);
+    if (match == null) {
+      return (numbers: const [0, 0, 0], suffix: normalized.toLowerCase());
+    }
+    return (
+      numbers: [
+        int.tryParse(match.group(1) ?? '') ?? 0,
+        int.tryParse(match.group(2) ?? '') ?? 0,
+        int.tryParse(match.group(3) ?? '') ?? 0,
+      ],
+      suffix: normalized.substring(match.end).trim().toLowerCase(),
+    );
   }
 
   static Future<CurrentAppVersion?> _readCurrentVersion() async {

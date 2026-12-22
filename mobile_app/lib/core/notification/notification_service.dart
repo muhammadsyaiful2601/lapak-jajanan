@@ -1,11 +1,26 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lapak_jajanan/core/auth/auth_service.dart';
 import 'package:lapak_jajanan/core/router/app_router.dart';
 import 'package:lapak_jajanan/core/update/app_update_dialog.dart';
 import 'package:lapak_jajanan/core/update/app_update_github_service.dart';
+
+/// Halaman yang dibuka saat notifikasi pesanan diketuk.
+///
+/// Owner tetap berada di shell owner, sedangkan admin/kasir diarahkan ke
+/// halaman Pesanan Pelanggan. Sebelumnya tujuan `/riwayat` tidak terdaftar
+/// sehingga GoRouter menampilkan halaman "Halaman tidak ditemukan".
+@visibleForTesting
+String orderNotificationRoute({String? role, String? currentPath}) {
+  final normalizedRole = role?.trim().toLowerCase();
+  final isOwner =
+      normalizedRole == 'owner' ||
+      (currentPath != null && currentPath.startsWith('/owner'));
+  return isOwner ? '/owner' : '/admin/orders';
+}
 
 /// Layanan notifikasi lokal Android untuk Lapak Jajanan.
 ///
@@ -25,6 +40,11 @@ class NotificationService {
   final _shownOrderIds = <String>{};
   bool _initialized = false;
 
+  // Menyimpan payload notifikasi yang diketuk saat navigator belum siap,
+  // misalnya ketika aplikasi dibuka dari kondisi terminated.
+  NotificationResponse? _pendingResponse;
+  int _pendingAttempts = 0;
+
   // ID notifikasi tetap agar notifikasi update tidak duplikat.
   static const int _updateNotificationId = 1001;
 
@@ -34,23 +54,79 @@ class NotificationService {
   Future<void> initialize() async {
     if (_initialized) return;
 
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const initializationSettings = InitializationSettings(android: androidSettings);
+    const androidSettings = AndroidInitializationSettings(
+      '@mipmap/ic_launcher',
+    );
+    const initializationSettings = InitializationSettings(
+      android: androidSettings,
+    );
 
     await _plugin.initialize(
       initializationSettings,
       onDidReceiveNotificationResponse: _onNotificationTapped,
     );
 
-    final androidPlugin =
-        _plugin.resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
+    final androidPlugin = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     if (androidPlugin != null) {
       await androidPlugin.createNotificationChannel(_ordersChannel);
       await androidPlugin.createNotificationChannel(_updatesChannel);
     }
 
     _initialized = true;
+
+    // Saat aplikasi dibuka dari kondisi terminated lewat notifikasi,
+    // callback onDidReceiveNotificationResponse tidak selalu dipanggil.
+    // Payload launch disimpan dulu dan diproses setelah router siap.
+    try {
+      final launchDetails = await _plugin.getNotificationAppLaunchDetails();
+      if (launchDetails?.didNotificationLaunchApp ?? false) {
+        _pendingResponse = launchDetails?.notificationResponse;
+      }
+    } catch (error) {
+      debugPrint('Gagal membaca payload launch notifikasi: $error');
+    }
+  }
+
+  /// Proses notifikasi yang meluncurkan aplikasi dari kondisi terminated.
+  ///
+  /// Dipanggil `AppBootstrap` setelah UI dan router siap. Bila navigator
+  /// belum tersedia, percobaan diulang beberapa frame agar tidak membuka
+  /// halaman yang salah atau kehilangan aksi notifikasi.
+  Future<void> handlePendingLaunchNotification() async {
+    final response = _pendingResponse;
+    if (response == null) return;
+
+    final navigatorContext = appNavigatorKey.currentContext;
+    if (navigatorContext == null || !navigatorContext.mounted) {
+      if (_pendingAttempts >= 5) {
+        _pendingResponse = null;
+        _pendingAttempts = 0;
+        return;
+      }
+      _pendingAttempts++;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(handlePendingLaunchNotification());
+      });
+      return;
+    }
+
+    _pendingResponse = null;
+    _pendingAttempts = 0;
+    await _handleNotificationResponse(response);
+  }
+
+  /// Minta izin notifikasi runtime (Android 13+ / API 33+).
+  Future<bool> requestPermissions() async {
+    final androidPlugin = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (androidPlugin == null) return true;
+    final granted = await androidPlugin.requestNotificationsPermission();
+    return granted ?? true;
   }
 
   /// Tampilkan notifikasi pesanan baru. Hanya sekali per orderId untuk
@@ -123,48 +199,71 @@ class NotificationService {
     );
   }
 
-  Future<void> _onNotificationTapped(
+  Future<void> _onNotificationTapped(NotificationResponse response) async {
+    final navigatorContext = appNavigatorKey.currentContext;
+    if (navigatorContext == null || !navigatorContext.mounted) {
+      _pendingResponse = response;
+      unawaited(handlePendingLaunchNotification());
+      return;
+    }
+    await _handleNotificationResponse(response);
+  }
+
+  Future<void> _handleNotificationResponse(
     NotificationResponse response,
   ) async {
     final payload = response.payload;
     if (payload == null || payload == 'app_update') {
-      // Arahkan ke dialog pembaruan aplikasi.
-      final navigatorContext = appNavigatorKey.currentContext;
-      if (navigatorContext == null || !navigatorContext.mounted) return;
-      final service = GitHubAppUpdateService();
-      try {
-        final info = await service.checkForUpdate();
-        if (info != null && navigatorContext.mounted) {
-          await showAppUpdateDialog(navigatorContext, info);
-        }
-      } catch (error) {
-        debugPrint('Gagal membuka dialog pembaruan: $error');
-      }
+      await _openUpdateDialog();
     } else {
-      // Notifikasi pesanan — navigasi ke halaman riwayat.
-      final navigatorContext = appNavigatorKey.currentContext;
-      if (navigatorContext == null || !navigatorContext.mounted) return;
-      try {
-        GoRouter.of(navigatorContext).go('/riwayat');
-      } catch (_) {}
+      _openOrderPage();
     }
+  }
+
+  Future<void> _openUpdateDialog() async {
+    final navigatorContext = appNavigatorKey.currentContext;
+    if (navigatorContext == null || !navigatorContext.mounted) return;
+
+    final service = GitHubAppUpdateService();
+    try {
+      final info = await service.checkForUpdate();
+      if (info != null && navigatorContext.mounted) {
+        await showAppUpdateDialog(navigatorContext, info);
+      }
+    } catch (error) {
+      debugPrint('Gagal membuka dialog pembaruan: $error');
+    }
+  }
+
+  void _openOrderPage() {
+    final navigatorContext = appNavigatorKey.currentContext;
+    if (navigatorContext == null || !navigatorContext.mounted) return;
+
+    final router = GoRouter.of(navigatorContext);
+    final currentPath = router.routerDelegate.currentConfiguration.uri.path;
+    final roleValue = AuthService.currentUser?.appMetadata['role'];
+    final target = orderNotificationRoute(
+      role: roleValue is String ? roleValue : null,
+      currentPath: currentPath,
+    );
+    router.go(target);
   }
 
   static final AndroidNotificationChannel _ordersChannel =
       AndroidNotificationChannel(
-    'orders_channel',
-    'Pesanan Baru',
-    description: 'Notifikasi saat ada pesanan masuk dari pelanggan.',
-    importance: Importance.max,
-    playSound: true,
-  );
+        'orders_channel',
+        'Pesanan Baru',
+        description: 'Notifikasi saat ada pesanan masuk dari pelanggan.',
+        importance: Importance.max,
+        playSound: true,
+      );
 
   static final AndroidNotificationChannel _updatesChannel =
       AndroidNotificationChannel(
-    'updates_channel',
-    'Pembaruan Aplikasi',
-    description: 'Notifikasi saat versi aplikasi baru tersedia.',
-    importance: Importance.defaultImportance,
-    playSound: false,
-  );
+        'updates_channel',
+        'Pembaruan Aplikasi',
+        description: 'Notifikasi saat versi aplikasi baru tersedia.',
+        importance: Importance.defaultImportance,
+        playSound: false,
+      );
 }

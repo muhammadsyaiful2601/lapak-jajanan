@@ -5,6 +5,7 @@ import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/core/logic/operational_logic.dart';
 import 'package:lapak_jajanan/features/admin/admin_settings_controller.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
+import 'package:lapak_jajanan/features/shared/widgets/update_available_banner.dart';
 
 class AdminDashboardPage extends ConsumerWidget {
   const AdminDashboardPage({super.key});
@@ -86,6 +87,7 @@ class AdminDashboardPage extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              const DashboardUpdateBanner(),
               Row(
                 children: [
                   Expanded(
@@ -153,6 +155,7 @@ class AdminDashboardPage extends ConsumerWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
+          const DashboardUpdateBanner(),
           Text(
             'Dashboard Admin',
             style: theme.textTheme.headlineSmall?.copyWith(

@@ -39,11 +39,13 @@ Pemetaan aktor ke modul:
 
 ### 1. Backend (Supabase)
 1. Buat project di https://supabase.com/dashboard.
-2. Jalankan `database/database_schema.sql` di **SQL Editor**. File ini mencakup
-   tabel, kebijakan akses, Realtime, dan fungsi kode tiket; dapat dijalankan
-   ulang untuk menerapkan skema pada project yang sudah ada.
-3. Untuk akun development admin dan owner, ikuti `database/README.md` dan jalankan
-   `database/seed_dev_accounts.ps1` dari PowerShell.
+2. Jalankan `database/database_schema.sql` di **SQL Editor**. File tunggal ini
+   adalah skrip reset penuh yang sudah mencakup seluruh skema dan migrasi
+   (tabel, RLS, storage bucket/policy, Realtime, pg_cron, dan fungsi kode
+   tiket). Jalankan ulang hanya jika ingin mereset data aplikasi.
+3. Untuk data contoh dan akun development admin/owner, ikuti
+   `database/README.md` (jalankan `database/seed_dev.sql` secara terpisah;
+   jangan dijalankan di produksi).
 4. Salin `Project URL` dan `publishable key` (project lama bisa memakai `anon key`).
 5. Deploy Edge Function checkout & webhook QRIS — lihat
    [`docs/10_m4_slot1_qris_gateway.md`](docs/10_m4_slot1_qris_gateway.md):
