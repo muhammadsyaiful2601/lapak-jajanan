@@ -249,6 +249,25 @@
   line-height: 1.5;
   color: var(--c-on-surface-variant);
 }
+.c-zone-info {
+  margin-top: 8px;
+  padding: 9px;
+  border-radius: 10px;
+  background: var(--c-tertiary-fixed);
+  color: var(--c-on-tertiary-fixed);
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.c-zone-info .c-zone-label { color: var(--c-on-tertiary-fixed); }
+.c-zone-info .c-zone-label.c-zone-out { color: var(--c-error); }
+.c-zone-info .c-zone-value {
+  font-size: 12px;
+  margin-top: 2px;
+}
+.c-zone-info strong { color: var(--c-on-tertiary-fixed); }
 .c-leaflet-map {
   width: 100%;
   height: 260px;

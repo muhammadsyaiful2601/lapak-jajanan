@@ -40,6 +40,7 @@ export function DeliveryLocationMap({
   const mapRef = useRef<L.Map | null>(null)
   const markerRef = useRef<L.Marker | null>(null)
   const outletMarkerRef = useRef<L.Marker | null>(null)
+  const routeLineRef = useRef<L.Polyline | null>(null)
   const onChangeRef = useRef(onChange)
   const placePinRef = useRef<(latitude: number, longitude: number) => void>(
     () => {},
@@ -99,6 +100,10 @@ export function DeliveryLocationMap({
       placePinRef.current = () => {}
       markerRef.current = null
       outletMarkerRef.current = null
+      if (routeLineRef.current) {
+        routeLineRef.current.remove()
+        routeLineRef.current = null
+      }
       mapRef.current = null
       map.remove()
     }
@@ -137,6 +142,40 @@ export function DeliveryLocationMap({
       mapRef.current.setView(position, Math.max(mapRef.current.getZoom(), 15))
     }
   }, [outletLat, outletLng, outletName, latitude, longitude])
+
+  // Gambar garis rute dari gerai ke titik pengantaran (mirip Google Maps).
+  useEffect(() => {
+    if (!mapRef.current) return
+
+    const hasOutlet = outletLat != null && outletLng != null
+    const hasCustomer = latitude != null && longitude != null
+
+    if (routeLineRef.current) {
+      routeLineRef.current.remove()
+      routeLineRef.current = null
+    }
+
+    if (!hasOutlet || !hasCustomer) return
+
+    const route = L.polyline(
+      [
+        [outletLat, outletLng],
+        [latitude, longitude],
+      ],
+      {
+        color: '#7C3A1F',
+        weight: 3,
+        opacity: 0.85,
+        dashArray: '7, 8',
+        lineJoin: 'round',
+        lineCap: 'round',
+      },
+    ).addTo(mapRef.current)
+
+    routeLineRef.current = route
+
+    mapRef.current.fitBounds(route.getBounds(), { padding: [60, 60] })
+  }, [outletLat, outletLng, latitude, longitude])
 
   useEffect(() => {
     if (latitude === undefined || longitude === undefined || !mapRef.current) {

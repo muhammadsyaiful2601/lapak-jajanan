@@ -15,6 +15,11 @@ import {
   isTicketCodeConflict,
   saveTrackingTokenForTicket,
 } from '../lib/ticketCode'
+import {
+  haversineDistanceKm,
+  formatDistanceKm,
+  findShippingRateForDistance,
+} from '../lib/distance'
 import type { ShippingRate } from '../types'
 import '../customer.css'
 
@@ -138,7 +143,31 @@ export function CheckoutPage() {
     }
   }, [])
 
-  const selectedRate = rates.find((rate) => rate.id === selectedRateId) ?? null
+  // Hitung otomatis jarak dari gerai ke titik pengantaran dan tentukan zona ongkir.
+  const deliveryZone = useMemo(() => {
+    if (
+      orderType !== 'DELIVERY' ||
+      !coordinates ||
+      !pickupLocation?.latitude ||
+      !pickupLocation?.longitude
+    ) {
+      return null
+    }
+    const distance = haversineDistanceKm(
+      {
+        latitude: pickupLocation.latitude,
+        longitude: pickupLocation.longitude,
+      },
+      coordinates,
+    )
+    return { distance, matched: findShippingRateForDistance(rates, distance) }
+  }, [coordinates, pickupLocation, rates, orderType])
+
+  const distanceKm = deliveryZone?.distance ?? null
+  const matchedRate = deliveryZone?.matched ?? null
+  const effectiveRate =
+    matchedRate ?? (rates.find((rate) => rate.id === selectedRateId) ?? null)
+  const selectedRate = effectiveRate
   const shippingFee = orderType === 'DELIVERY' ? Number(selectedRate?.fee ?? 0) : 0
   const total = subtotal + shippingFee
 
@@ -210,6 +239,12 @@ export function CheckoutPage() {
     }
     if (orderType === 'DELIVERY' && !coordinates) {
       setError('Pilih titik lokasi pengantaran pada peta atau gunakan GPS.')
+      return
+    }
+    if (orderType === 'DELIVERY' && coordinates && !matchedRate) {
+      setError(
+        `Lokasi pengantaran (${formatDistanceKm(distanceKm ?? 0)} dari gerai) berada di luar zona ongkir yang tersedia.`,
+      )
       return
     }
 
@@ -599,7 +634,7 @@ export function CheckoutPage() {
                 <select
                   id="shipping-rate"
                   className="c-field c-field-select"
-                  value={selectedRateId}
+                  value={selectedRate?.id ?? ''}
                   onChange={(event) => setSelectedRateId(event.target.value)}
                 >
                   {rates.map((rate) => (
@@ -636,6 +671,26 @@ export function CheckoutPage() {
                     setLocationState('found')
                   }}
                 />
+                {distanceKm != null && (
+                  <div className="c-zone-info">
+                    {matchedRate ? (
+                      <>
+                        <span className="c-zone-label">
+                          Jarak dari gerai <strong>{formatDistanceKm(distanceKm)}</strong>
+                        </span>
+                        <span className="c-zone-value">
+                          {matchedRate.zone_name} — {formatRupiah(
+                            Number(matchedRate.fee),
+                          )}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="c-zone-label c-zone-out">
+                        Jarak {formatDistanceKm(distanceKm)} — di luar zona pengantaran
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           ) : (

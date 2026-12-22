@@ -51,6 +51,8 @@ export interface ShippingRate {
   zone_name: string
   fee: number
   is_active: boolean
+  min_distance_km: number
+  max_distance_km: number | null
 }
 
 export type PaymentStatus = 'PENDING' | 'PAID' | 'EXPIRED' | 'FAILED' | 'REFUNDED'
