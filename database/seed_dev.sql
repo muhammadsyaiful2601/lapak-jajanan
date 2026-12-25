@@ -15,7 +15,9 @@
 BEGIN;
 
 -- 1. Lokasi Operasional (2 gerai: Lokasi Utama & Pasar Kuliner)
-INSERT INTO public.locations (id, slug, name, address, open_time, close_time, is_open)
+INSERT INTO public.locations (
+  id, slug, name, address, open_time, close_time, is_open, latitude, longitude
+)
 VALUES
   (
     '10000000-0000-4000-8000-000000000001',
@@ -24,7 +26,9 @@ VALUES
     'Jl. Ahmad Yani No. 12, Pusat Kota',
     '09:00:00',
     '21:00:00',
-    TRUE
+    TRUE,
+    -6.175392,
+    106.827153
   ),
   (
     '10000000-0000-4000-8000-000000000002',
@@ -33,14 +37,18 @@ VALUES
     'Stand B-04 Pasar Kuliner Malam, Jl. Diponegoro',
     '16:00:00',
     '23:00:00',
-    TRUE
+    TRUE,
+    -6.193000,
+    106.822000
   )
 ON CONFLICT (slug) DO UPDATE SET
   name       = EXCLUDED.name,
   address    = EXCLUDED.address,
   open_time  = EXCLUDED.open_time,
   close_time = EXCLUDED.close_time,
-  is_open    = EXCLUDED.is_open;
+  is_open    = EXCLUDED.is_open,
+  latitude   = EXCLUDED.latitude,
+  longitude  = EXCLUDED.longitude;
 
 -- 2. Kategori Menu (4 kategori)
 INSERT INTO public.categories (id, name, sort_order)
@@ -176,20 +184,20 @@ ON CONFLICT (id) DO UPDATE SET
   extra_price  = EXCLUDED.extra_price,
   is_available = EXCLUDED.is_available;
 
--- 5. Zona & Tarif Ongkir (5 zona: 4 aktif, 1 nonaktif)
-INSERT INTO public.shipping_rates (id, zone_name, fee, min_distance_km, max_distance_km, is_active)
-VALUES
-  ('50000000-0000-4000-8000-000000000001', 'Zona 1 — Sekitar Gerai (0–2 km)', 5000, 0, 2, TRUE),
-  ('50000000-0000-4000-8000-000000000002', 'Zona 2 — Dalam Kota (2–4 km)', 8000, 2, 4, TRUE),
-  ('50000000-0000-4000-8000-000000000003', 'Zona 3 — Kampus & Perumahan (4–6 km)', 12000, 4, 6, TRUE),
-  ('50000000-0000-4000-8000-000000000004', 'Zona 4 — Pinggiran Kota (6–8 km)', 16000, 6, 8, TRUE),
-  ('50000000-0000-4000-8000-000000000005', 'Zona 5 — Luar Area (> 8 km)', 25000, 8, NULL, FALSE)
+-- 5. Pengaturan Ongkir per Kilometer (store_settings singleton id=1)
+INSERT INTO public.store_settings (
+  id,
+  delivery_base_fee,
+  delivery_fee_per_km,
+  delivery_distance_multiplier,
+  delivery_max_km
+)
+VALUES (1, 2000, 2000, 1.00, 10.00)
 ON CONFLICT (id) DO UPDATE SET
-  zone_name = EXCLUDED.zone_name,
-  fee       = EXCLUDED.fee,
-  min_distance_km = EXCLUDED.min_distance_km,
-  max_distance_km = EXCLUDED.max_distance_km,
-  is_active = EXCLUDED.is_active;
+  delivery_base_fee          = EXCLUDED.delivery_base_fee,
+  delivery_fee_per_km        = EXCLUDED.delivery_fee_per_km,
+  delivery_distance_multiplier = EXCLUDED.delivery_distance_multiplier,
+  delivery_max_km            = EXCLUDED.delivery_max_km;
 
 -- 6. Master Ojek Langganan (3 driver: 2 online [1 siap, 1 sibuk], 1 offline)
 INSERT INTO public.ojek_drivers (id, name, whatsapp_number, vehicle_plate, is_online, is_busy)

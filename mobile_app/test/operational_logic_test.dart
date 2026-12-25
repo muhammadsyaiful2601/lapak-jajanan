@@ -152,71 +152,6 @@ void main() {
     });
   });
 
-  group('validateShippingZone (FR-A17)', () {
-    test('zona baru yang valid diterima', () {
-      expect(
-        validateShippingZone(
-          zoneName: 'Zona 4 — Luar Kota',
-          feeText: '15000',
-          otherZoneNames: const ['Zona 1 — Sekitar Lapak'],
-        ),
-        isNull,
-      );
-    });
-
-    test('biaya nol diizinkan (jemput di lokasi)', () {
-      expect(
-        validateShippingZone(
-          zoneName: 'Zona Pickup',
-          feeText: '0',
-          otherZoneNames: const [],
-        ),
-        isNull,
-      );
-    });
-
-    test('nama kosong ditolak', () {
-      expect(
-        validateShippingZone(
-          zoneName: '   ',
-          feeText: '5000',
-          otherZoneNames: const [],
-        ),
-        isNotNull,
-      );
-    });
-
-    test('duplikat zona (huruf besar/kecil) ditolak', () {
-      expect(
-        validateShippingZone(
-          zoneName: 'zona 1 — sekitar lapak',
-          feeText: '5000',
-          otherZoneNames: const ['Zona 1 — Sekitar Lapak'],
-        ),
-        isNotNull,
-      );
-    });
-
-    test('biaya tidak valid atau negatif ditolak', () {
-      expect(
-        validateShippingZone(
-          zoneName: 'Zona Baru',
-          feeText: 'lima ribu',
-          otherZoneNames: const [],
-        ),
-        isNotNull,
-      );
-      expect(
-        validateShippingZone(
-          zoneName: 'Zona Baru',
-          feeText: '-500',
-          otherZoneNames: const [],
-        ),
-        isNotNull,
-      );
-    });
-  });
-
   group('computeOjekAvailability (FR-A17)', () {
     test('matrix Online × Sibuk', () {
       expect(
@@ -277,16 +212,24 @@ void main() {
       );
     });
 
-    test('ShippingRateSetting.fromMap mengubah fee menjadi double', () {
-      final rate = ShippingRateSetting.fromMap(const {
-        'id': 'rate-1',
-        'zone_name': 'Zona 1',
-        'fee': 5000,
-        'is_active': true,
+    test('DeliverySettings.fromMap/toMap memakai pengaturan per kilometer', () {
+      final settings = DeliverySettings.fromMap(const {
+        'delivery_base_fee': 3000,
+        'delivery_fee_per_km': 2500,
+        'delivery_distance_multiplier': 1.2,
+        'delivery_max_km': 8.0,
       });
 
-      expect(rate.fee, 5000.0);
-      expect(rate.isActive, isTrue);
+      expect(settings.baseFee, 3000);
+      expect(settings.feePerKm, 2500);
+      expect(settings.distanceMultiplier, 1.2);
+      expect(settings.maxKm, 8.0);
+      expect(settings.toMap(), {
+        'delivery_base_fee': 3000,
+        'delivery_fee_per_km': 2500,
+        'delivery_distance_multiplier': 1.2,
+        'delivery_max_km': 8.0,
+      });
     });
 
     test('OjekDriverSetting menyimpan format WA dan tautan wa.me', () {

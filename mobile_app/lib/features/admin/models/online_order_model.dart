@@ -129,11 +129,25 @@ class OnlineOrder {
     this.paidAt,
     this.driverName,
     this.driverPlate,
+    this.driverWhatsApp,
+    this.deliveryLat,
+    this.deliveryLng,
+    this.ojekId,
   }) : assert(subtotalMenu >= 0),
        assert(deliveryFee >= 0);
 
   /// ID baris `public.orders` (null untuk data pratinjau lokal).
   final String? id;
+
+  /// `orders.ojek_id`: ojek yang ditugaskan (null bila belum ada).
+  final String? ojekId;
+
+  /// Nomor WhatsApp ojek (dari `ojek_drivers.whatsapp_number`).
+  final String? driverWhatsApp;
+
+  /// Koordinat titik antar pelanggan (`orders.delivery_lat`/`delivery_lng`).
+  final double? deliveryLat;
+  final double? deliveryLng;
 
   /// `orders.ticket_code` asli, mis. `TKT-101` (null untuk data pratinjau).
   final String? ticketCode;
@@ -268,6 +282,10 @@ class OnlineOrder {
           : paidAt,
       driverName: driverName,
       driverPlate: driverPlate,
+      driverWhatsApp: driverWhatsApp,
+      deliveryLat: deliveryLat,
+      deliveryLng: deliveryLng,
+      ojekId: ojekId,
     );
   }
 
@@ -304,9 +322,13 @@ class OnlineOrder {
       timestamps: timestamps,
       id: id,
       ticketCode: ticketCode,
-      paidAt: paidTime,
+paidAt: paidTime,
       driverName: driverName,
       driverPlate: driverPlate,
+      driverWhatsApp: driverWhatsApp,
+      deliveryLat: deliveryLat,
+      deliveryLng: deliveryLng,
+      ojekId: ojekId,
     );
   }
 
@@ -372,6 +394,12 @@ class OnlineOrder {
       driverPlate: ojekRow == null
           ? null
           : _optionalString(ojekRow['vehicle_plate']),
+      driverWhatsApp: ojekRow == null
+          ? null
+          : _optionalString(ojekRow['whatsapp_number']),
+      deliveryLat: _asDouble(row['delivery_lat']),
+      deliveryLng: _asDouble(row['delivery_lng']),
+      ojekId: _optionalString(row['ojek_id']),
     );
   }
 }
@@ -394,6 +422,12 @@ OnlineOrderStatus _onlineStatusFromDb(Object? value) {
     'DITOLAK' => OnlineOrderStatus.ditolak,
     _ => OnlineOrderStatus.menungguKonfirmasi,
   };
+}
+
+double? _asDouble(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value);
+  return null;
 }
 
 int _asInt(Object? value, {int fallback = 0}) {

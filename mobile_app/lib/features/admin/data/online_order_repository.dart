@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/data/models/ojek_driver_model.dart';
 import 'package:lapak_jajanan/features/admin/models/online_order_model.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -23,7 +24,7 @@ class OnlineOrderRepository {
   Future<List<OnlineOrder>> fetchOrders({int limit = 200}) async {
     final rows = await client
         .from('orders')
-        .select('*, order_items(*), ojek_drivers(name, vehicle_plate)')
+        .select('*, order_items(*), ojek_drivers(name, vehicle_plate, whatsapp_number)')
         .order('created_at', ascending: false)
         .limit(limit);
 
@@ -96,6 +97,56 @@ class OnlineOrderRepository {
       throw StateError(
         'Status pesanan tidak berubah. Pastikan akun kasir memiliki role '
         'admin pada app_metadata dan kebijakan RLS sudah dipasang.',
+      );
+    }
+  }
+
+  /// Ambil daftar ojek yang bisa ditugaskan (online dan tidak sibuk).
+  Future<List<OjekDriverModel>> fetchAvailableDrivers() async {
+    final rows = await client
+        .from('ojek_drivers')
+        .select('id,name,whatsapp_number,vehicle_plate,is_online,is_busy')
+        .order('name');
+    return (rows as List)
+        .whereType<Map>()
+        .map((row) => OjekDriverModel.fromMap(Map<String, dynamic>.from(row)))
+        .toList();
+  }
+
+  /// Menugaskan ojek dan mengubah status pesanan menjadi DIANTAR.
+  ///
+  /// Dipakai saat kasir memulai pengiriman: ojek ditetapkan, status diubah ke
+  /// `DIANTAR`, dan `delivered_at` dicatat. Panggilan WhatsApp ke kurir
+  /// dilakukan oleh UI setelah update ini berhasil.
+  Future<void> assignDriverAndDispatch({
+    required OnlineOrder order,
+    required String driverId,
+  }) async {
+    final id = order.id;
+    if (id == null) {
+      throw StateError(
+        'Pesanan ini berasal dari data pratinjau lokal dan tidak tersimpan '
+        'di Supabase.',
+      );
+    }
+
+    final now = DateTime.now().toUtc().toIso8601String();
+    final updated = await client
+        .from('orders')
+        .update({
+          'ojek_id': driverId,
+          'order_status': 'DIANTAR',
+          'delivered_at': now,
+          'updated_at': now,
+        })
+        .eq('id', id)
+        .eq('order_status', 'DIPROSES')
+        .select('id');
+
+    if ((updated as List).isEmpty) {
+      throw StateError(
+        'Penugasan ojek gagal karena status pesanan sudah berubah. Muat ulang '
+        'pesanan dan coba lagi.',
       );
     }
   }

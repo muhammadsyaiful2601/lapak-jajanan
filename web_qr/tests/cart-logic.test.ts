@@ -17,6 +17,7 @@ import {
   calculateUnitPrice,
   formatRupiah,
 } from '../src/lib/pricing'
+import { calculateShippingFeePerKm } from '../src/lib/distance'
 import type { CartItem, Menu, Topping } from '../src/types'
 
 describe('Pricing calculations', () => {
@@ -164,6 +165,50 @@ describe('Cart reducer, persistence validation, and catalog sync', () => {
   })
 })
 
+describe('Per-kilometer delivery calculation', () => {
+  const settings = {
+    baseFee: 2000,
+    feePerKm: 2000,
+    distanceMultiplier: 1,
+    maxKm: 10,
+  }
+
+  it('uses base fee for the first kilometer and rounds extra distance up', () => {
+    const samePoint = calculateShippingFeePerKm({
+      settings,
+      storeLat: -6,
+      storeLng: 106,
+      customerLat: -6,
+      customerLng: 106,
+    })
+    assert.equal(samePoint.shippingFee, 2000)
+
+    const extraKm = calculateShippingFeePerKm({
+      settings,
+      storeLat: -6,
+      storeLng: 106,
+      customerLat: -6,
+      customerLng: 106 + 1.2 / 111,
+    })
+    assert.ok(Math.abs(extraKm.distanceKm - 1.2) < 0.01)
+    assert.equal(extraKm.shippingFee, 4000)
+    assert.equal(extraKm.error, null)
+  })
+
+  it('rejects delivery beyond the maximum radius', () => {
+    const result = calculateShippingFeePerKm({
+      settings,
+      storeLat: -6,
+      storeLng: 106,
+      customerLat: -6,
+      customerLng: 106 + 11 / 111,
+    })
+    assert.equal(result.isWithinMaxKm, false)
+    assert.equal(result.shippingFee, 0)
+    assert.match(result.error ?? '', /melebihi batas/i)
+  })
+})
+
 describe('Checkout & cart edge-case validation', () => {
   const baseCheckoutInput: CheckoutValidationInput = {
     isSupabaseConfigured: true,
@@ -177,9 +222,14 @@ describe('Checkout & cart edge-case validation', () => {
     orderType: 'DELIVERY',
     deliveryAddress: 'Jl. Merdeka No. 10',
     deliveryLandmark: 'Dekat masjid',
-    ratesLoading: false,
-    ratesError: '',
-    selectedRate: { id: 'rate-1', zone_name: 'Zona 1', fee: 5000, is_active: true },
+    deliverySettingsLoading: false,
+    deliverySettingsError: '',
+    deliveryCalc: {
+      distanceKm: 2.2,
+      shippingFee: 6000,
+      isWithinMaxKm: true,
+      error: null,
+    },
   }
 
   it('rejects empty cart, unavailable items, closed store, invalid WhatsApp, and missing delivery fields', () => {
@@ -220,19 +270,41 @@ describe('Checkout & cart edge-case validation', () => {
       /maksimal 500 karakter/i,
     )
     assert.match(
-      validateCheckoutInput({ ...baseCheckoutInput, selectedRate: null }) ?? '',
-      /zona pengantaran/i,
+      validateCheckoutInput({
+        ...baseCheckoutInput,
+        deliverySettingsLoading: true,
+      }) ?? '',
+      /Tunggu/i,
+    )
+    assert.match(
+      validateCheckoutInput({
+        ...baseCheckoutInput,
+        deliverySettingsError: 'koneksi gagal',
+      }) ?? '',
+      /tidak tersedia/i,
+    )
+    assert.match(
+      validateCheckoutInput({
+        ...baseCheckoutInput,
+        deliveryCalc: {
+          distanceKm: 12,
+          shippingFee: 0,
+          isWithinMaxKm: false,
+          error: 'Jarak 12.0 km melebihi batas pengantaran 10.0 km.',
+        },
+      }) ?? '',
+      /melebihi batas/i,
     )
   })
 
-  it('allows PICKUP without delivery address or shipping rate', () => {
+  it('allows PICKUP without delivery address or shipping calculation', () => {
     assert.equal(
       validateCheckoutInput({
         ...baseCheckoutInput,
         orderType: 'PICKUP',
         deliveryAddress: '',
         deliveryLandmark: '',
-        selectedRate: null,
+        deliveryCalc: null,
       }),
       null,
     )

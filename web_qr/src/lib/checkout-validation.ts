@@ -1,4 +1,5 @@
-import type { Location, OrderType, ShippingRate } from '../types'
+import type { Location, OrderType } from '../types'
+import type { DeliveryCalcResult } from './distance'
 
 export interface CheckoutValidationInput {
   isSupabaseConfigured: boolean
@@ -12,9 +13,9 @@ export interface CheckoutValidationInput {
   orderType: OrderType
   deliveryAddress: string
   deliveryLandmark: string
-  ratesLoading: boolean
-  ratesError: string
-  selectedRate: ShippingRate | null
+  deliverySettingsLoading: boolean
+  deliverySettingsError: string
+  deliveryCalc: DeliveryCalcResult | null
 }
 
 export function extractPhoneDigits(value: string): string {
@@ -64,13 +65,18 @@ export function validateCheckoutInput(input: CheckoutValidationInput): string | 
   ) {
     return 'Alamat dan patokan pengantaran maksimal 500 karakter.'
   }
-  if (input.orderType === 'DELIVERY' && input.ratesLoading) {
-    return 'Tunggu sampai tarif pengantaran selesai dimuat.'
+  if (input.orderType === 'DELIVERY' && input.deliverySettingsLoading) {
+    return 'Tunggu sampai pengaturan ongkir selesai dimuat.'
   }
-  if (input.orderType === 'DELIVERY' && !input.selectedRate) {
-    return input.ratesError
-      ? `Tarif pengantaran tidak tersedia: ${input.ratesError}`
-      : 'Belum ada zona pengantaran aktif. Silakan hubungi gerai.'
+  if (input.orderType === 'DELIVERY' && input.deliverySettingsError) {
+    return `Pengaturan ongkir tidak tersedia: ${input.deliverySettingsError}`
+  }
+  if (
+    input.orderType === 'DELIVERY' &&
+    input.deliveryCalc &&
+    !input.deliveryCalc.isWithinMaxKm
+  ) {
+    return input.deliveryCalc.error ?? 'Lokasi pengantaran di luar jangkauan.'
   }
   return null
 }

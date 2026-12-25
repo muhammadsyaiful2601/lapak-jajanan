@@ -42,7 +42,6 @@ interface CreateOrderPayload {
   delivery_address?: unknown
   delivery_lat?: unknown
   delivery_lng?: unknown
-  shipping_rate_id?: unknown
   items?: unknown
 }
 
@@ -61,11 +60,12 @@ interface ToppingRow {
   is_available: boolean
 }
 
-interface ShippingRateRow {
-  id: string
-  zone_name: string
-  fee: number
-  is_active: boolean
+interface StoreSettingsRow {
+  id: number
+  delivery_base_fee: number
+  delivery_fee_per_km: number
+  delivery_distance_multiplier: number
+  delivery_max_km: number
 }
 
 interface CreatedOrderRpcRow {
@@ -284,7 +284,18 @@ Deno.serve(async (req) => {
       })
     }
 
-    // ---------- Ongkir dihitung server ----------
+    // ---------- Ongkir dihitung server (per kilometer dari store_settings) ----------
+    function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+      const toRad = (deg: number) => (deg * Math.PI) / 180
+      const earthRadiusKm = 6371
+      const dLat = toRad(lat2 - lat1)
+      const dLng = toRad(lng2 - lng1)
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2
+      return 2 * earthRadiusKm * Math.asin(Math.sqrt(a))
+    }
+
     let shippingFee = 0
     let shippingName = 'Ongkos Kirim'
     const rawLat = payload.delivery_lat
@@ -307,22 +318,50 @@ Deno.serve(async (req) => {
       ) {
         throw new BadRequest('delivery_lng tidak valid.')
       }
-
-      const shippingRateId = uuid(payload.shipping_rate_id, 'shipping_rate_id')
-      const { data: rate, error: rateError } = await db
-        .from('shipping_rates')
-        .select('id, zone_name, fee, is_active')
-        .eq('id', shippingRateId)
-        .maybeSingle()
-      if (rateError) throw rateError
-      if (!rate) throw new BadRequest('Zona pengantaran tidak ditemukan.')
-
-      const shippingRate = rate as ShippingRateRow
-      if (!shippingRate.is_active) {
-        throw new BadRequest('Zona pengantaran sudah tidak aktif.', 409)
+      if (deliveryLat === null || deliveryLng === null) {
+        throw new BadRequest('Koordinat pengantaran wajib diisi untuk dihitung ongkir.')
       }
-      shippingFee = Math.round(Number(shippingRate.fee))
-      shippingName = `Ongkir - ${shippingRate.zone_name}`
+
+      const { data: settings, error: settingsError } = await db
+        .from('store_settings')
+        .select('delivery_base_fee, delivery_fee_per_km, delivery_distance_multiplier, delivery_max_km')
+        .eq('id', 1)
+        .maybeSingle()
+      if (settingsError) throw settingsError
+      const s = settings as StoreSettingsRow | null
+      if (!s) throw new BadRequest('Pengaturan toko tidak ditemukan.')
+
+      const { data: loc, error: locError } = await db
+        .from('locations')
+        .select('latitude, longitude')
+        .eq('is_deleted', false)
+        .not('latitude', 'is', null)
+        .not('longitude', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (locError) throw locError
+      if (!loc) throw new BadRequest('Koordinat lapak belum diatur admin.', 409)
+
+      const storeLat = Number(loc.latitude)
+      const storeLng = Number(loc.longitude)
+
+      const distanceKm = haversineKm(storeLat, storeLng, deliveryLat, deliveryLng) * Number(s.delivery_distance_multiplier)
+      if (distanceKm > Number(s.delivery_max_km)) {
+        throw new BadRequest(
+          `Jarak ${distanceKm.toFixed(1)} km melebihi batas pengantaran ${Number(s.delivery_max_km).toFixed(1)} km.`,
+          409,
+        )
+      }
+
+      if (distanceKm <= 1.0) {
+        shippingFee = Number(s.delivery_base_fee)
+      } else {
+        shippingFee =
+          Number(s.delivery_base_fee) +
+          (Math.ceil(distanceKm) - 1) * Number(s.delivery_fee_per_km)
+      }
+      shippingName = `Ongkir ${distanceKm.toFixed(1)} km`
     }
 
     const subtotal = orderItems.reduce((sum, item) => sum + item.subtotal, 0)

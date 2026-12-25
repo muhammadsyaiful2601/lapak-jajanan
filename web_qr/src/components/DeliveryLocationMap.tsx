@@ -7,6 +7,10 @@ interface DeliveryLocationMapProps {
   onChange: (latitude: number, longitude: number) => void
   /** Posisi gerai aktif (diatur admin) sebagai acuan area pengantaran. */
   outlet?: { latitude: number; longitude: number; name?: string } | null
+  /** Koordinat rute jalan OSRM ([lat, lng]) bila tersedia. */
+  routeCoords?: [number, number][] | null
+  /** Sumber jalur rute: rute jalan (OSRM) atau estimasi garis lurus. */
+  routeSource?: 'osrm' | 'fallback'
 }
 
 /** Fokus awal peta ke area gerai utama (Senja Tebet), bukan skala nasional. */
@@ -35,6 +39,8 @@ export function DeliveryLocationMap({
   value,
   onChange,
   outlet,
+  routeCoords,
+  routeSource = 'fallback',
 }: DeliveryLocationMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
@@ -143,7 +149,7 @@ export function DeliveryLocationMap({
     }
   }, [outletLat, outletLng, outletName, latitude, longitude])
 
-  // Gambar garis rute dari gerai ke titik pengantaran (mirip Google Maps).
+  // Gambar rute dari gerai ke titik pengantaran (OSRM jika ada, fallback garis lurus).
   useEffect(() => {
     if (!mapRef.current) return
 
@@ -157,25 +163,29 @@ export function DeliveryLocationMap({
 
     if (!hasOutlet || !hasCustomer) return
 
-    const route = L.polyline(
-      [
-        [outletLat, outletLng],
-        [latitude, longitude],
-      ],
-      {
-        color: '#7C3A1F',
-        weight: 3,
-        opacity: 0.85,
-        dashArray: '7, 8',
-        lineJoin: 'round',
-        lineCap: 'round',
-      },
-    ).addTo(mapRef.current)
+    const usesRoadRoute =
+      routeSource === 'osrm' && routeCoords != null && routeCoords.length >= 2
+
+    const positions: L.LatLngExpression[] = usesRoadRoute
+      ? routeCoords!.map(([lat, lng]) => [lat, lng])
+      : [
+          [outletLat, outletLng],
+          [latitude, longitude],
+        ]
+
+    const route = L.polyline(positions, {
+      color: '#7C3A1F',
+      weight: 4,
+      opacity: 0.9,
+      ...(usesRoadRoute
+        ? { dashArray: undefined, lineJoin: 'round', lineCap: 'round' }
+        : { dashArray: '7, 8', lineJoin: 'round', lineCap: 'round' }),
+    }).addTo(mapRef.current)
 
     routeLineRef.current = route
 
     mapRef.current.fitBounds(route.getBounds(), { padding: [60, 60] })
-  }, [outletLat, outletLng, latitude, longitude])
+  }, [outletLat, outletLng, latitude, longitude, routeCoords, routeSource])
 
   useEffect(() => {
     if (latitude === undefined || longitude === undefined || !mapRef.current) {

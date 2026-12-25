@@ -133,6 +133,12 @@ class _PosCustomizeDialogState extends State<PosCustomizeDialog> {
                             : PosAppColors.surfaceLow,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
+                          side: _selectedToppings.contains(topping)
+                              ? const BorderSide(
+                                  color: PosAppColors.primary,
+                                  width: 1.2,
+                                )
+                              : BorderSide.none,
                         ),
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 8,
@@ -155,59 +161,53 @@ class _PosCustomizeDialogState extends State<PosCustomizeDialog> {
                       ),
                   ],
                   const SizedBox(height: 16),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Kuantitas',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          const SizedBox(height: 6),
-                          Container(
-                            decoration: BoxDecoration(
-                              color: PosAppColors.surfaceLow,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Row(
-                              children: [
-                                IconButton(
-                                  onPressed: () => setState(
-                                    () => _qty = _qty > 1 ? _qty - 1 : 1,
-                                  ),
-                                  icon: const Icon(Icons.remove),
-                                ),
-                                Text(
-                                  '$_qty',
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                IconButton(
-                                  onPressed: () => setState(() => _qty++),
-                                  icon: const Icon(Icons.add),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                      const Text(
+                        'Kuantitas',
+                        style: TextStyle(fontWeight: FontWeight.w700),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: _noteCtrl,
-                          decoration: InputDecoration(
-                            labelText: 'Catatan Khusus Dapur',
-                            hintText: 'Contoh: Jangan pakai daun bawang, kuah pisah...',
-                            filled: true,
-                            fillColor: PosAppColors.surfaceLow,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide.none,
+                      const SizedBox(height: 6),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: PosAppColors.surfaceLow,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              onPressed: () => setState(
+                                () => _qty = _qty > 1 ? _qty - 1 : 1,
+                              ),
+                              icon: const Icon(Icons.remove),
                             ),
+                            Text(
+                              '$_qty',
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () => setState(() => _qty++),
+                              icon: const Icon(Icons.add),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: _noteCtrl,
+                        decoration: InputDecoration(
+                          labelText: 'Catatan Khusus Dapur',
+                          hintText: 'Contoh: Jangan pakai daun bawang, kuah pisah...',
+                          filled: true,
+                          fillColor: PosAppColors.surfaceLow,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
                           ),
                         ),
                       ),
@@ -364,9 +364,9 @@ class _PosCustomizeDialogState extends State<PosCustomizeDialog> {
           value: option,
           activeColor: PosAppColors.primary,
           tileColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
           title: Text(
             option.name,

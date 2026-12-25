@@ -16,11 +16,12 @@ import {
   saveTrackingTokenForTicket,
 } from '../lib/ticketCode'
 import {
-  haversineDistanceKm,
   formatDistanceKm,
-  findShippingRateForDistance,
+  calculateShippingFeePerKm,
+  calculateShippingFeeFromDistance,
+  fetchOsrmRoute,
 } from '../lib/distance'
-import type { ShippingRate } from '../types'
+import type { DeliverySettings } from '../lib/distance'
 import '../customer.css'
 
 type OrderType = 'DELIVERY' | 'PICKUP'
@@ -54,10 +55,10 @@ export function CheckoutPage() {
   const navigate = useNavigate()
   const { node: toast } = useToast()
 
-  const [rates, setRates] = useState<ShippingRate[]>([])
-  const [selectedRateId, setSelectedRateId] = useState('')
-  const [ratesLoading, setRatesLoading] = useState(Boolean(supabase))
-  const [ratesError, setRatesError] = useState('')
+  const [deliverySettings, setDeliverySettings] = useState<DeliverySettings | null>(null)
+  const [storeCoords, setStoreCoords] = useState<{ lat: number; lng: number } | null>(null)
+  const [deliverySettingsLoading, setDeliverySettingsLoading] = useState(Boolean(supabase))
+  const [deliverySettingsError, setDeliverySettingsError] = useState('')
   const {
     location: pickupLocation,
     label: locationLabel,
@@ -82,6 +83,9 @@ export function CheckoutPage() {
     longitude: number
   } | null>(null)
   const [locationAccuracy, setLocationAccuracy] = useState<number | null>(null)
+  const [routeCoords, setRouteCoords] = useState<[number, number][] | null>(null)
+  const [routeSource, setRouteSource] = useState<'osrm' | 'fallback'>('fallback')
+  const [osrmDistanceKm, setOsrmDistanceKm] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -115,26 +119,50 @@ export function CheckoutPage() {
     let active = true
     void (async () => {
       try {
-        const { data, error: queryError } = await supabase
-          .from('shipping_rates')
-          .select('id, zone_name, fee, is_active')
-          .eq('is_active', true)
-          .order('fee')
-        if (queryError) throw queryError
+        const [settingsResult, locationsResult] = await Promise.all([
+          supabase
+            .from('store_settings')
+            .select('delivery_base_fee, delivery_fee_per_km, delivery_distance_multiplier, delivery_max_km')
+            .eq('id', 1)
+            .maybeSingle(),
+          supabase
+            .from('locations')
+            .select('latitude, longitude')
+            .eq('is_deleted', false)
+            .not('latitude', 'is', null)
+            .not('longitude', 'is', null)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+        ])
+        if (settingsResult.error) throw settingsResult.error
         if (!active) return
-        const loadedRates = (data ?? []) as ShippingRate[]
-        setRates(loadedRates)
-        setSelectedRateId(loadedRates[0]?.id ?? '')
+        if (settingsResult.data) {
+          const data = settingsResult.data
+          setDeliverySettings({
+            baseFee: Number(data.delivery_base_fee),
+            feePerKm: Number(data.delivery_fee_per_km),
+            distanceMultiplier: Number(data.delivery_distance_multiplier),
+            maxKm: Number(data.delivery_max_km),
+          })
+        }
+        if (locationsResult.error) throw locationsResult.error
+        if (!active) return
+        if (locationsResult.data) {
+          const loc = locationsResult.data
+          setStoreCoords({
+            lat: Number(loc.latitude),
+            lng: Number(loc.longitude),
+          })
+        }
       } catch (caught) {
         if (active) {
-          setRatesError(
-            caught instanceof Error
-              ? caught.message
-              : 'Tarif pengantaran gagal dimuat.',
-          )
+          const msg =
+            caught instanceof Error ? caught.message : 'Pengaturan ongkir gagal dimuat.'
+          setDeliverySettingsError(msg)
         }
       } finally {
-        if (active) setRatesLoading(false)
+        if (active) setDeliverySettingsLoading(false)
       }
     })()
 
@@ -143,33 +171,80 @@ export function CheckoutPage() {
     }
   }, [])
 
-  // Hitung otomatis jarak dari gerai ke titik pengantaran dan tentukan zona ongkir.
-  const deliveryZone = useMemo(() => {
+  // Nilai rute efektif: dibatalkan bila titik lokasi/gerai belum lengkap.
+  const hasRoutingInput =
+    orderType === 'DELIVERY' && Boolean(coordinates) && Boolean(storeCoords)
+  const activeRouteSource =
+    hasRoutingInput && routeSource === 'osrm' ? 'osrm' : 'fallback'
+  const activeOsrmDistanceKm =
+    hasRoutingInput && routeSource === 'osrm' ? osrmDistanceKm : null
+  const activeRouteCoords = hasRoutingInput ? routeCoords : null
+
+  // Hitung otomatis jarak dari gerak ke titik pengantaran dan ongkir per km.
+  const deliveryCalc = useMemo(() => {
     if (
       orderType !== 'DELIVERY' ||
       !coordinates ||
-      !pickupLocation?.latitude ||
-      !pickupLocation?.longitude
+      !deliverySettings ||
+      !storeCoords
     ) {
       return null
     }
-    const distance = haversineDistanceKm(
-      {
-        latitude: pickupLocation.latitude,
-        longitude: pickupLocation.longitude,
-      },
-      coordinates,
-    )
-    return { distance, matched: findShippingRateForDistance(rates, distance) }
-  }, [coordinates, pickupLocation, rates, orderType])
+    if (activeRouteSource === 'osrm' && activeOsrmDistanceKm != null) {
+      return calculateShippingFeeFromDistance(deliverySettings, activeOsrmDistanceKm)
+    }
+    return calculateShippingFeePerKm({
+      settings: deliverySettings,
+      storeLat: storeCoords.lat,
+      storeLng: storeCoords.lng,
+      customerLat: coordinates.latitude,
+      customerLng: coordinates.longitude,
+    })
+  }, [
+    coordinates,
+    deliverySettings,
+    storeCoords,
+    orderType,
+    activeRouteSource,
+    activeOsrmDistanceKm,
+  ])
 
-  const distanceKm = deliveryZone?.distance ?? null
-  const matchedRate = deliveryZone?.matched ?? null
-  const effectiveRate =
-    matchedRate ?? (rates.find((rate) => rate.id === selectedRateId) ?? null)
-  const selectedRate = effectiveRate
-  const shippingFee = orderType === 'DELIVERY' ? Number(selectedRate?.fee ?? 0) : 0
+  const distanceKm = deliveryCalc?.distanceKm ?? null
+  const shippingFee = orderType === 'DELIVERY' ? deliveryCalc?.shippingFee ?? 0 : 0
+  const deliveryError = deliveryCalc?.error ?? null
   const total = subtotal + shippingFee
+
+  // Ambil rute jalan OSRM (debounce 400ms, timeout 5s) dengan fallback garis lurus.
+  useEffect(() => {
+    if (!hasRoutingInput || !coordinates || !storeCoords) return
+
+    let cancelled = false
+    const timer = setTimeout(() => {
+      void fetchOsrmRoute(
+        storeCoords.lat,
+        storeCoords.lng,
+        coordinates.latitude,
+        coordinates.longitude,
+        { timeoutMs: 5000 },
+      ).then((route) => {
+        if (cancelled) return
+        if (route) {
+          setRouteCoords(route.coordinates)
+          setRouteSource('osrm')
+          setOsrmDistanceKm(route.distanceKm)
+        } else {
+          setRouteCoords(null)
+          setRouteSource('fallback')
+          setOsrmDistanceKm(null)
+        }
+      })
+    }, 400)
+
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [hasRoutingInput, storeCoords, coordinates, orderType])
 
   const mapsUrl = useMemo(
     () =>
@@ -229,9 +304,9 @@ export function CheckoutPage() {
       orderType,
       deliveryAddress,
       deliveryLandmark,
-      ratesLoading,
-      ratesError,
-      selectedRate,
+      deliverySettingsLoading,
+      deliverySettingsError,
+      deliveryCalc,
     })
     if (validationError) {
       setError(validationError)
@@ -241,9 +316,9 @@ export function CheckoutPage() {
       setError('Pilih titik lokasi pengantaran pada peta atau gunakan GPS.')
       return
     }
-    if (orderType === 'DELIVERY' && coordinates && !matchedRate) {
+    if (orderType === 'DELIVERY' && coordinates && deliveryCalc && !deliveryCalc.isWithinMaxKm) {
       setError(
-        `Lokasi pengantaran (${formatDistanceKm(distanceKm ?? 0)} dari gerai) berada di luar zona ongkir yang tersedia.`,
+        deliveryCalc.error ?? `Lokasi pengantaran (${formatDistanceKm(distanceKm ?? 0)} dari gerai) di luar jangkauan pengantaran.`,
       )
       return
     }
@@ -273,8 +348,6 @@ export function CheckoutPage() {
               orderType === 'DELIVERY' ? coordinates?.latitude ?? null : null,
             delivery_lng:
               orderType === 'DELIVERY' ? coordinates?.longitude ?? null : null,
-            shipping_rate_id:
-              orderType === 'DELIVERY' ? selectedRate?.id ?? null : null,
             items: items.map((item) => ({
               menu_id: item.menuId,
               quantity: item.quantity,
@@ -616,82 +689,73 @@ export function CheckoutPage() {
               </p>
 
               <label className="c-field-label c-field-label-spaced" htmlFor="shipping-rate">
-                Zona Ongkos Kirim
+                Ongkir Berdasarkan Jarak (per km)
               </label>
-              {ratesLoading ? (
-                <p className="c-field-hint">Memuat tarif pengantaran...</p>
-              ) : ratesError ? (
+              {deliverySettingsLoading ? (
+                <p className="c-field-hint">Memuat pengaturan ongkir...</p>
+              ) : deliverySettingsError ? (
                 <div className="c-error-box" role="alert">
                   <Icon name="error_outline" />
-                  <span>Tarif pengantaran gagal dimuat: {ratesError}</span>
+                  <span>Pengaturan ongkir gagal dimuat: {deliverySettingsError}</span>
                 </div>
-              ) : rates.length === 0 ? (
+              ) : !deliverySettings ? (
                 <div className="c-info-box" role="status">
                   <Icon name="info" />
-                  <span>Belum ada zona pengantaran aktif.</span>
+                  <span>Belum ada pengaturan ongkir yang diatur admin.</span>
                 </div>
               ) : (
-                <select
-                  id="shipping-rate"
-                  className="c-field c-field-select"
-                  value={selectedRate?.id ?? ''}
-                  onChange={(event) => setSelectedRateId(event.target.value)}
-                >
-                  {rates.map((rate) => (
-                    <option key={rate.id} value={rate.id}>
-                      {rate.zone_name} — {formatRupiah(Number(rate.fee))}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <div className="c-delivery-location">
-                <strong>Titik lokasi pengantaran</strong>
-                <span>Klik peta atau geser pin untuk memilih titik lokasi pengantaran.</span>
-                {locationBody()}
-                {pickupLocation?.latitude != null && pickupLocation?.longitude != null && (
-                  <p className="c-helper" style={{ marginBottom: 8 }}>
-                    <Icon name="storefront" />
-                    Posisi gerai <strong>{pickupLocation.name}</strong> ditampilkan pada peta (pin merah). Pilih titik antar Anda di sekitar gerai.
+                <>
+                  <p className="c-field-hint c-delivery-help">
+                    Ongkir dihitung otomatis dari jarak gerak ke titik pengantaran Anda.
                   </p>
-                )}
-                <DeliveryLocationMap
-                  value={coordinates}
-                  outlet={
-                    pickupLocation?.latitude != null && pickupLocation?.longitude != null
-                      ? {
-                          latitude: pickupLocation.latitude,
-                          longitude: pickupLocation.longitude,
-                          name: pickupLocation.name,
-                        }
-                      : null
-                  }
-                  onChange={(latitude, longitude) => {
-                    setCoordinates({ latitude, longitude })
-                    setLocationAccuracy(null)
-                    setLocationState('found')
-                  }}
-                />
-                {distanceKm != null && (
-                  <div className="c-zone-info">
-                    {matchedRate ? (
-                      <>
+                  <div className="c-delivery-location">
+                    <strong>Titik lokasi pengantaran</strong>
+                    <span>Klik peta atau geser pin untuk memilih titik lokasi pengantaran.</span>
+                    {locationBody()}
+                    {pickupLocation?.latitude != null && pickupLocation?.longitude != null && (
+                      <p className="c-helper" style={{ marginBottom: 8 }}>
+                        <Icon name="storefront" />
+                        Posisi gerai <strong>{pickupLocation.name}</strong> ditampilkan pada peta (pin merah). Pilih titik antar Anda di sekitar gerai.
+                      </p>
+                    )}
+                    <DeliveryLocationMap
+                      value={coordinates}
+                      outlet={
+                        pickupLocation?.latitude != null && pickupLocation?.longitude != null
+                          ? {
+                              latitude: pickupLocation.latitude,
+                              longitude: pickupLocation.longitude,
+                              name: pickupLocation.name,
+                            }
+                          : null
+                      }
+                      onChange={(latitude, longitude) => {
+                        setCoordinates({ latitude, longitude })
+                        setLocationAccuracy(null)
+                        setLocationState('found')
+                      }}
+                      routeCoords={activeRouteCoords}
+                      routeSource={activeRouteSource}
+                    />
+                    {distanceKm != null && (
+                      <div className="c-zone-info">
                         <span className="c-zone-label">
-                          Jarak dari gerai <strong>{formatDistanceKm(distanceKm)}</strong>
+                          {activeRouteSource === 'osrm' ? 'Rute jalan' : 'Estimasi garis lurus'}{' '}
+                          · <strong>{formatDistanceKm(distanceKm)}</strong>
                         </span>
                         <span className="c-zone-value">
-                          {matchedRate.zone_name} — {formatRupiah(
-                            Number(matchedRate.fee),
-                          )}
+                          Ongkir: {formatRupiah(shippingFee)}
                         </span>
-                      </>
-                    ) : (
-                      <span className="c-zone-label c-zone-out">
-                        Jarak {formatDistanceKm(distanceKm)} — di luar zona pengantaran
-                      </span>
+                        {deliveryError && (
+                          <span className="c-zone-label c-zone-out" style={{ display: 'block', marginTop: 4 }}>
+                            {deliveryError}
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
-                )}
-              </div>
+                </>
+              )}
             </div>
           ) : (
             <div className="c-panel">
@@ -817,17 +881,15 @@ export function CheckoutPage() {
           <div className="c-price-row">
             <span>
               {orderType === 'DELIVERY'
-                ? `Ongkos Kirim${selectedRate ? ` · ${selectedRate.zone_name}` : ''}`
+                ? `Ongkos Kirim${distanceKm != null ? ` · ${formatDistanceKm(distanceKm)}` : ''}`
                 : 'Ongkos Kirim Pickup'}
             </span>
             <strong className={orderType === 'PICKUP' ? 'free' : ''}>
               {orderType === 'PICKUP'
                 ? 'Gratis (Rp0)'
-                : ratesLoading
+                : deliverySettingsLoading
                   ? 'Memuat tarif...'
-                  : selectedRate
-                    ? formatRupiah(shippingFee)
-                    : 'Tidak tersedia'}
+                  : formatRupiah(shippingFee)}
             </strong>
           </div>
           <div className="c-total-box">

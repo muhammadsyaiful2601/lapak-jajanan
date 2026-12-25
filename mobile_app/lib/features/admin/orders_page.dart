@@ -4,10 +4,12 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:lapak_jajanan/data/models/ojek_driver_model.dart';
 import 'package:lapak_jajanan/features/admin/data/online_order_repository.dart';
 import 'package:lapak_jajanan/features/admin/models/online_order_model.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 import 'package:lapak_jajanan/utils/error_message_helper.dart';
+import 'package:lapak_jajanan/utils/whatsapp_dispatch_helper.dart';
 
 final _rupiahFormatter = NumberFormat.currency(
   locale: 'id_ID',
@@ -136,6 +138,77 @@ class _OrdersPageState extends State<OrdersPage> {
     await _loadOrders();
   }
 
+  Future<List<OjekDriverModel>> _fetchAvailableDrivers() =>
+      _repository.fetchAvailableDrivers();
+
+  Future<void> _assignDriverAndDispatch(
+    OnlineOrder order,
+    String driverId,
+  ) async {
+    if (!_isLive || order.id == null) return;
+    await _repository.assignDriverAndDispatch(order: order, driverId: driverId);
+    await _loadOrders();
+  }
+
+  void _resendDriverWhatsApp(OnlineOrder order) {
+    final whatsappNumber = order.driverWhatsApp;
+    if (whatsappNumber == null || whatsappNumber.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nomor WhatsApp ojek tidak tersedia.')),
+      );
+      return;
+    }
+    final message = WhatsappDispatchHelper.buildDriverMessage(
+      orderNumber: order.orderNumber,
+      customerName: order.customerName,
+      customerWhatsApp: order.whatsappNumber,
+      address: order.address,
+      itemLines: order.items.map((item) {
+        final parts = <String>['${item.quantity}x ${item.name}'];
+        if (item.variations.isNotEmpty) {
+          parts.add('(${item.variations.join(', ')})');
+        }
+        if (item.toppings.isNotEmpty) {
+          parts.add('[+${item.toppings.join(', ')}]');
+        }
+        return parts.join(' ');
+      }).toList(),
+      paymentLabel: _paymentLabel(order),
+      amountLabel: _formatRupiah(order.totalPayment),
+      mapsLink: WhatsappDispatchHelper.buildMapsLink(
+        latitude: order.deliveryLat,
+        longitude: order.deliveryLng,
+        addressText: order.address,
+      ),
+    );
+    WhatsappDispatchHelper.openDriverChat(
+      driverWhatsAppNumber: whatsappNumber,
+      message: message,
+    ).then((launched) {
+      if (!mounted) return;
+      if (!launched) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'WhatsApp tidak dapat dibuka. Pesanan tetap ditandai sedang dikirim.',
+            ),
+          ),
+        );
+      }
+    });
+  }
+
+  String _paymentLabel(OnlineOrder order) {
+    if (order.paymentMethod == OnlinePaymentMethod.qris) {
+      return order.paymentStatus == OnlinePaymentStatus.lunas
+          ? 'Lunas (QRIS)'
+          : 'Belum Lunas (QRIS)';
+    }
+    return order.paymentStatus == OnlinePaymentStatus.lunas
+        ? 'Lunas (Tunai)'
+        : 'COD / Tunai';
+  }
+
   void _refreshNow() {
     if (_isLive) {
       unawaited(_loadOrders());
@@ -217,6 +290,8 @@ class _OrdersPageState extends State<OrdersPage> {
           onOrderChanged: _updateOrder,
           onPersistTransition: _persistTransition,
           onPersistCashPayment: _persistCashPayment,
+          onFetchDrivers: _fetchAvailableDrivers,
+          onAssignDriverAndDispatch: _assignDriverAndDispatch,
         ),
       ),
       transitionBuilder: (context, animation, secondaryAnimation, child) {
@@ -909,12 +984,14 @@ class _OrdersPageState extends State<OrdersPage> {
                 itemBuilder: (context, index) => _OrderCard(
                   order: orders[index],
                   refreshedAt: _lastRefreshedAt,
-                  onDetail: () => _showOrderDetail(orders[index]),
+onDetail: () => _showOrderDetail(orders[index]),
                   onProcess:
                       orders[index].status ==
                           OnlineOrderStatus.menungguKonfirmasi
                       ? () => _showOrderDetail(orders[index])
                       : null,
+                  onResendWhatsApp: () =>
+                      _resendDriverWhatsApp(orders[index]),
                 ),
               ),
             )
@@ -930,6 +1007,8 @@ class _OrdersPageState extends State<OrdersPage> {
                             OnlineOrderStatus.menungguKonfirmasi
                         ? () => _showOrderDetail(orders[index])
                         : null,
+                    onResendWhatsApp: () =>
+                        _resendDriverWhatsApp(orders[index]),
                   ),
                   if (index < orders.length - 1) const SizedBox(height: 10),
                 ],
@@ -945,12 +1024,14 @@ class _OrderCard extends StatelessWidget {
     required this.refreshedAt,
     required this.onDetail,
     this.onProcess,
+    this.onResendWhatsApp,
   });
 
   final OnlineOrder order;
   final DateTime refreshedAt;
   final VoidCallback onDetail;
   final VoidCallback? onProcess;
+  final VoidCallback? onResendWhatsApp;
 
   String get _itemSummary {
     if (order.items.isEmpty) return 'Belum ada rincian item';
@@ -1174,6 +1255,23 @@ class _OrderCard extends StatelessWidget {
                       ),
                     ),
                     child: const Text('Proses'),
+                  ),
+                ],
+                if (order.status == OnlineOrderStatus.diantar &&
+                    order.type == OnlineOrderType.delivery &&
+                    order.driverWhatsApp != null &&
+                    onResendWhatsApp != null) ...[
+                  const SizedBox(width: 6),
+                  IconButton(
+                    key: Key('order-resend-wa-${order.orderNumber}'),
+                    tooltip: 'Kirim Ulang Sharelock WA',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onResendWhatsApp,
+                    icon: const Icon(
+                      Icons.chat_bubble_outline,
+                      size: 18,
+                      color: AdminColors.green,
+                    ),
                   ),
                 ],
               ],
@@ -1427,6 +1525,8 @@ class _OrderDetailDrawer extends StatefulWidget {
     required this.onOrderChanged,
     this.onPersistTransition,
     this.onPersistCashPayment,
+    this.onFetchDrivers,
+    this.onAssignDriverAndDispatch,
   });
 
   final OnlineOrder order;
@@ -1440,6 +1540,9 @@ class _OrderDetailDrawer extends StatefulWidget {
   )?
   onPersistTransition;
   final Future<void> Function(OnlineOrder order)? onPersistCashPayment;
+  final Future<List<OjekDriverModel>> Function()? onFetchDrivers;
+  final Future<void> Function(OnlineOrder order, String driverId)?
+  onAssignDriverAndDispatch;
 
   @override
   State<_OrderDetailDrawer> createState() => _OrderDetailDrawerState();
@@ -1495,6 +1598,33 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
       rejectionReason: rejectionReason,
     );
 
+    // Delivery baru harus punya ojek sebelum dikirim. Minta pilihannya lebih
+    // dulu bila belum ada; tanpa driver tombol tetap bisa dipakai tetapi
+    // pengguna diminta menetapkan ojek sebelum status DIANTAR disimpan.
+    var finalOrder = updatedOrder;
+    if (nextStatus == OnlineOrderStatus.diantar &&
+        _order.type == OnlineOrderType.delivery &&
+        _order.ojekId == null) {
+      final driverId = await _pickDriverForDispatch();
+      if (driverId == null) {
+        if (!mounted) return;
+        _drawerMessengerKey.currentState?.showSnackBar(
+          const SnackBar(
+            content: Text('Pilih ojek terlebih dahulu sebelum memulai pengiriman.'),
+          ),
+        );
+        return;
+      }
+      final persisted = await _persistDriverAndDispatch(_order, driverId);
+      if (persisted == null) return;
+      finalOrder = persisted;
+      if (!mounted) return;
+      widget.onOrderChanged(persisted);
+      setState(() => _order = persisted);
+      await _openDriverWhatsApp(persisted);
+      return;
+    }
+
     final persist = widget.onPersistTransition;
     if (persist != null && _order.id != null) {
       try {
@@ -1514,8 +1644,124 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
     }
 
     if (!mounted) return;
-    widget.onOrderChanged(updatedOrder);
-    setState(() => _order = updatedOrder);
+    widget.onOrderChanged(finalOrder);
+    setState(() => _order = finalOrder);
+  }
+
+  /// Meminta kasir memilih ojek dan menyimpan penugasan + status DIANTAR.
+  /// Mengembalikan pesanan yang sudah diperbarui, atau null bila dibatalkan.
+  Future<OnlineOrder?> _persistDriverAndDispatch(
+    OnlineOrder order,
+    String driverId,
+  ) async {
+    final persistDriver = widget.onAssignDriverAndDispatch;
+    if (persistDriver == null) return null;
+    try {
+      await persistDriver(order, driverId);
+    } catch (error) {
+      if (!mounted) return null;
+      _drawerMessengerKey.currentState?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Penugasan ojek gagal disimpan: ${friendlyErrorMessage(error)}',
+          ),
+          backgroundColor: const Color(0xFFB3261E),
+        ),
+      );
+      return null;
+    }
+    return order.transitionTo(OnlineOrderStatus.diantar);
+  }
+
+  /// Memilih ojek dari daftar yang tersedia (online & tidak sibuk).
+  Future<String?> _pickDriverForDispatch() async {
+    final fetchDrivers = widget.onFetchDrivers;
+    if (fetchDrivers == null) {
+      final manual = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => const _PickDriverDialog(),
+      );
+      return manual;
+    }
+    try {
+      final drivers = await fetchDrivers();
+      if (!mounted) return null;
+      return await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => _PickDriverDialog(drivers: drivers),
+      );
+    } catch (error) {
+      if (!mounted) return null;
+      _drawerMessengerKey.currentState?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Daftar ojek tidak dapat dimuat: ${friendlyErrorMessage(error)}',
+          ),
+        ),
+      );
+      return null;
+    }
+  }
+
+  /// Membuka WhatsApp kurir dengan pesan + sharelock lokasi.
+  Future<void> _openDriverWhatsApp(OnlineOrder order) async {
+    final driverName = order.driverName ?? 'Kurir';
+    final whatsappNumber = order.driverWhatsApp ?? '';
+    if (whatsappNumber.isEmpty) {
+      _drawerMessengerKey.currentState?.showSnackBar(
+        SnackBar(
+          content: Text('Nomor WhatsApp $driverName tidak tersedia.'),
+        ),
+      );
+      return;
+    }
+    final message = WhatsappDispatchHelper.buildDriverMessage(
+      orderNumber: order.orderNumber,
+      customerName: order.customerName,
+      customerWhatsApp: order.whatsappNumber,
+      address: order.address,
+      itemLines: order.items.map((item) {
+        final parts = <String>['${item.quantity}x ${item.name}'];
+        if (item.variations.isNotEmpty) {
+          parts.add('(${item.variations.join(', ')})');
+        }
+        if (item.toppings.isNotEmpty) {
+          parts.add('[+${item.toppings.join(', ')}]');
+        }
+        return parts.join(' ');
+      }).toList(),
+      paymentLabel: _paymentLabelFor(order),
+      amountLabel: _formatRupiah(order.totalPayment),
+      mapsLink: WhatsappDispatchHelper.buildMapsLink(
+        latitude: order.deliveryLat,
+        longitude: order.deliveryLng,
+        addressText: order.address,
+      ),
+    );
+    final launched = await WhatsappDispatchHelper.openDriverChat(
+      driverWhatsAppNumber: whatsappNumber,
+      message: message,
+    );
+    if (!launched && mounted) {
+      _drawerMessengerKey.currentState?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'WhatsApp kurir tidak dapat dibuka. Pesanan tetap ditandai sedang dikirim.',
+          ),
+        ),
+      );
+    }
+  }
+
+  String _paymentLabelFor(OnlineOrder order) {
+    if (order.paymentMethod == OnlinePaymentMethod.qris) {
+      return order.paymentStatus == OnlinePaymentStatus.lunas
+          ? 'Lunas (QRIS)'
+          : 'Belum Lunas (QRIS)';
+    }
+    return order.paymentStatus == OnlinePaymentStatus.lunas
+        ? 'Lunas (Tunai)'
+        : 'COD / Tunai';
   }
 
   Future<void> _confirmCashPayment() async {
@@ -1868,6 +2114,15 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
                       : const Icon(Icons.payments_outlined, size: 18),
                   label: const Text('Konfirmasi Pembayaran Tunai'),
                 ),
+              if (_order.status == OnlineOrderStatus.diantar &&
+                  _order.type == OnlineOrderType.delivery &&
+                  _order.driverWhatsApp != null)
+                TextButton.icon(
+                  key: const Key('order-resend-driver-wa'),
+                  onPressed: () => _openDriverWhatsApp(_order),
+                  icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                  label: const Text('Kirim Ulang Sharelock WA'),
+                ),
               if (_order.status == OnlineOrderStatus.menungguKonfirmasi)
                 TextButton.icon(
                   key: const Key('order-action-reject'),
@@ -1906,6 +2161,105 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _PickDriverDialog extends StatefulWidget {
+  const _PickDriverDialog({this.drivers = const []});
+
+  /// Daftar ojek tersedia. Kosong pada mode demo (tanpa Supabase).
+  final List<OjekDriverModel> drivers;
+
+  @override
+  State<_PickDriverDialog> createState() => _PickDriverDialogState();
+}
+
+class _PickDriverDialogState extends State<_PickDriverDialog> {
+  String? _selectedDriverId;
+
+  Widget _driverTile(OjekDriverModel driver) {
+    final selected = _selectedDriverId == driver.id;
+    return ListTile(
+      dense: true,
+      selected: selected,
+      selectedTileColor: AdminColors.primary.withValues(alpha: .08),
+      leading: Icon(
+        driver.isAvailable ? Icons.motorcycle : Icons.motorcycle_outlined,
+        color: selected ? AdminColors.primary : AdminColors.muted,
+      ),
+      title: Text(driver.name),
+      subtitle: Text(
+        '${driver.statusLabel}'
+        '${driver.vehiclePlate != null ? ' • ${driver.vehiclePlate}' : ''}',
+      ),
+      trailing: Icon(
+        selected ? Icons.check_circle : Icons.radio_button_unchecked,
+        color: selected ? AdminColors.primary : AdminColors.muted,
+      ),
+      onTap: () => setState(() => _selectedDriverId = driver.id),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final drivers = widget.drivers;
+    final available = drivers.where((driver) => driver.isAvailable).toList();
+    final unavailable = drivers.where((driver) => !driver.isAvailable).toList();
+
+    return AlertDialog(
+      title: const Text('Pilih Ojek / Driver'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Pilih kurir yang akan mengantar pesanan ini.',
+            style: TextStyle(color: AdminColors.muted, fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          if (drivers.isEmpty)
+            const Text('Belum ada ojek terdaftar. Tambahkan ojek di settings admin.')
+          else ...[
+            if (available.isNotEmpty) ...[
+              Text(
+                'Siap Antar',
+                style: TextStyle(
+                  color: AdminColors.primary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              ...available.map(_driverTile),
+            ],
+            if (unavailable.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Tidak Tersedia',
+                style: TextStyle(
+                  color: AdminColors.muted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              ...unavailable.map(_driverTile),
+            ],
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          key: const Key('confirm-pick-driver'),
+          onPressed: _selectedDriverId == null
+              ? null
+              : () => Navigator.of(context).pop(_selectedDriverId),
+          child: const Text('Pakai Ojek Ini'),
+        ),
+      ],
     );
   }
 }

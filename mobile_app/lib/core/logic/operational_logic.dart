@@ -72,11 +72,11 @@ LocationOpenState computeLocationOpenState({
 extension LocationOpenStateLabel on LocationOpenState {
   /// Label singkat untuk chip status di UI admin.
   String get label => switch (this) {
-        LocationOpenState.disabled => 'Nonaktif',
-        LocationOpenState.beforeOpening => 'Belum buka',
-        LocationOpenState.open => 'Buka sekarang',
-        LocationOpenState.closedForToday => 'Sudah tutup',
-      };
+    LocationOpenState.disabled => 'Nonaktif',
+    LocationOpenState.beforeOpening => 'Belum buka',
+    LocationOpenState.open => 'Buka sekarang',
+    LocationOpenState.closedForToday => 'Sudah tutup',
+  };
 }
 
 /// Validasi jam operasional saat admin menyimpan (FR-A16).
@@ -114,28 +114,6 @@ String? validateWhatsappNumber(String raw) {
   return null;
 }
 
-/// Validasi form tarif ongkir (FR-A17): nama zona wajib unik dan biaya
-/// tidak negatif. [otherZoneNames] berisi nama zona lain untuk deteksi
-/// duplikat (case-insensitive). Mengembalikan pesan error atau `null`.
-String? validateShippingZone({
-  required String zoneName,
-  required String feeText,
-  required Iterable<String> otherZoneNames,
-}) {
-  final name = zoneName.trim();
-  if (name.isEmpty) return 'Nama zona wajib diisi.';
-  final duplicate = otherZoneNames.any(
-    (other) => other.trim().toLowerCase() == name.toLowerCase(),
-  );
-  if (duplicate) return 'Zona "$name" sudah ada.';
-  final fee = double.tryParse(feeText.trim());
-  if (fee == null) {
-    return 'Biaya ongkir tidak valid (angka saja, contoh 5000).';
-  }
-  if (fee < 0) return 'Biaya ongkir tidak boleh negatif.';
-  return null;
-}
-
 /// Ketersediaan ojek langganan untuk penugasan pengantaran (FR-A17).
 enum OjekAvailability {
   /// Saklar Online dimatikan — tidak menerima penugasan.
@@ -160,10 +138,10 @@ OjekAvailability computeOjekAvailability({
 extension OjekAvailabilityLabel on OjekAvailability {
   /// Label singkat untuk chip status ojek di UI admin.
   String get label => switch (this) {
-        OjekAvailability.offline => 'Offline',
-        OjekAvailability.ready => 'Siap antar',
-        OjekAvailability.busy => 'Sibuk',
-      };
+    OjekAvailability.offline => 'Offline',
+    OjekAvailability.ready => 'Siap antar',
+    OjekAvailability.busy => 'Sibuk',
+  };
 }
 
 /// Format rupiah ringkas tanpa dependensi locale: `5000` → `Rp 5.000`.

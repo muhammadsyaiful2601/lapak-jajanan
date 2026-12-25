@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/core/logic/delivery_calculation.dart';
 import 'package:lapak_jajanan/core/logic/operational_logic.dart';
 import 'package:lapak_jajanan/data/models/admin_settings.dart';
 import 'package:lapak_jajanan/features/owner/owner_settings_controller.dart';
@@ -9,6 +10,7 @@ import 'package:lapak_jajanan/features/shared/widgets/order_sound_settings_secti
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:lapak_jajanan/utils/error_message_helper.dart';
+import 'package:lapak_jajanan/utils/currency_input_formatter.dart';
 
 /// Halaman owner lokasi, tarif ongkir, dan ojek langganan (FR-A16, FR-A17).
 class OwnerLocationsPage extends ConsumerWidget {
@@ -231,7 +233,8 @@ class _LocationCard extends ConsumerWidget {
                 IconButton(
                   tooltip: 'Hapus lokasi',
                   icon: const Icon(Icons.delete_outline),
-                  onPressed: () => _confirmDeleteLocation(context, ref, location),
+                  onPressed: () =>
+                      _confirmDeleteLocation(context, ref, location),
                 ),
               ],
             ),
@@ -255,7 +258,12 @@ class _LocationCard extends ConsumerWidget {
         );
       }
     } catch (error) {
-      if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
+      if (context.mounted) {
+        _showMessage(
+          context,
+          'Gagal menyimpan: ${friendlyErrorMessage(error)}',
+        );
+      }
     }
   }
 }
@@ -299,124 +307,313 @@ class _StatusChip extends StatelessWidget {
   }
 }
 
-class _RatesTab extends ConsumerWidget {
+class _RatesTab extends ConsumerStatefulWidget {
   const _RatesTab();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final rates = ref.watch(ownerSettingsProvider).rates;
+  ConsumerState<_RatesTab> createState() => _RatesTabState();
+}
+
+class _RatesTabState extends ConsumerState<_RatesTab> {
+  late final TextEditingController _baseFeeCtrl;
+  late final TextEditingController _feePerKmCtrl;
+  late final TextEditingController _maxKmCtrl;
+  late final TextEditingController _multiplierCtrl;
+  bool _saving = false;
+  String? _saveError;
+  bool _baseFeeTouched = false;
+  bool _feePerKmTouched = false;
+  int? _syncedBaseFee;
+  int? _syncedFeePerKm;
+
+  @override
+  void initState() {
+    super.initState();
+    final settings = ref.read(ownerSettingsProvider).deliverySettings;
+    _baseFeeCtrl = TextEditingController(
+      text: CurrencyInputFormatter.formatRupiahInput(
+        settings?.baseFee.toString() ?? '2000',
+      ),
+    );
+    _feePerKmCtrl = TextEditingController(
+      text: CurrencyInputFormatter.formatRupiahInput(
+        settings?.feePerKm.toString() ?? '2000',
+      ),
+    );
+    _maxKmCtrl = TextEditingController(
+      text: settings?.maxKm.toStringAsFixed(0) ?? '10',
+    );
+    _multiplierCtrl = TextEditingController(
+      text: settings?.distanceMultiplier.toStringAsFixed(2) ?? '1.00',
+    );
+  }
+
+  @override
+  void dispose() {
+    _baseFeeCtrl.dispose();
+    _feePerKmCtrl.dispose();
+    _maxKmCtrl.dispose();
+    _multiplierCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final settings = ref.read(ownerSettingsProvider).deliverySettings;
+    if (settings == null) return;
+    if (!_baseFeeTouched && settings.baseFee != _syncedBaseFee) {
+      _baseFeeCtrl.text = CurrencyInputFormatter.formatRupiahInput(
+        settings.baseFee.toString(),
+      );
+      _syncedBaseFee = settings.baseFee;
+    }
+    if (!_feePerKmTouched && settings.feePerKm != _syncedFeePerKm) {
+      _feePerKmCtrl.text = CurrencyInputFormatter.formatRupiahInput(
+        settings.feePerKm.toString(),
+      );
+      _syncedFeePerKm = settings.feePerKm;
+    }
+  }
+
+  DeliverySettings _currentSettings() {
+    return DeliverySettings(
+      baseFee: parseRupiahInt(_baseFeeCtrl.text),
+      feePerKm: parseRupiahInt(_feePerKmCtrl.text),
+      distanceMultiplier: double.tryParse(_multiplierCtrl.text) ?? 1.00,
+      maxKm: double.tryParse(_maxKmCtrl.text) ?? 10.00,
+    );
+  }
+
+  List<Map<String, dynamic>> _simulasi() {
+    final settings = _currentSettings();
+    final jarakList = [0.5, 1.0, 1.5, 2.5, 5.0];
+    final storeCoords = ref
+        .read(ownerSettingsProvider.notifier)
+        .activeStoreCoordinates();
+    final storeLat = storeCoords?.$1 ?? -6.0;
+    final storeLng = storeCoords?.$2 ?? 106.0;
+    return jarakList.map((jarak) {
+      final result = calculateShippingFee(
+        settings: settings,
+        storeLat: storeLat,
+        storeLng: storeLng,
+        customerLat: storeLat,
+        customerLng: storeLng + jarak / 111.0,
+      );
+      return {
+        'jarak': jarak,
+        'ongkir': result.shippingFee,
+        'error': result.error,
+      };
+    }).toList();
+  }
+
+  Future<void> _simpan(BuildContext context) async {
+    final settings = _currentSettings();
+    if (settings.baseFee < 0 || settings.feePerKm < 0) {
+      setState(() => _saveError = 'Tarif tidak boleh negatif.');
+      return;
+    }
+    if (settings.maxKm <= 0) {
+      setState(() => _saveError = 'Jarak maksimal harus lebih dari 0.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    try {
+      await ref
+          .read(ownerSettingsProvider.notifier)
+          .saveDeliverySettings(
+            baseFee: settings.baseFee,
+            feePerKm: settings.feePerKm,
+            distanceMultiplier: settings.distanceMultiplier,
+            maxKm: settings.maxKm,
+          );
+      if (context.mounted) {
+        _showMessage(context, 'Pengaturan ongkir berhasil disimpan.');
+      }
+    } catch (error) {
+      setState(() => _saveError = friendlyErrorMessage(error));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    ref.watch(ownerSettingsProvider);
+    final simulasi = _simulasi();
+
     return ListView(
       padding: const EdgeInsets.only(top: 12),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Zona & Tarif Ongkir',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Pengaturan Ongkir per Kilometer',
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _baseFeeCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: const [CurrencyInputFormatter()],
+                  onChanged: (_) => _baseFeeTouched = true,
+                  decoration: const InputDecoration(
+                    labelText: 'Tarif 1 km pertama / Minimum (Rp)',
+                    hintText: 'Contoh: 2000',
+                    prefixText: 'Rp ',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _feePerKmCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: const [CurrencyInputFormatter()],
+                  onChanged: (_) => _feePerKmTouched = true,
+                  decoration: const InputDecoration(
+                    labelText: 'Tarif per km berikutnya (Rp)',
+                    hintText: 'Contoh: 2000',
+                    prefixText: 'Rp ',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _maxKmCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Jarak Maksimal Pengantaran (km)',
+                    hintText: 'Contoh: 10',
+                    suffixText: ' km',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _multiplierCtrl,
+                  keyboardType: TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Faktor Koreksi Jarak',
+                    hintText: 'Contoh: 1.00',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Kali hasil Haversine untuk koreksi rute jalan. Default 1.00.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                if (_saveError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _saveError!,
+                    style: TextStyle(
+                      color: theme.colorScheme.error,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _saving ? null : () => _simpan(context),
+                    icon: _saving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.save, size: 18),
+                    label: Text(_saving ? 'Menyimpan...' : 'Simpan Pengaturan'),
+                  ),
+                ),
+              ],
             ),
-            FilledButton.icon(
-              onPressed: () => _rateDialog(context, ref),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Tambah'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (rates.isEmpty)
-          const _EmptyState(
-            icon: Icons.local_shipping_outlined,
-            message: 'Belum ada zona ongkir. Tambahkan zona pertama.',
           ),
-        for (final rate in rates) ...[
-          _RateCard(rate: rate),
-          const SizedBox(height: 12),
-        ],
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text('Simulasi Cepat', style: theme.textTheme.titleMedium),
+                    const Spacer(),
+                    Text(
+                      '(berubah saat angka diedit)',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ...simulasi.map((entry) {
+                  final jarak = entry['jarak'] as double;
+                  final ongkir = entry['ongkir'] as int;
+                  final error = entry['error'] as String?;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Text(
+                          formatDistanceKm(jarak),
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                        const Spacer(),
+                        if (error != null)
+                          Text(
+                            error,
+                            style: TextStyle(
+                              color: theme.colorScheme.error,
+                              fontSize: 12,
+                            ),
+                          )
+                        else
+                          Text(
+                            formatRupiah(ongkir),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
         const Card(
           child: ListTile(
             leading: Icon(Icons.info_outline),
-            title: Text('Zona nonaktif disembunyikan dari pelanggan'),
+            title: Text('Ongkir otomatis per kilometer'),
             subtitle: Text(
-              'Checkout hanya menawarkan zona dengan status aktif.',
+              'Checkout web dan pesanan online menghitung ongkir dari jarak '
+              'lokasi aktif ke titik pengantaran pelanggan.',
             ),
           ),
         ),
       ],
     );
-  }
-}
-
-class _RateCard extends ConsumerWidget {
-  const _RateCard({required this.rate});
-
-  final ShippingRateSetting rate;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(rate.zoneName, style: theme.textTheme.titleSmall),
-                  Text(
-                    formatRupiah(rate.fee),
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: rate.isActive
-                          ? theme.colorScheme.primary
-                          : theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Switch(
-              value: rate.isActive,
-              onChanged: (_) => _toggleRate(context, ref),
-            ),
-            IconButton(
-              tooltip: 'Edit zona',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: () => _rateDialog(context, ref, existing: rate),
-            ),
-            IconButton(
-              tooltip: 'Hapus zona',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () => _confirmDelete(
-                context,
-                subject: 'zona "${rate.zoneName}"',
-                action: () => ref
-                    .read(ownerSettingsProvider.notifier)
-                    .deleteRate(rate.id),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _toggleRate(BuildContext context, WidgetRef ref) async {
-    try {
-      await ref.read(ownerSettingsProvider.notifier).toggleRateActive(rate.id);
-      if (context.mounted) {
-        _showMessage(
-          context,
-          rate.isActive
-              ? '${rate.zoneName} dinonaktifkan.'
-              : '${rate.zoneName} diaktifkan.',
-        );
-      }
-    } catch (error) {
-      if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
-    }
   }
 }
 
@@ -552,7 +749,12 @@ class _OjekCard extends ConsumerWidget {
         );
       }
     } catch (error) {
-      if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
+      if (context.mounted) {
+        _showMessage(
+          context,
+          'Gagal menyimpan: ${friendlyErrorMessage(error)}',
+        );
+      }
     }
   }
 
@@ -567,7 +769,10 @@ class _OjekCard extends ConsumerWidget {
       }
     } catch (error) {
       if (context.mounted) {
-        _showMessage(context, 'Gagal membuka WhatsApp: ${friendlyErrorMessage(error)}');
+        _showMessage(
+          context,
+          'Gagal membuka WhatsApp: ${friendlyErrorMessage(error)}',
+        );
       }
     }
   }
@@ -665,7 +870,9 @@ Future<void> _addLocationDialog(BuildContext context, WidgetRef ref) async {
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     errorText,
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
                   ),
                 ),
             ],
@@ -702,17 +909,24 @@ Future<void> _addLocationDialog(BuildContext context, WidgetRef ref) async {
   if (confirmed != true || !context.mounted) return;
 
   try {
-    await ref.read(ownerSettingsProvider.notifier).addLocation(
+    await ref
+        .read(ownerSettingsProvider.notifier)
+        .addLocation(
           name: name.trim(),
           address: address,
           openTime: _clockOf(open),
           closeTime: _clockOf(close),
           isOpen: isOpen,
         );
-    if (context.mounted) _showMessage(context, 'Lokasi "${name.trim()}" berhasil ditambahkan.');
+    if (context.mounted) {
+      _showMessage(context, 'Lokasi "${name.trim()}" berhasil ditambahkan.');
+    }
   } catch (error) {
     if (context.mounted) {
-      _showMessage(context, 'Gagal menambah lokasi: ${friendlyErrorMessage(error)}');
+      _showMessage(
+        context,
+        'Gagal menambah lokasi: ${friendlyErrorMessage(error)}',
+      );
     }
   }
 }
@@ -821,7 +1035,9 @@ Future<void> _locationDialog(
         );
     if (context.mounted) _showMessage(context, 'Pengaturan tempat tersimpan.');
   } catch (error) {
-    if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
+    if (context.mounted) {
+      _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
+    }
   }
 }
 
@@ -854,112 +1070,6 @@ class _TimeTile extends StatelessWidget {
         if (picked != null) onChanged(picked);
       },
     );
-  }
-}
-
-Future<void> _rateDialog(
-  BuildContext context,
-  WidgetRef ref, {
-  ShippingRateSetting? existing,
-}) async {
-  var zoneName = existing?.zoneName ?? '';
-  var feeText = existing == null ? '' : existing.fee.toStringAsFixed(0);
-  var isActive = existing?.isActive ?? true;
-  var errorText = '';
-  final otherNames = ref
-      .read(ownerSettingsProvider)
-      .rates
-      .where((rate) => rate.id != existing?.id)
-      .map((rate) => rate.zoneName)
-      .toList();
-
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => StatefulBuilder(
-      builder: (dialogContext, setDialogState) => AlertDialog(
-        title: Text(
-          existing == null ? 'Tambah Zona Ongkir' : 'Edit Zona Ongkir',
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                initialValue: zoneName,
-                onChanged: (value) => zoneName = value,
-                decoration: const InputDecoration(
-                  labelText: 'Nama zona',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                initialValue: feeText,
-                onChanged: (value) => feeText = value,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Biaya ongkir (Rp)',
-                  prefixText: 'Rp ',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Aktif ditawarkan ke pelanggan'),
-                value: isActive,
-                onChanged: (value) => setDialogState(() => isActive = value),
-              ),
-              if (errorText.isNotEmpty)
-                Text(
-                  errorText,
-                  style: TextStyle(
-                    color: Theme.of(dialogContext).colorScheme.error,
-                  ),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final error = validateShippingZone(
-                zoneName: zoneName,
-                feeText: feeText,
-                otherZoneNames: otherNames,
-              );
-              if (error != null) {
-                setDialogState(() => errorText = error);
-                return;
-              }
-              Navigator.of(dialogContext).pop(true);
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  final name = zoneName.trim();
-  final fee = double.tryParse(feeText.trim());
-  if (confirmed != true || !context.mounted || fee == null) return;
-
-  try {
-    await ref
-        .read(ownerSettingsProvider.notifier)
-        .saveRate(
-          id: existing?.id,
-          zoneName: name,
-          fee: fee,
-          isActive: isActive,
-        );
-    if (context.mounted) _showMessage(context, 'Zona ongkir tersimpan.');
-  } catch (error) {
-    if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
   }
 }
 
@@ -1068,7 +1178,9 @@ Future<void> _ojekDialog(
         );
     if (context.mounted) _showMessage(context, 'Data ojek tersimpan.');
   } catch (error) {
-    if (context.mounted) _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
+    if (context.mounted) {
+      _showMessage(context, 'Gagal menyimpan: ${friendlyErrorMessage(error)}');
+    }
   }
 }
 
@@ -1106,9 +1218,7 @@ Future<void> _confirmDeleteLocation(
   if (confirmed != true || !context.mounted) return;
 
   try {
-    await ref
-        .read(ownerSettingsProvider.notifier)
-        .deleteLocation(location.id);
+    await ref.read(ownerSettingsProvider.notifier).deleteLocation(location.id);
     if (context.mounted) {
       _showMessage(context, 'Lokasi "${location.name}" dihapus dari daftar.');
     }
@@ -1149,7 +1259,9 @@ Future<void> _confirmDelete(
     await action();
     if (context.mounted) _showMessage(context, '$subject berhasil dihapus.');
   } catch (error) {
-    if (context.mounted) _showMessage(context, 'Gagal menghapus: ${friendlyErrorMessage(error)}');
+    if (context.mounted) {
+      _showMessage(context, 'Gagal menghapus: ${friendlyErrorMessage(error)}');
+    }
   }
 }
 
@@ -1228,5 +1340,3 @@ TimeOfDay _timeOfDayOf(String clock) {
 String _clockOf(TimeOfDay time) =>
     '${time.hour.toString().padLeft(2, '0')}:'
     '${time.minute.toString().padLeft(2, '0')}';
-
-

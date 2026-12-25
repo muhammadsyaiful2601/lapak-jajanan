@@ -98,7 +98,8 @@ void main() {
 
     await tester.tap(find.text('Ongkir'));
     await tester.pumpAndSettle();
-    expect(find.text('Zona & Tarif Ongkir'), findsOneWidget);
+    expect(find.text('Pengaturan Ongkir per Kilometer'), findsOneWidget);
+    expect(find.text('Mode Perhitungan Ongkir'), findsNothing);
 
     await tester.tap(find.text('Ojek'));
     await tester.pumpAndSettle();
@@ -416,7 +417,7 @@ void main() {
           .widget<TextFormField>(find.byKey(const Key('menu-price')))
           .controller!
           .text,
-      '12000',
+      '12.000',
     );
     await tester.tap(find.byKey(const Key('save-menu')));
     await tester.pumpAndSettle();

@@ -46,15 +46,6 @@ export interface Topping {
   is_available: boolean
 }
 
-export interface ShippingRate {
-  id: string
-  zone_name: string
-  fee: number
-  is_active: boolean
-  min_distance_km: number
-  max_distance_km: number | null
-}
-
 export type PaymentStatus = 'PENDING' | 'PAID' | 'EXPIRED' | 'FAILED' | 'REFUNDED'
 
 export interface OjekDriver {

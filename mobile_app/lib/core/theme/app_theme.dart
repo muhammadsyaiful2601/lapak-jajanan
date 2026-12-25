@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:lapak_jajanan/utils/app_page_transitions.dart';
 
 class AppTheme {
   const AppTheme._();
@@ -41,5 +42,6 @@ class AppTheme {
             vertical: 13,
           ),
         ),
+        pageTransitionsTheme: const FadeScalePageTransitionsTheme(),
       );
 }

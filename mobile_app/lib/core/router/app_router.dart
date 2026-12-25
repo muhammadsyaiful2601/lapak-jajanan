@@ -13,9 +13,30 @@ import 'package:lapak_jajanan/features/owner/owner_locations_page.dart';
 import 'package:lapak_jajanan/features/pos/pos_page.dart';
 import 'package:lapak_jajanan/features/shared/widgets/app_shell.dart';
 import 'package:lapak_jajanan/utils/error_message_helper.dart';
+import 'package:lapak_jajanan/utils/app_page_transitions.dart';
 import 'package:lapak_jajanan/core/auth/auth_service.dart';
 
 final authRefreshNotifier = AuthRefreshNotifier();
+
+GoRoute _fadeScaleRoute(String path, GoRouterWidgetBuilder builder) {
+  return GoRoute(
+    path: path,
+    pageBuilder: (context, state) => buildFadeScaleTransitionPage(
+      key: state.pageKey,
+      child: builder(context, state),
+    ),
+  );
+}
+
+GoRoute _softSlideRoute(String path, GoRouterWidgetBuilder builder) {
+  return GoRoute(
+    path: path,
+    pageBuilder: (context, state) => buildSoftSlideFadeTransitionPage(
+      key: state.pageKey,
+      child: builder(context, state),
+    ),
+  );
+}
 
 /// Navigator root aplikasi, dipakai dialog pembaruan saat aplikasi dibuka.
 final appNavigatorKey = GlobalKey<NavigatorState>();
@@ -35,84 +56,78 @@ final appRouter = GoRouter(
     return null;
   },
   routes: [
-    GoRoute(
-      path: '/login',
-      builder: (context, state) => const LoginPage(),
-    ),
+    _fadeScaleRoute('/login', (context, state) => const LoginPage()),
     ShellRoute(
-      builder: (context, state, child) => AppShell(child: child),
+      pageBuilder: (context, state, child) => buildFadeScaleTransitionPage(
+        key: state.pageKey,
+        child: AppShell(child: child),
+      ),
       routes: [
-        GoRoute(
-          path: '/',
-          builder: (context, state) => const AdminDashboardPage(),
+        _fadeScaleRoute('/', (context, state) => const AdminDashboardPage()),
+        _fadeScaleRoute(
+          '/admin/menu',
+          (context, state) => const CatalogPage(),
         ),
-        GoRoute(
-          path: '/admin/menu',
-          builder: (context, state) => const CatalogPage(),
+        _softSlideRoute(
+          '/admin/categories',
+          (context, state) => const CategoriesPage(),
         ),
-        GoRoute(
-          path: '/admin/categories',
-          builder: (context, state) => const CategoriesPage(),
+        _softSlideRoute(
+          '/admin/toppings',
+          (context, state) => const ToppingsPage(),
         ),
-        GoRoute(
-          path: '/admin/toppings',
-          builder: (context, state) => const ToppingsPage(),
+        _fadeScaleRoute(
+          '/admin/orders',
+          (context, state) => const OrdersPage(),
         ),
-        GoRoute(
-          path: '/admin/orders',
-          builder: (context, state) => const OrdersPage(),
+        _softSlideRoute(
+          '/admin/transactions',
+          (context, state) => const TransactionHistoryPage(),
         ),
-        GoRoute(
-          path: '/admin/transactions',
-          builder: (context, state) => const TransactionHistoryPage(),
+        _softSlideRoute(
+          '/admin/pos-history',
+          (context, state) => const PosHistoryPage(),
         ),
-        GoRoute(
-          path: '/admin/pos-history',
-          builder: (context, state) => const PosHistoryPage(),
+        _softSlideRoute(
+          '/admin/locations',
+          (context, state) => const LocationsPage(),
         ),
-        GoRoute(
-          path: '/admin/locations',
-          builder: (context, state) => const LocationsPage(),
+        _fadeScaleRoute('/pos', (context, state) => const PosPage()),
+        _fadeScaleRoute(
+          '/owner',
+          (context, state) => const OwnerDashboardPage(),
         ),
-        GoRoute(
-          path: '/pos',
-          builder: (context, state) => const PosPage(),
+        _softSlideRoute(
+          '/owner/sales',
+          (context, state) => const OwnerDashboardPage(),
         ),
-        GoRoute(
-          path: '/owner',
-          builder: (context, state) => const OwnerDashboardPage(),
+        _softSlideRoute(
+          '/owner/transactions',
+          (context, state) => const OwnerDashboardPage(),
         ),
-        GoRoute(
-          path: '/owner/sales',
-          builder: (context, state) => const OwnerDashboardPage(),
+        _softSlideRoute(
+          '/owner/payment-methods',
+          (context, state) => const OwnerDashboardPage(),
         ),
-        GoRoute(
-          path: '/owner/transactions',
-          builder: (context, state) => const OwnerDashboardPage(),
+        _softSlideRoute(
+          '/owner/order-types',
+          (context, state) => const OwnerDashboardPage(),
         ),
-        GoRoute(
-          path: '/owner/payment-methods',
-          builder: (context, state) => const OwnerDashboardPage(),
+        _softSlideRoute(
+          '/owner/monitoring',
+          (context, state) => const OwnerDashboardPage(),
         ),
-        GoRoute(
-          path: '/owner/order-types',
-          builder: (context, state) => const OwnerDashboardPage(),
+        _softSlideRoute(
+          '/owner/analytics',
+          (context, state) => const OwnerDashboardPage(),
         ),
-        GoRoute(
-          path: '/owner/monitoring',
-          builder: (context, state) => const OwnerDashboardPage(),
+        _softSlideRoute(
+          '/owner/settings',
+          (context, state) => const OwnerLocationsPage(),
         ),
-        GoRoute(
-          path: '/owner/analytics',
-          builder: (context, state) => const OwnerDashboardPage(),
-        ),
-        GoRoute(
-          path: '/owner/settings',
-          builder: (context, state) => const OwnerLocationsPage(),
-        ),
-        GoRoute(
-          path: '/owner/settings/locations',
-          builder: (context, state) => const OwnerLocationsPage(),
+        _softSlideRoute(
+          '/owner/settings/locations',
+          (context, state) => const OwnerLocationsPage(),
         ),
       ],
     ),

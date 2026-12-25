@@ -2,7 +2,7 @@ import 'package:lapak_jajanan/core/logic/operational_logic.dart';
 
 // ============================================================================
 // Lapak Jajanan — Model modul M2: Admin Lokasi & Ojek
-// Mencerminkan tabel `locations`, `shipping_rates`, dan `ojek_drivers`
+// Mencerminkan tabel `locations`, `store_settings`, dan `ojek_drivers`
 // (FR-A16, FR-A17). `fromMap` menormalkan hasil PostgREST Supabase.
 // ============================================================================
 
@@ -67,15 +67,15 @@ class LocationSettings {
       : null;
 
   Map<String, dynamic> toMap() => <String, dynamic>{
-        'name': name,
-        'address': address,
-        'latitude': latitude,
-        'longitude': longitude,
-        'open_time': openTime,
-        'close_time': closeTime,
-        'is_open': isOpen,
-        if (isDeleted) 'is_deleted': true,
-      };
+    'name': name,
+    'address': address,
+    'latitude': latitude,
+    'longitude': longitude,
+    'open_time': openTime,
+    'close_time': closeTime,
+    'is_open': isOpen,
+    if (isDeleted) 'is_deleted': true,
+  };
 
   LocationSettings copyWith({
     String? name,
@@ -104,57 +104,17 @@ class LocationSettings {
 
   /// Status buka/tutup hasil hitung jam operasional pada waktu [now].
   LocationOpenState openStateAt(DateTime now) => computeLocationOpenState(
-        isEnabled: isOpen,
-        openClock: openTime,
-        closeClock: closeTime,
-        now: now,
-    );
+    isEnabled: isOpen,
+    openClock: openTime,
+    closeClock: closeTime,
+    now: now,
+  );
 }
 
 /// Normalisasi nilai TIME Postgres (`09:00:00`) menjadi `HH:mm`.
 String? _clockOrNull(Object? value) {
   final minutes = parseClockToMinutes(value?.toString() ?? '');
   return minutes == null ? null : formatMinutesToClock(minutes);
-}
-
-/// Model baris tabel `shipping_rates` — tarif ongkir per zona (FR-A17).
-class ShippingRateSetting {
-  const ShippingRateSetting({
-    required this.id,
-    required this.zoneName,
-    required this.fee,
-    required this.isActive,
-  });
-
-  factory ShippingRateSetting.fromMap(Map<String, dynamic> map) {
-    return ShippingRateSetting(
-      id: map['id'] as String,
-      zoneName: map['zone_name'] as String? ?? '',
-      fee: (map['fee'] as num?)?.toDouble() ?? 0,
-      isActive: map['is_active'] as bool? ?? true,
-    );
-  }
-
-  final String id;
-  final String zoneName;
-  final double fee;
-
-  /// Zona aktif ditawarkan ke pelanggan di halaman checkout web
-  /// (web hanya membaca `is_active = true`).
-  final bool isActive;
-
-  Map<String, dynamic> toMap() => <String, dynamic>{
-        'zone_name': zoneName,
-        'fee': fee,
-        'is_active': isActive,
-      };
-
-  ShippingRateSetting copyWith({bool? isActive}) => ShippingRateSetting(
-        id: id,
-        zoneName: zoneName,
-        fee: fee,
-        isActive: isActive ?? this.isActive,
-      );
 }
 
 /// Model baris tabel `ojek_drivers` — ojek langganan (FR-A17).
@@ -193,21 +153,21 @@ class OjekDriverSetting {
   final bool isBusy;
 
   Map<String, dynamic> toMap() => <String, dynamic>{
-        'name': name,
-        'whatsapp_number': whatsappNumber,
-        'vehicle_plate': vehiclePlate,
-        'is_online': isOnline,
-        'is_busy': isBusy,
-      };
+    'name': name,
+    'whatsapp_number': whatsappNumber,
+    'vehicle_plate': vehiclePlate,
+    'is_online': isOnline,
+    'is_busy': isBusy,
+  };
 
   OjekDriverSetting copyWith({bool? isOnline}) => OjekDriverSetting(
-        id: id,
-        name: name,
-        whatsappNumber: whatsappNumber,
-        vehiclePlate: vehiclePlate,
-        isOnline: isOnline ?? this.isOnline,
-        isBusy: isBusy,
-      );
+    id: id,
+    name: name,
+    whatsappNumber: whatsappNumber,
+    vehiclePlate: vehiclePlate,
+    isOnline: isOnline ?? this.isOnline,
+    isBusy: isBusy,
+  );
 
   /// Ketersediaan untuk penugasan: Offline / Siap antar / Sibuk.
   OjekAvailability get availability =>
@@ -215,4 +175,58 @@ class OjekDriverSetting {
 
   /// Tautan chat WhatsApp langsung ke ojek langganan.
   Uri get waLink => Uri.parse('https://wa.me/$whatsappNumber');
+}
+
+/// Pengaturan ongkir per kilometer dari tabel `store_settings` (singleton id=1).
+/// Koordinat titik lapak diambil dari tabel `locations` (lokasi aktif), bukan dari sini.
+class DeliverySettings {
+  const DeliverySettings({
+    required this.baseFee,
+    required this.feePerKm,
+    required this.distanceMultiplier,
+    required this.maxKm,
+  });
+
+  /// Tarif 1 km pertama / minimum (Rp).
+  final int baseFee;
+
+  /// Tarif tiap km berikutnya (Rp/km).
+  final int feePerKm;
+
+  /// Faktor koreksi rute jalan dari Haversine.
+  final double distanceMultiplier;
+
+  /// Batas radius pengantaran maksimum (km).
+  final double maxKm;
+
+  factory DeliverySettings.fromMap(Map<String, dynamic> map) {
+    return DeliverySettings(
+      baseFee: (map['delivery_base_fee'] as num?)?.toInt() ?? 2000,
+      feePerKm: (map['delivery_fee_per_km'] as num?)?.toInt() ?? 2000,
+      distanceMultiplier:
+          (map['delivery_distance_multiplier'] as num?)?.toDouble() ?? 1.00,
+      maxKm: (map['delivery_max_km'] as num?)?.toDouble() ?? 10.00,
+    );
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+    'delivery_base_fee': baseFee,
+    'delivery_fee_per_km': feePerKm,
+    'delivery_distance_multiplier': distanceMultiplier,
+    'delivery_max_km': maxKm,
+  };
+
+  DeliverySettings copyWith({
+    int? baseFee,
+    int? feePerKm,
+    double? distanceMultiplier,
+    double? maxKm,
+  }) {
+    return DeliverySettings(
+      baseFee: baseFee ?? this.baseFee,
+      feePerKm: feePerKm ?? this.feePerKm,
+      distanceMultiplier: distanceMultiplier ?? this.distanceMultiplier,
+      maxKm: maxKm ?? this.maxKm,
+    );
+  }
 }

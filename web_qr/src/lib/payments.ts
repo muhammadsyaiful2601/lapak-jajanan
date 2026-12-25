@@ -35,7 +35,6 @@ export interface CreateOnlineOrderInput {
   delivery_address: string | null
   delivery_lat: number | null
   delivery_lng: number | null
-  shipping_rate_id: string | null
   items: QrisItemInput[]
 }
 

@@ -1,5 +1,3 @@
-import type { ShippingRate } from '../types'
-
 export interface Coordinates {
   latitude: number
   longitude: number
@@ -27,30 +25,178 @@ export function formatDistanceKm(distanceKm: number): string {
   return `${distanceKm.toFixed(1).replace('.', ',')} km`
 }
 
-/**
- * Cari tarif ongkir yang cocok dengan jarak.
- * Zona cocok bila min_distance_km <= jarak < max_distance_km.
- * max_distance_km null berarti zona terbatas atas (open-ended).
- */
-export function findShippingRateForDistance(
-  rates: readonly ShippingRate[],
-  distanceKm: number,
-): ShippingRate | null {
-  const activeRates = rates.filter((rate) => rate.is_active)
-
-  const match = activeRates.find(
-    (rate) =>
-      distanceKm >= rate.min_distance_km &&
-      (rate.max_distance_km === null || distanceKm < rate.max_distance_km),
-  )
-
-  return match ?? null
+/** Pengaturan ongkir per kilometer dari store_settings. */
+export interface DeliverySettings {
+  baseFee: number
+  feePerKm: number
+  distanceMultiplier: number
+  maxKm: number
 }
 
-/** Cek apakah jarak masih tercakup oleh minimal satu zona aktif. */
-export function isDistanceCovered(
-  rates: readonly ShippingRate[],
+export interface RouteResponse {
+  /** Jarak tempuh jalan dalam km (route.distance / 1000). */
+  distanceKm: number
+  /** Koordinat rute GeoJSON sebagai [lat, lng]. */
+  coordinates: [number, number][]
+}
+
+export interface RouteResult extends RouteResponse {
+  source: 'osrm'
+}
+
+interface FetchRouteOptions {
+  /** Batas waktu request (ms). */
+  timeoutMs?: number
+}
+
+/** Batasi waktu fetch agar UI tidak menggantung saat OSRM lambat/offline. */
+async function fetchJsonWithTimeout<T>(
+  url: string,
+  timeoutMs: number,
+): Promise<T> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    })
+    if (!response.ok) {
+      throw new Error(`OSRM responded with ${response.status}`)
+    }
+    return (await response.json()) as T
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Ambil rute jalan via OSRM public API (tanpa API key).
+ * Mengembalikan null bila request gagal/timeout agar pemanggil bisa fallback.
+ */
+export async function fetchOsrmRoute(
+  storeLat: number,
+  storeLng: number,
+  customerLat: number,
+  customerLng: number,
+  options: FetchRouteOptions = {},
+): Promise<RouteResult | null> {
+  const timeoutMs = options.timeoutMs ?? 5000
+  const url = `https://router.project-osrm.org/route/v1/driving/${storeLng},${storeLat};${customerLng},${customerLat}?overview=full&geometries=geojson`
+
+  try {
+    const data = (await fetchJsonWithTimeout(url, timeoutMs)) as {
+      code?: string
+      routes?: Array<{
+        distance: number
+        geometry?: { coordinates?: Array<[number, number]> }
+      }>
+    }
+
+    const route = data?.routes?.[0]
+    const geometry = route?.geometry?.coordinates
+    if (!route || !geometry || geometry.length < 2) {
+      return null
+    }
+
+    // GeoJSON adalah [lng, lat], Leaflet/Leaflet marker mengharapkan [lat, lng].
+    const coordinates: [number, number][] = geometry.map(
+      ([lng, lat]) => [lat, lng],
+    )
+
+    return {
+      distanceKm: route.distance / 1000,
+      coordinates,
+      source: 'osrm',
+    }
+  } catch {
+    return null
+  }
+}
+
+/** Hasil perhitungan ongkir per kilometer. */
+export interface DeliveryCalcResult {
+  distanceKm: number
+  shippingFee: number
+  isWithinMaxKm: boolean
+  error: string | null
+}
+
+/** Hitung ongkir dari jarak jalan eksplisit (km), tanpa faktor koreksi. */
+export function calculateShippingFeeFromDistance(
+  settings: DeliverySettings,
   distanceKm: number,
-): boolean {
-  return findShippingRateForDistance(rates, distanceKm) !== null
+): DeliveryCalcResult {
+  const effectiveKm = distanceKm
+
+  if (effectiveKm > settings.maxKm) {
+    return {
+      distanceKm: effectiveKm,
+      shippingFee: 0,
+      isWithinMaxKm: false,
+      error: `Jarak ${effectiveKm.toFixed(1)} km melebihi batas pengantaran ${settings.maxKm.toFixed(1)} km.`,
+    }
+  }
+
+  let shippingFee: number
+  if (effectiveKm <= 1.0) {
+    shippingFee = settings.baseFee
+  } else {
+    shippingFee =
+      settings.baseFee + (Math.ceil(effectiveKm) - 1) * settings.feePerKm
+  }
+
+  return {
+    distanceKm: effectiveKm,
+    shippingFee,
+    isWithinMaxKm: true,
+    error: null,
+  }
+}
+
+/** Hitung ongkir berdasarkan jarak (per km) dengan pembulatan ke atas (ceil).
+ * `storeLat`/`storeLng` adalah koordinat titik lapak dari tabel lokasi aktif. */
+export function calculateShippingFeePerKm({
+  settings,
+  storeLat,
+  storeLng,
+  customerLat,
+  customerLng,
+}: {
+  settings: DeliverySettings
+  storeLat: number
+  storeLng: number
+  customerLat: number
+  customerLng: number
+}): DeliveryCalcResult {
+  const rawDistance = haversineDistanceKm(
+    { latitude: storeLat, longitude: storeLng },
+    { latitude: customerLat, longitude: customerLng },
+  )
+
+  const distanceKm = rawDistance * settings.distanceMultiplier
+
+  if (distanceKm > settings.maxKm) {
+    return {
+      distanceKm,
+      shippingFee: 0,
+      isWithinMaxKm: false,
+      error: `Jarak ${distanceKm.toFixed(1)} km melebihi batas pengantaran ${settings.maxKm.toFixed(1)} km.`,
+    }
+  }
+
+  let shippingFee: number
+  if (distanceKm <= 1.0) {
+    shippingFee = settings.baseFee
+  } else {
+    shippingFee =
+      settings.baseFee + (Math.ceil(distanceKm) - 1) * settings.feePerKm
+  }
+
+  return {
+    distanceKm,
+    shippingFee,
+    isWithinMaxKm: true,
+    error: null,
+  }
 }

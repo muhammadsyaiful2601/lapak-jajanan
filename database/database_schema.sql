@@ -1,70 +1,37 @@
 -- ============================================================================
--- Lapak Jajanan — Skema Database Supabase (ALL-IN-ONE / RESET PENUH)
+-- Lapak Jajanan — Skema Database Supabase (BASELINE TUNGGAL / IDEMPOTEN)
 -- ============================================================================
--- Script tunggal ini menggabungkan database_schema.sql + seluruh migrasi di
--- database/migrations/ dan supabase/migrations/.
---
--- PERINGATAN:
---   Script ini MELAKUKAN RESET: menghapus semua tabel aplikasi di schema public
---   beserta datanya, lalu membuat ulang seluruh skema dari nol.
---   Jangan jalankan di database yang datanya ingin dipertahankan.
+-- File tunggal ini adalah sumber kebenaran skema proyek. Isinya menggabungkan
+-- semua perubahan dari database/migrations/ dan supabase/migrations/ pada
+-- kondisi final (tanpa definisi yang saling menimpa).
 --
 -- Cakupan:
---   - 12 tabel: locations, categories, menus, menu_toppings, shipping_rates,
---     ojek_drivers, orders, order_items, app_versions, store_settings,
---     rate_limits, payment_audit_logs.
+--   - 11 tabel: locations, categories, menus, menu_toppings, ojek_drivers,
+--     orders, order_items, app_versions, store_settings, rate_limits,
+--     payment_audit_logs.
 --   - Index, trigger, fungsi database, RLS, grants, Realtime, pg_cron.
 --   - Storage bucket & policy: menu-images dan notification-sounds.
 --   - Fungsi: generate_location_slug, next_ticket_code, check_rate_limit,
 --     create_online_order, expire_pending_qris_orders.
 --
--- Tidak termasuk data contoh/akun development. Jalankan database/seed_dev.sql
--- secara terpisah HANYA untuk development/UAT setelah script ini berhasil.
--- ============================================================================
+-- Aman dijalankan di database baru dari nol ATAHU diulang (idempotent):
+--   - Tabel/index memakai IF NOT EXISTS, fungsi CREATE OR REPLACE.
+--   - Policy/menu bucket memakai DROP IF EXISTS + CREATE, bucket ON CONFLICT.
+--   - Tidak menghapus data aplikasi. Tabel legacy `shipping_rates` (mode
+--     ongkir zona, sudah tidak dipakai) hanya dibersihkan bila ada.
+--
+-- Perubahan struktur ke depan: buat file migrasi BARU di
+-- supabase/migrations/ (jangan edit baseline ini untuk perubahan baru).
+-- File seed data (seed_dev.sql) dijalankan terpisah hanya untuk development/UAT.
 
 -- ============================================================================
--- 0. RESET / DROP SEMUA OBJEK APLIKASI LAMA
+-- BASELINE IDEMPOTEN — aman dijalankan di database baru dari nol atau diulang.
+-- (Tidak menghapus data aplikasi. Kolom/objek lama yang tidak lagi dipakai,
+--  seperti `shipping_rates`, disiapkan untuk dibersihkan secara sadar.)
 -- ============================================================================
 
--- Hentikan jadwal cron lama bila pg_cron sudah aktif, agar tidak memanggil
--- fungsi yang sedang dihapus/dibuat ulang.
-DO $$
-DECLARE
-  v_job_id BIGINT;
-BEGIN
-  IF to_regclass('cron.job') IS NOT NULL THEN
-    FOR v_job_id IN
-      SELECT jobid
-      FROM cron.job
-      WHERE jobname = 'expire-pending-qris-orders'
-    LOOP
-      PERFORM cron.unschedule(v_job_id);
-    END LOOP;
-  END IF;
-END
-$$;
-
-DROP FUNCTION IF EXISTS public.next_ticket_code() CASCADE;
-DROP FUNCTION IF EXISTS public.generate_location_slug() CASCADE;
-DROP FUNCTION IF EXISTS public.set_updated_at() CASCADE;
-DROP FUNCTION IF EXISTS public.check_rate_limit(TEXT, INT, INT) CASCADE;
-DROP FUNCTION IF EXISTS public.create_online_order(JSONB) CASCADE;
-DROP FUNCTION IF EXISTS public.expire_pending_qris_orders() CASCADE;
-
-DROP TABLE IF EXISTS public.payment_audit_logs CASCADE;
-DROP TABLE IF EXISTS public.rate_limits CASCADE;
-DROP TABLE IF EXISTS public.store_settings CASCADE;
-DROP TABLE IF EXISTS public.order_items CASCADE;
-DROP TABLE IF EXISTS public.orders CASCADE;
-DROP TABLE IF EXISTS public.app_versions CASCADE;
-DROP TABLE IF EXISTS public.menu_toppings CASCADE;
-DROP TABLE IF EXISTS public.menus CASCADE;
-DROP TABLE IF EXISTS public.categories CASCADE;
+-- Bersihkan tabel lama yang sudah tidak dipakai (mode ongkir per_km final).
 DROP TABLE IF EXISTS public.shipping_rates CASCADE;
-DROP TABLE IF EXISTS public.ojek_drivers CASCADE;
-DROP TABLE IF EXISTS public.locations CASCADE;
-
-DROP SEQUENCE IF EXISTS public.ticket_code_seq CASCADE;
 
 -- ============================================================================
 -- 1. EXTENSION
@@ -76,7 +43,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 -- ============================================================================
 
 -- 2.1 Lokasi Operasional
-CREATE TABLE public.locations (
+CREATE TABLE IF NOT EXISTS public.locations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   slug VARCHAR(80) NOT NULL,
   name VARCHAR(100) NOT NULL,
@@ -91,14 +58,14 @@ CREATE TABLE public.locations (
 );
 
 -- 2.2 Kategori Menu
-CREATE TABLE public.categories (
+CREATE TABLE IF NOT EXISTS public.categories (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR(100) NOT NULL,
   sort_order INT DEFAULT 0
 );
 
 -- 2.3 Katalog Menu
-CREATE TABLE public.menus (
+CREATE TABLE IF NOT EXISTS public.menus (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   category_id UUID REFERENCES public.categories(id) ON DELETE SET NULL,
   name VARCHAR(150) NOT NULL,
@@ -110,7 +77,7 @@ CREATE TABLE public.menus (
 );
 
 -- 2.4 Variasi & Topping Menu
-CREATE TABLE public.menu_toppings (
+CREATE TABLE IF NOT EXISTS public.menu_toppings (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   menu_id UUID REFERENCES public.menus(id) ON DELETE CASCADE,
   topping_name VARCHAR(100) NOT NULL,
@@ -118,18 +85,8 @@ CREATE TABLE public.menu_toppings (
   is_available BOOLEAN DEFAULT TRUE
 );
 
--- 2.5 Pengaturan Tarif Ongkir
-CREATE TABLE public.shipping_rates (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  zone_name VARCHAR(100) NOT NULL,
-  fee NUMERIC(12, 2) NOT NULL CHECK (fee >= 0),
-  min_distance_km DOUBLE PRECISION NOT NULL DEFAULT 0,
-  max_distance_km DOUBLE PRECISION,
-  is_active BOOLEAN DEFAULT TRUE
-);
-
--- 2.6 Master Ojek Langganan
-CREATE TABLE public.ojek_drivers (
+-- 2.5 Master Ojek Langganan
+CREATE TABLE IF NOT EXISTS public.ojek_drivers (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR(100) NOT NULL,
   whatsapp_number VARCHAR(25) NOT NULL,
@@ -139,8 +96,8 @@ CREATE TABLE public.ojek_drivers (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 2.7 Pesanan & Transaksi
-CREATE TABLE public.orders (
+-- 2.6 Pesanan & Transaksi
+CREATE TABLE IF NOT EXISTS public.orders (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   ticket_code VARCHAR(20) UNIQUE NOT NULL,
   location_id UUID REFERENCES public.locations(id),
@@ -188,8 +145,8 @@ CREATE TABLE public.orders (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 2.8 Detail Item Pesanan & Topping
-CREATE TABLE public.order_items (
+-- 2.7 Detail Item Pesanan & Topping
+CREATE TABLE IF NOT EXISTS public.order_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id UUID REFERENCES public.orders(id) ON DELETE CASCADE,
   menu_id UUID REFERENCES public.menus(id),
@@ -201,8 +158,8 @@ CREATE TABLE public.order_items (
   item_note TEXT
 );
 
--- 2.9 Versi Aplikasi (jalur update Supabase opsional)
-CREATE TABLE public.app_versions (
+-- 2.8 Versi Aplikasi (jalur update Supabase opsional)
+CREATE TABLE IF NOT EXISTS public.app_versions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   platform TEXT NOT NULL DEFAULT 'android'
     CHECK (platform IN ('android', 'ios')),
@@ -217,26 +174,30 @@ CREATE TABLE public.app_versions (
     UNIQUE (platform, version_code)
 );
 
--- 2.10 Pengaturan Toko (suara notifikasi pesanan)
-CREATE TABLE public.store_settings (
+-- 2.9 Pengaturan Toko (notifikasi pesanan & ongkir per kilometer)
+CREATE TABLE IF NOT EXISTS public.store_settings (
   id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   order_sound_url TEXT,
-  order_sound_enabled BOOLEAN NOT NULL DEFAULT TRUE
+  order_sound_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  delivery_base_fee INTEGER NOT NULL DEFAULT 2000,
+  delivery_fee_per_km INTEGER NOT NULL DEFAULT 2000,
+  delivery_distance_multiplier NUMERIC(3, 2) NOT NULL DEFAULT 1.00,
+  delivery_max_km NUMERIC(5, 2) NOT NULL DEFAULT 10.00
 );
 
 INSERT INTO public.store_settings (id)
 VALUES (1)
 ON CONFLICT (id) DO NOTHING;
 
--- 2.11 Rate Limit (dipakai Edge Function)
-CREATE TABLE public.rate_limits (
+-- 2.10 Rate Limit (dipakai Edge Function)
+CREATE TABLE IF NOT EXISTS public.rate_limits (
   key TEXT PRIMARY KEY,
   window_start TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   count INT NOT NULL DEFAULT 1
 );
 
--- 2.12 Audit Log Pembayaran
-CREATE TABLE public.payment_audit_logs (
+-- 2.11 Audit Log Pembayaran
+CREATE TABLE IF NOT EXISTS public.payment_audit_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id UUID REFERENCES public.orders(id) ON DELETE CASCADE,
   ticket_code VARCHAR(20) NOT NULL,
@@ -256,6 +217,14 @@ COMMENT ON COLUMN public.locations.longitude IS
   'Koordinat bujur lokasi gerai (diatur admin via map picker).';
 COMMENT ON COLUMN public.locations.is_deleted IS
   'Soft delete lokasi operasional. TRUE = lokasi dihapus dan tidak ditampilkan di aplikasi/checkout.';
+COMMENT ON COLUMN public.store_settings.delivery_base_fee IS
+  'Tarif 1 km pertama / minimum pengantaran (Rp).';
+COMMENT ON COLUMN public.store_settings.delivery_fee_per_km IS
+  'Tarif ongkir tiap kilometer berikutnya (Rp/km).';
+COMMENT ON COLUMN public.store_settings.delivery_distance_multiplier IS
+  'Faktor koreksi rute jalan dari Haversine (default 1.00).';
+COMMENT ON COLUMN public.store_settings.delivery_max_km IS
+  'Batas radius pengantaran maksimum (km).';
 COMMENT ON COLUMN public.orders.tracking_token IS
   'Token rahasia acak (>=128-bit) untuk URL pelacakan /track/:trackingToken.';
 COMMENT ON COLUMN public.orders.payment_gateway IS
@@ -272,34 +241,34 @@ COMMENT ON COLUMN public.orders.qr_url IS
 -- ============================================================================
 -- 3. INDEX
 -- ============================================================================
-CREATE UNIQUE INDEX idx_locations_slug_unique
+CREATE UNIQUE INDEX IF NOT EXISTS idx_locations_slug_unique
   ON public.locations(slug);
 
-CREATE INDEX idx_menus_category ON public.menus(category_id);
-CREATE INDEX idx_toppings_menu ON public.menu_toppings(menu_id);
-CREATE INDEX idx_order_items_order ON public.order_items(order_id);
+CREATE INDEX IF NOT EXISTS idx_menus_category ON public.menus(category_id);
+CREATE INDEX IF NOT EXISTS idx_toppings_menu ON public.menu_toppings(menu_id);
+CREATE INDEX IF NOT EXISTS idx_order_items_order ON public.order_items(order_id);
 
-CREATE INDEX idx_orders_status ON public.orders(order_status);
-CREATE INDEX idx_orders_created_at ON public.orders(created_at DESC);
-CREATE INDEX idx_orders_whatsapp ON public.orders(customer_whatsapp);
-CREATE INDEX idx_orders_location ON public.orders(location_id);
-CREATE INDEX idx_orders_ojek ON public.orders(ojek_id);
-CREATE UNIQUE INDEX idx_orders_gateway_order_id
+CREATE INDEX IF NOT EXISTS idx_orders_status ON public.orders(order_status);
+CREATE INDEX IF NOT EXISTS idx_orders_created_at ON public.orders(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_whatsapp ON public.orders(customer_whatsapp);
+CREATE INDEX IF NOT EXISTS idx_orders_location ON public.orders(location_id);
+CREATE INDEX IF NOT EXISTS idx_orders_ojek ON public.orders(ojek_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_gateway_order_id
   ON public.orders(gateway_order_id)
   WHERE gateway_order_id IS NOT NULL;
-CREATE UNIQUE INDEX idx_orders_tracking_token_unique
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_tracking_token_unique
   ON public.orders(tracking_token);
-CREATE INDEX idx_orders_payment_status ON public.orders(payment_status);
+CREATE INDEX IF NOT EXISTS idx_orders_payment_status ON public.orders(payment_status);
 
 -- Index parsial untuk job kedaluwarsa QRIS.
-CREATE INDEX idx_orders_qris_pending_expiry
+CREATE INDEX IF NOT EXISTS idx_orders_qris_pending_expiry
   ON public.orders(payment_expires_at)
   WHERE payment_method = 'QRIS' AND payment_status = 'PENDING';
 
-CREATE INDEX idx_payment_audit_logs_order
+CREATE INDEX IF NOT EXISTS idx_payment_audit_logs_order
   ON public.payment_audit_logs(order_id, created_at DESC);
 
-CREATE INDEX idx_app_versions_latest
+CREATE INDEX IF NOT EXISTS idx_app_versions_latest
   ON public.app_versions(platform, version_code DESC)
   WHERE is_active = TRUE;
 
@@ -615,7 +584,6 @@ ALTER TABLE public.locations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.menus ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.menu_toppings ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.shipping_rates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ojek_drivers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.order_items ENABLE ROW LEVEL SECURITY;
@@ -633,7 +601,6 @@ REVOKE ALL ON TABLE
   public.categories,
   public.menus,
   public.menu_toppings,
-  public.shipping_rates,
   public.app_versions
 FROM anon, authenticated;
 
@@ -642,7 +609,6 @@ GRANT SELECT ON TABLE
   public.categories,
   public.menus,
   public.menu_toppings,
-  public.shipping_rates,
   public.app_versions
 TO anon;
 
@@ -651,7 +617,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   public.categories,
   public.menus,
   public.menu_toppings,
-  public.shipping_rates,
   public.app_versions
 TO authenticated, service_role;
 
@@ -668,8 +633,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   public.order_items
 TO authenticated, service_role;
 
--- store_settings: baca/tulis khusus staf (admin/owner) via RLS.
+-- store_settings: baca publik untuk checkout, tulis khusus staf (admin/owner) via RLS.
 REVOKE ALL ON TABLE public.store_settings FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.store_settings TO anon;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.store_settings
   TO authenticated, service_role;
 
@@ -684,7 +650,11 @@ GRANT ALL ON TABLE public.rate_limits, public.payment_audit_logs
 -- ---------------------------------------------------------------------------
 CREATE POLICY "public_read_locations"
   ON public.locations FOR SELECT TO anon, authenticated
-  USING (is_deleted = FALSE);
+  USING (
+    is_deleted = FALSE
+    AND latitude IS NOT NULL
+    AND longitude IS NOT NULL
+  );
 CREATE POLICY "admin_manage_locations"
   ON public.locations FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
@@ -728,22 +698,7 @@ CREATE POLICY "admin_manage_toppings"
   WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
 
 -- ---------------------------------------------------------------------------
--- 5.5 shipping_rates
--- ---------------------------------------------------------------------------
-CREATE POLICY "public_read_active_shipping_rates"
-  ON public.shipping_rates FOR SELECT TO anon, authenticated
-  USING (is_active = TRUE);
-CREATE POLICY "admin_manage_shipping_rates"
-  ON public.shipping_rates FOR ALL TO authenticated
-  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
-  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
-CREATE POLICY "owner_manage_shipping_rates"
-  ON public.shipping_rates FOR ALL TO authenticated
-  USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner')
-  WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
-
--- ---------------------------------------------------------------------------
--- 5.6 ojek_drivers (tidak dibuka ke publik)
+-- 5.5 ojek_drivers (tidak dibuka ke publik)
 -- ---------------------------------------------------------------------------
 CREATE POLICY "admin_manage_ojek"
   ON public.ojek_drivers FOR ALL TO authenticated
@@ -753,9 +708,15 @@ CREATE POLICY "owner_manage_ojek"
   ON public.ojek_drivers FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner')
   WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
+CREATE POLICY "staff_read_ojek"
+  ON public.ojek_drivers FOR SELECT TO authenticated
+  USING (
+    (SELECT auth.jwt() -> 'app_metadata' ->> 'role')
+      IN ('admin', 'kasir', 'owner')
+  );
 
 -- ---------------------------------------------------------------------------
--- 5.7 orders (admin, kasir, owner)
+-- 5.6 orders (admin, kasir, owner)
 -- ---------------------------------------------------------------------------
 CREATE POLICY "admin_manage_orders"
   ON public.orders FOR ALL TO authenticated
@@ -782,7 +743,7 @@ CREATE POLICY "owner_read_orders"
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
 
 -- ---------------------------------------------------------------------------
--- 5.8 order_items
+-- 5.7 order_items
 -- ---------------------------------------------------------------------------
 CREATE POLICY "admin_manage_order_items"
   ON public.order_items FOR ALL TO authenticated
@@ -793,7 +754,7 @@ CREATE POLICY "owner_read_order_items"
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
 
 -- ---------------------------------------------------------------------------
--- 5.9 app_versions
+-- 5.8 app_versions
 -- ---------------------------------------------------------------------------
 CREATE POLICY "public_read_active_app_versions"
   ON public.app_versions FOR SELECT TO anon, authenticated
@@ -804,8 +765,11 @@ CREATE POLICY "admin_manage_app_versions"
   WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
 
 -- ---------------------------------------------------------------------------
--- 5.10 store_settings (admin & owner)
+-- 5.9 store_settings (baca publik untuk checkout; tulis admin & owner)
 -- ---------------------------------------------------------------------------
+CREATE POLICY "public_read_store_settings"
+  ON public.store_settings FOR SELECT TO anon, authenticated
+  USING (true);
 CREATE POLICY "staff_read_store_settings"
   ON public.store_settings FOR SELECT TO authenticated
   USING (
@@ -947,9 +911,9 @@ BEGIN
     'menus',
     'menu_toppings',
     'categories',
-    'shipping_rates',
     'locations',
-    'ojek_drivers'
+    'ojek_drivers',
+    'store_settings'
   ]
   LOOP
     IF NOT EXISTS (

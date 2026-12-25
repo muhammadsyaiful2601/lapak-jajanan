@@ -10,22 +10,22 @@ import 'package:lapak_jajanan/utils/error_message_helper.dart';
 // Mode dua jalur, konsisten dengan web_qr:
 // * Tanpa kredensial Supabase → mode lokal; perubahan tidak dikirim ke server.
 // * Dengan `.env` atau `--dart-define` → memuat data asli dan menyimpan setiap
-//   perubahan ke tabel `locations`, `shipping_rates`, `ojek_drivers`.
+//   perubahan ke tabel `locations`, `store_settings`, `ojek_drivers`.
 // ============================================================================
 
 /// State halaman Lokasi & Pengantaran.
 class AdminSettingsState {
   const AdminSettingsState({
     this.locations = const [],
-    this.rates = const [],
     this.drivers = const [],
+    this.deliverySettings,
     this.isLoading = false,
     this.loadError,
   });
 
   final List<LocationSettings> locations;
-  final List<ShippingRateSetting> rates;
   final List<OjekDriverSetting> drivers;
+  final DeliverySettings? deliverySettings;
   final bool isLoading;
 
   /// Pesan gagal muat dari Supabase; data pratinjau tetap ditampilkan.
@@ -33,16 +33,19 @@ class AdminSettingsState {
 
   AdminSettingsState copyWith({
     List<LocationSettings>? locations,
-    List<ShippingRateSetting>? rates,
     List<OjekDriverSetting>? drivers,
+    DeliverySettings? deliverySettings,
     bool? isLoading,
     String? loadError,
     bool clearLoadError = false,
+    bool clearDeliverySettings = false,
   }) {
     return AdminSettingsState(
       locations: locations ?? this.locations,
-      rates: rates ?? this.rates,
       drivers: drivers ?? this.drivers,
+      deliverySettings: clearDeliverySettings
+          ? null
+          : deliverySettings ?? this.deliverySettings,
       isLoading: isLoading ?? this.isLoading,
       loadError: clearLoadError ? null : loadError ?? this.loadError,
     );
@@ -79,17 +82,22 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
     state = state.copyWith(isLoading: true, clearLoadError: true);
     try {
       final locations = await _service.fetchLocations();
-      final rates = await _service.fetchShippingRates();
       final drivers = await _service.fetchOjekDrivers();
+      final settingsRow = await _service.fetchStoreSettings();
       state = state.copyWith(
         locations: locations.map(LocationSettings.fromMap).toList(),
-        rates: rates.map(ShippingRateSetting.fromMap).toList(),
         drivers: drivers.map(OjekDriverSetting.fromMap).toList(),
+        deliverySettings: settingsRow != null
+            ? DeliverySettings.fromMap(settingsRow)
+            : null,
         isLoading: false,
       );
     } catch (error) {
       // Jangan mengganti data Supabase dengan data contoh saat koneksi gagal.
-      state = state.copyWith(isLoading: false, loadError: friendlyErrorMessage(error));
+      state = state.copyWith(
+        isLoading: false,
+        loadError: friendlyErrorMessage(error),
+      );
     }
   }
 
@@ -213,7 +221,10 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
     if (orderCount > 0) {
       // Soft delete: tandai dihapus dan nonaktifkan agar tidak terpilih pelanggan.
       if (_remote) {
-        await _service.updateLocation(id, {'is_open': false, 'is_deleted': true});
+        await _service.updateLocation(id, {
+          'is_open': false,
+          'is_deleted': true,
+        });
       }
       _replaceLocation(current.copyWith(isDeleted: true, isOpen: false));
       return;
@@ -226,56 +237,39 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
     );
   }
 
-  // ---------- FR-A17: Tarif ongkir ----------
+  // ---------- FR-A17: Pengaturan ongkir per kilometer (store_settings) ----------
 
-  /// Tambah/perbarui zona tarif ongkir (FR-A17). Nama zona wajib unik dan
-  /// biaya tidak negatif — divalidasi oleh `validateShippingZone` di UI.
-  Future<void> saveRate({
-    String? id,
-    required String zoneName,
-    required double fee,
-    required bool isActive,
+  /// Simpan pengaturan ongkir per kilometer ke tabel `store_settings` (id=1).
+  /// Koordinat titik lapak diambil dari tabel `locations` (lokasi aktif), bukan dari sini.
+  Future<void> saveDeliverySettings({
+    required int baseFee,
+    required int feePerKm,
+    required double distanceMultiplier,
+    required double maxKm,
   }) async {
     final values = <String, dynamic>{
-      'zone_name': zoneName,
-      'fee': fee,
-      'is_active': isActive,
+      'delivery_base_fee': baseFee,
+      'delivery_fee_per_km': feePerKm,
+      'delivery_distance_multiplier': distanceMultiplier,
+      'delivery_max_km': maxKm,
     };
     final saved = _remote
-        ? ShippingRateSetting.fromMap(
-            await _service.upsertShippingRate(values, id: id),
-          )
-        : ShippingRateSetting(
-            id: id ?? _localId(),
-            zoneName: zoneName,
-            fee: fee,
-            isActive: isActive,
-          );
-    final updated = state.rates.where((rate) => rate.id != saved.id).toList()
-      ..add(saved)
-      ..sort((a, b) => a.fee.compareTo(b.fee));
-    state = state.copyWith(rates: updated);
+        ? DeliverySettings.fromMap(await _service.updateStoreSettings(values))
+        : DeliverySettings.fromMap(values);
+    state = state.copyWith(deliverySettings: saved);
   }
 
-  /// Saklar zona aktif/nonaktif. Zona nonaktif tidak ditawarkan ke pelanggan
-  /// di checkout web (web menyaring `is_active = true`).
-  Future<void> toggleRateActive(String id) async {
-    final current = _rate(id);
-    final next = !current.isActive;
-    final saved = _remote
-        ? ShippingRateSetting.fromMap(
-            await _service.upsertShippingRate({'is_active': next}, id: id),
-          )
-        : current.copyWith(isActive: next);
-    _replaceRate(saved);
-  }
-
-  /// Hapus zona tarif ongkir.
-  Future<void> deleteRate(String id) async {
-    if (_remote) await _service.deleteShippingRate(id);
-    state = state.copyWith(
-      rates: state.rates.where((rate) => rate.id != id).toList(),
+  /// Koordinat (latitude, longitude) dari lokasi aktif pertama yang memiliki koordinat,
+  /// atau null jika belum ada lokasi dengan koordinat.
+  (double, double)? activeStoreCoordinates() {
+    final active = state.locations.where(
+      (l) => !l.isDeleted && l.hasCoordinates,
     );
+    if (active.isNotEmpty) {
+      final loc = active.first;
+      return (loc.latitude!, loc.longitude!);
+    }
+    return null;
   }
 
   // ---------- FR-A17: Ojek langganan ----------
@@ -343,11 +337,6 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
     orElse: () => throw StateError('Lokasi $id tidak ditemukan'),
   );
 
-  ShippingRateSetting _rate(String id) => state.rates.firstWhere(
-    (rate) => rate.id == id,
-    orElse: () => throw StateError('Zona $id tidak ditemukan'),
-  );
-
   OjekDriverSetting _driver(String id) => state.drivers.firstWhere(
     (driver) => driver.id == id,
     orElse: () => throw StateError('Ojek $id tidak ditemukan'),
@@ -357,14 +346,6 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
     state = state.copyWith(
       locations: state.locations
           .map((location) => location.id == updated.id ? updated : location)
-          .toList(),
-    );
-  }
-
-  void _replaceRate(ShippingRateSetting updated) {
-    state = state.copyWith(
-      rates: state.rates
-          .map((rate) => rate.id == updated.id ? updated : rate)
           .toList(),
     );
   }

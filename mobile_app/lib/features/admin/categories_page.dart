@@ -1,5 +1,6 @@
 ﻿import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
+import 'package:lapak_jajanan/widgets/app_dialog.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
@@ -89,24 +90,24 @@ class _CategoriesPageState extends State<CategoriesPage> {
 
     final result = await showDialog<String>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Edit Kategori'),
-        content: TextField(
+      builder: (_) => AppDialog(
+        title: 'Edit Kategori',
+        subtitle: 'Ubah nama kategori lama.',
+        icon: Icons.edit_rounded,
+        body: TextField(
           controller: controller,
           autofocus: true,
           maxLength: 100,
-          decoration: const InputDecoration(labelText: 'Nama kategori'),
+          decoration: AppDialog.inputDecoration(labelText: 'Nama kategori'),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Simpan'),
-          ),
+          AppDialog.cancelButton(context, () => Navigator.pop(context)),
         ],
+        primaryAction: AppDialog.primaryButton(
+          context,
+          label: 'Simpan',
+          onPressed: () => Navigator.pop(context, controller.text.trim()),
+        ),
       ),
     );
     controller.dispose();
@@ -131,20 +132,21 @@ class _CategoriesPageState extends State<CategoriesPage> {
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Hapus kategori?'),
-        content: Text('Kategori "$name" akan dihapus dari Supabase.'),
+      builder: (_) => AppDialog(
+        title: 'Hapus kategori?',
+        subtitle: 'Kategori "$name" akan dihapus dari Supabase.',
+        icon: Icons.delete_rounded,
+        iconColor: AdminColors.red,
+        iconBackgroundColor: AdminColors.red.withValues(alpha: 0.10),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AdminColors.red),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Hapus'),
-          ),
+          AppDialog.cancelButton(context, () => Navigator.pop(context, false)),
         ],
+        primaryAction: AppDialog.primaryButton(
+          context,
+          label: 'Hapus',
+          backgroundColor: AdminColors.red,
+          onPressed: () => Navigator.pop(context, true),
+        ),
       ),
     );
     if (confirm != true || !mounted) return;
@@ -370,9 +372,11 @@ class _AddCategoryDialogState extends State<AddCategoryDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Tambah Kategori'),
-    content: Form(
+  Widget build(BuildContext context) => AppDialog(
+    title: 'Tambah Kategori',
+    subtitle: 'Masukkan nama kategori baru.',
+    icon: Icons.category_rounded,
+    body: Form(
       key: _formKey,
       child: TextFormField(
         key: const Key('category-name'),
@@ -380,7 +384,7 @@ class _AddCategoryDialogState extends State<AddCategoryDialog> {
         autofocus: true,
         maxLength: 100,
         textCapitalization: TextCapitalization.sentences,
-        decoration: const InputDecoration(
+        decoration: AppDialog.inputDecoration(
           labelText: 'Nama kategori',
           hintText: 'Contoh: Minuman',
         ),
@@ -390,18 +394,16 @@ class _AddCategoryDialogState extends State<AddCategoryDialog> {
       ),
     ),
     actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Batal'),
-      ),
-      FilledButton(
-        onPressed: () {
-          if (!_formKey.currentState!.validate()) return;
-          Navigator.pop(context, _nameController.text.trim());
-        },
-        child: const Text('Simpan'),
-      ),
+      AppDialog.cancelButton(context, () => Navigator.pop(context)),
     ],
+    primaryAction: AppDialog.primaryButton(
+      context,
+      label: 'Simpan',
+      onPressed: () {
+        if (!_formKey.currentState!.validate()) return;
+        Navigator.pop(context, _nameController.text.trim());
+      },
+    ),
   );
 }
 

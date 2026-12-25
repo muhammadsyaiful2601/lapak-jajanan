@@ -460,33 +460,6 @@ class SupabaseService {
     return (rows as List).length;
   }
 
-  /// Daftar tarif ongkir per zona (FR-A17), termasuk yang nonaktif agar
-  /// admin tetap bisa mengaktifkan kembali zona lama.
-  Future<List<Map<String, dynamic>>> fetchShippingRates() async {
-    return _client.from('shipping_rates').select().order('fee');
-  }
-
-  /// Tambah atau perbarui tarif ongkir, kembalikan baris tersimpan.
-  Future<Map<String, dynamic>> upsertShippingRate(
-    Map<String, dynamic> values, {
-    String? id,
-  }) async {
-    if (id == null) {
-      return _client.from('shipping_rates').insert(values).select().single();
-    }
-    return _client
-        .from('shipping_rates')
-        .update(values)
-        .eq('id', id)
-        .select()
-        .single();
-  }
-
-  /// Hapus zona tarif ongkir.
-  Future<void> deleteShippingRate(String id) async {
-    await _client.from('shipping_rates').delete().eq('id', id);
-  }
-
   /// Daftar ojek langganan beserta saklar Online/Offline (FR-A17).
   Future<List<Map<String, dynamic>>> fetchOjekDrivers() async {
     return _client.from('ojek_drivers').select().order('created_at');
@@ -511,6 +484,30 @@ class SupabaseService {
   /// Hapus ojek langganan dari daftar (pesanan lama tetap tersimpan).
   Future<void> deleteOjekDriver(String id) async {
     await _client.from('ojek_drivers').delete().eq('id', id);
+  }
+
+  // ---------- Pengaturan toko (store_settings) — ongkir per kilometer ----------
+
+  /// Muat satu baris store_settings (id=1) yang berisi pengaturan ongkir per km.
+  /// Mengembalikan null jika baris belum ada.
+  Future<Map<String, dynamic>?> fetchStoreSettings() async {
+    final rows = await _client
+        .from('store_settings')
+        .select()
+        .eq('id', 1)
+        .maybeSingle();
+    return rows;
+  }
+
+  /// Perbarui pengaturan ongkir per kilometer pada store_settings (id=1).
+  Future<Map<String, dynamic>> updateStoreSettings(
+    Map<String, dynamic> values,
+  ) async {
+    return _client
+        .from('store_settings')
+        .upsert({'id': 1, ...values})
+        .select()
+        .single();
   }
 }
 

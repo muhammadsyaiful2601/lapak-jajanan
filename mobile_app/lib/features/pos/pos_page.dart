@@ -16,6 +16,7 @@ import 'widgets/pos_shared.dart';
 import 'widgets/pos_top_bar.dart';
 
 import 'package:lapak_jajanan/utils/error_message_helper.dart';
+import 'package:lapak_jajanan/utils/currency_input_formatter.dart';
 
 class PosPage extends ConsumerStatefulWidget {
   /// Opsional: daftar menu awal (mis. untuk pengujian atau pratinjau).
@@ -1472,13 +1473,13 @@ class _PosPageState extends ConsumerState<PosPage> {
                 child: TextField(
                   controller: _cashCtrl,
                   keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: const [CurrencyInputFormatter()],
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 15,
                   ),
                   onChanged: (value) =>
-                      _mutate(() => _received = int.tryParse(value) ?? 0),
+                      _mutate(() => _received = parseRupiahInt(value)),
                   decoration: InputDecoration(
                     labelText: 'Diterima (Rp)',
                     prefixText: 'Rp ',

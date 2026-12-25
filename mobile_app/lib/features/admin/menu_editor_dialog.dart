@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/data/models/menu_model.dart';
 import 'package:lapak_jajanan/features/admin/menu_editor_models.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
+import 'package:lapak_jajanan/widgets/app_dialog.dart';
+import 'package:lapak_jajanan/utils/currency_input_formatter.dart';
 
 class MenuEditorDialog extends StatefulWidget {
   const MenuEditorDialog({
@@ -29,7 +31,9 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
     text: widget.menu?.description ?? '',
   );
   late final _priceController = TextEditingController(
-    text: widget.menu?.price.toString() ?? '',
+    text: CurrencyInputFormatter.formatRupiahInput(
+      widget.menu?.price.toString() ?? '',
+    ),
   );
   final _imagePicker = ImagePicker();
   late Uint8List? _imageBytes = widget.menu?.imageBytes;
@@ -210,21 +214,20 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
                               key: const Key('menu-price'),
                               controller: _priceController,
                               keyboardType: TextInputType.number,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                              ],
+                              inputFormatters: const [CurrencyInputFormatter()],
                               decoration: const InputDecoration(
                                 labelText: 'Harga dasar',
                                 prefixText: 'Rp ',
                               ),
                               validator: (value) {
-                                final price = value == null
-                                    ? null
-                                    : int.tryParse(value);
-                                if (price == null || price < 0) {
+                                final text = value ?? '';
+                                if (text.trim().isEmpty) {
                                   return 'Masukkan harga yang valid.';
                                 }
-                                return null;
+                                final price = parseRupiahInt(text);
+                                return price < 0
+                                    ? 'Masukkan harga yang valid.'
+                                    : null;
                               },
                             ),
                             const SizedBox(height: 12),
@@ -404,7 +407,8 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
     final imageBytes = _imageBytes;
     final existingUrl = _existingImageUrl;
     // Tampilkan foto: bytes baru lebih diutamakan, lalu URL lama dari Storage.
-    final hasPhoto = imageBytes != null || (existingUrl != null && existingUrl.isNotEmpty);
+    final hasPhoto =
+        imageBytes != null || (existingUrl != null && existingUrl.isNotEmpty);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -877,20 +881,21 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
   Future<bool?> _confirmDelete(String item) {
     return showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Hapus pengaturan?'),
-        content: Text('Anda yakin ingin menghapus $item'),
+      builder: (context) => AppDialog(
+        title: 'Hapus pengaturan?',
+        subtitle: 'Anda yakin ingin menghapus $item',
+        icon: Icons.delete_rounded,
+        iconColor: AdminColors.red,
+        iconBackgroundColor: AdminColors.red.withValues(alpha: 0.10),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(backgroundColor: AdminColors.red),
-            child: const Text('Hapus'),
-          ),
+          AppDialog.cancelButton(context, () => Navigator.pop(context, false)),
         ],
+        primaryAction: AppDialog.primaryButton(
+          context,
+          label: 'Hapus',
+          backgroundColor: AdminColors.red,
+          onPressed: () => Navigator.pop(context, true),
+        ),
       ),
     );
   }
@@ -957,7 +962,7 @@ class _MenuEditorDialogState extends State<MenuEditorDialog> {
       name: name,
       description: _descriptionController.text.trim(),
       category: _category,
-      price: int.parse(_priceController.text),
+      price: parseRupiahInt(_priceController.text),
       imageBytes: _imageBytes,
       imageName: _imageName,
       existingImageUrl: _existingImageUrl,
@@ -997,69 +1002,60 @@ class _VariationGroupDialogState extends State<VariationGroupDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.group == null ? 'Tambah Variasi' : 'Edit Variasi'),
-      content: SizedBox(
-        width: 520,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return AppDialog(
+      maxWidth: 520,
+      title: widget.group == null ? 'Tambah Variasi' : 'Edit Variasi',
+      icon: Icons.tune_rounded,
+      body: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextFormField(
+              key: const Key('variation-name'),
+              controller: _nameController,
+              decoration: AppDialog.inputDecoration(
+                labelText: 'Nama variasi',
+                hintText: 'Contoh: Ukuran',
+              ),
+              validator: _requiredText,
+            ),
+            const SizedBox(height: 16),
+            Row(
               children: [
-                TextFormField(
-                  key: const Key('variation-name'),
-                  controller: _nameController,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama variasi',
-                    hintText: 'Contoh: Ukuran',
+                const Expanded(
+                  child: Text(
+                    'Opsi variasi',
+                    style: TextStyle(fontWeight: FontWeight.w700),
                   ),
-                  validator: _requiredText,
                 ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Opsi variasi',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    TextButton.icon(
-                      key: const Key('add-variation-option'),
-                      onPressed: _editOption,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Tambah Opsi'),
-                    ),
-                  ],
+                TextButton.icon(
+                  key: const Key('add-variation-option'),
+                  onPressed: _editOption,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Tambah Opsi'),
                 ),
-                if (_options.isEmpty)
-                  const _EmptySectionMessage(
-                    message: 'Tambahkan minimal satu opsi variasi.',
-                  ),
-                for (var index = 0; index < _options.length; index++)
-                  _editableOptionRow(index, _options[index]),
               ],
             ),
-          ),
+            if (_options.isEmpty)
+              const _EmptySectionMessage(
+                message: 'Tambahkan minimal satu opsi variasi.',
+              ),
+            for (var index = 0; index < _options.length; index++)
+              _editableOptionRow(index, _options[index]),
+          ],
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Batal'),
-        ),
-        FilledButton(
-          key: const Key('save-variation'),
-          onPressed: _save,
-          style: FilledButton.styleFrom(
-            backgroundColor: AdminColors.primary,
-            foregroundColor: Colors.white,
-          ),
-          child: const Text('Simpan Variasi'),
-        ),
+        AppDialog.cancelButton(context, () => Navigator.pop(context)),
       ],
+      primaryAction: AppDialog.primaryButton(
+        context,
+        label: 'Simpan Variasi',
+        backgroundColor: AdminColors.primary,
+        onPressed: _save,
+      ),
     );
   }
 
@@ -1149,146 +1145,135 @@ class _ChoiceGroupDialogState extends State<ChoiceGroupDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(
-        widget.group == null ? 'Tambah Grup Pilihan' : 'Edit Grup Pilihan',
-      ),
-      content: SizedBox(
-        width: 560,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return AppDialog(
+      maxWidth: 560,
+      title: widget.group == null ? 'Tambah Grup Pilihan' : 'Edit Grup Pilihan',
+      icon: Icons.checklist_rounded,
+      body: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextFormField(
+              key: const Key('choice-group-name'),
+              controller: _nameController,
+              decoration: AppDialog.inputDecoration(
+                labelText: 'Nama grup pilihan',
+                hintText: 'Contoh: Pilih level kepedasan',
+              ),
+              validator: _requiredText,
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<bool>(
+              key: const Key('choice-kind'),
+              initialValue: _isRequired,
+              decoration: AppDialog.inputDecoration(labelText: 'Jenis pilihan'),
+              items: const [
+                DropdownMenuItem(value: true, child: Text('Wajib')),
+                DropdownMenuItem(value: false, child: Text('Opsional')),
+              ],
+              onChanged: (value) {
+                if (value == null) return;
+                setState(() {
+                  _isRequired = value;
+                  if (value && int.tryParse(_minimumController.text) == 0) {
+                    _minimumController.text = '1';
+                  } else if (!value) {
+                    _minimumController.text = '0';
+                  }
+                });
+              },
+            ),
+            const SizedBox(height: 14),
+            Row(
               children: [
-                TextFormField(
-                  key: const Key('choice-group-name'),
-                  controller: _nameController,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama grup pilihan',
-                    hintText: 'Contoh: Pilih level kepedasan',
-                  ),
-                  validator: _requiredText,
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<bool>(
-                  key: const Key('choice-kind'),
-                  initialValue: _isRequired,
-                  decoration: const InputDecoration(labelText: 'Jenis pilihan'),
-                  items: const [
-                    DropdownMenuItem(value: true, child: Text('Wajib')),
-                    DropdownMenuItem(value: false, child: Text('Opsional')),
-                  ],
-                  onChanged: (value) {
-                    if (value == null) return;
-                    setState(() {
-                      _isRequired = value;
-                      if (value && int.tryParse(_minimumController.text) == 0) {
-                        _minimumController.text = '1';
-                      } else if (!value) {
-                        _minimumController.text = '0';
+                Expanded(
+                  child: TextFormField(
+                    key: const Key('choice-minimum'),
+                    controller: _minimumController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                    ],
+                    decoration: AppDialog.inputDecoration(
+                      labelText: 'Minimal pilihan',
+                    ),
+                    validator: (value) {
+                      final minimum = int.tryParse(value ?? '');
+                      if (minimum == null ||
+                          minimum < (_isRequired ? 1 : 0)) {
+                        return _isRequired
+                            ? 'Wajib minimal 1.'
+                            : 'Minimal 0.';
                       }
-                    });
-                  },
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        key: const Key('choice-minimum'),
-                        controller: _minimumController,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
-                        decoration: const InputDecoration(
-                          labelText: 'Minimal pilihan',
-                        ),
-                        validator: (value) {
-                          final minimum = int.tryParse(value ?? '');
-                          if (minimum == null ||
-                              minimum < (_isRequired ? 1 : 0)) {
-                            return _isRequired
-                                ? 'Wajib minimal 1.'
-                                : 'Minimal 0.';
-                          }
-                          return null;
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextFormField(
-                        key: const Key('choice-maximum'),
-                        controller: _maximumController,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
-                        decoration: const InputDecoration(
-                          labelText: 'Maksimal pilihan',
-                        ),
-                        validator: (value) {
-                          final maximum = int.tryParse(value ?? '');
-                          final minimum =
-                              int.tryParse(_minimumController.text) ?? 0;
-                          if (maximum == null || maximum < 1) {
-                            return 'Maksimal minimal 1.';
-                          }
-                          if (maximum < minimum) {
-                            return 'Tidak boleh kurang dari minimal.';
-                          }
-                          return null;
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Daftar opsi',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    TextButton.icon(
-                      key: const Key('add-choice-option'),
-                      onPressed: _editOption,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Tambah Opsi'),
-                    ),
-                  ],
-                ),
-                if (_options.isEmpty)
-                  const _EmptySectionMessage(
-                    message: 'Tambahkan minimal satu opsi.',
+                      return null;
+                    },
                   ),
-                for (var index = 0; index < _options.length; index++)
-                  _editableOptionRow(index, _options[index]),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    key: const Key('choice-maximum'),
+                    controller: _maximumController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                    ],
+                    decoration: AppDialog.inputDecoration(
+                      labelText: 'Maksimal pilihan',
+                    ),
+                    validator: (value) {
+                      final maximum = int.tryParse(value ?? '');
+                      final minimum =
+                          int.tryParse(_minimumController.text) ?? 0;
+                      if (maximum == null || maximum < 1) {
+                        return 'Maksimal minimal 1.';
+                      }
+                      if (maximum < minimum) {
+                        return 'Tidak boleh kurang dari minimal.';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
               ],
             ),
-          ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Daftar opsi',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                TextButton.icon(
+                  key: const Key('add-choice-option'),
+                  onPressed: _editOption,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Tambah Opsi'),
+                ),
+              ],
+            ),
+            if (_options.isEmpty)
+              const _EmptySectionMessage(
+                message: 'Tambahkan minimal satu opsi.',
+              ),
+            for (var index = 0; index < _options.length; index++)
+              _editableOptionRow(index, _options[index]),
+          ],
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Batal'),
-        ),
-        FilledButton(
-          key: const Key('save-choice-group'),
-          onPressed: _save,
-          style: FilledButton.styleFrom(
-            backgroundColor: AdminColors.primary,
-            foregroundColor: Colors.white,
-          ),
-          child: const Text('Simpan Grup'),
-        ),
+        AppDialog.cancelButton(context, () => Navigator.pop(context)),
       ],
+      primaryAction: AppDialog.primaryButton(
+        context,
+        label: 'Simpan Grup',
+        backgroundColor: AdminColors.primary,
+        onPressed: _save,
+      ),
     );
   }
 
@@ -1368,7 +1353,9 @@ class _OptionEditorDialogState extends State<OptionEditorDialog> {
     text: widget.option?.name ?? '',
   );
   late final _priceController = TextEditingController(
-    text: widget.option?.price.toString() ?? '0',
+    text: CurrencyInputFormatter.formatRupiahInput(
+      widget.option?.price.toString() ?? '0',
+    ),
   );
   late bool _isFixedPrice = widget.option?.isFixedPrice ?? false;
   late bool _isAvailable = widget.option?.isAvailable ?? true;
@@ -1382,75 +1369,70 @@ class _OptionEditorDialogState extends State<OptionEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.option == null ? 'Tambah Opsi' : 'Edit Opsi'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                key: const Key('option-name'),
-                controller: _nameController,
-                decoration: const InputDecoration(labelText: 'Nama opsi'),
-                validator: _requiredText,
+    return AppDialog(
+      maxWidth: 420,
+      title: widget.option == null ? 'Tambah Opsi' : 'Edit Opsi',
+      icon: Icons.tune_rounded,
+      body: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              key: const Key('option-name'),
+              controller: _nameController,
+              decoration: AppDialog.inputDecoration(labelText: 'Nama opsi'),
+              validator: _requiredText,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              key: const Key('option-price'),
+              controller: _priceController,
+              keyboardType: TextInputType.number,
+              inputFormatters: const [CurrencyInputFormatter()],
+              decoration: AppDialog.inputDecoration(
+                labelText: 'Harga opsi',
+                prefixText: 'Rp ',
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                key: const Key('option-price'),
-                controller: _priceController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(
-                  labelText: 'Harga opsi',
-                  prefixText: 'Rp ',
-                ),
-                validator: (value) {
-                  final price = int.tryParse(value ?? '');
-                  return price == null || price < 0
-                      ? 'Masukkan harga yang valid.'
-                      : null;
-                },
-              ),
-              if (widget.allowFixedPrice)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Harga tersendiri'),
-                  subtitle: const Text(
-                    'Nonaktifkan untuk memakai harga tambahan.',
-                    style: TextStyle(fontSize: 11),
-                  ),
-                  value: _isFixedPrice,
-                  onChanged: (value) => setState(() => _isFixedPrice = value),
-                ),
+              validator: (value) {
+                final text = value ?? '';
+                if (text.trim().isEmpty) {
+                  return 'Masukkan harga yang valid.';
+                }
+                final price = parseRupiahInt(text);
+                return price < 0 ? 'Masukkan harga yang valid.' : null;
+              },
+            ),
+            if (widget.allowFixedPrice)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Opsi tersedia'),
-                subtitle: Text(_isAvailable ? 'Tersedia' : 'Habis'),
-                value: _isAvailable,
-                onChanged: (value) => setState(() => _isAvailable = value),
+                title: const Text('Harga tersendiri'),
+                subtitle: const Text(
+                  'Nonaktifkan untuk memakai harga tambahan.',
+                  style: TextStyle(fontSize: 11),
+                ),
+                value: _isFixedPrice,
+                onChanged: (value) => setState(() => _isFixedPrice = value),
               ),
-            ],
-          ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Opsi tersedia'),
+              subtitle: Text(_isAvailable ? 'Tersedia' : 'Habis'),
+              value: _isAvailable,
+              onChanged: (value) => setState(() => _isAvailable = value),
+            ),
+          ],
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Batal'),
-        ),
-        FilledButton(
-          key: const Key('save-option'),
-          onPressed: _save,
-          style: FilledButton.styleFrom(
-            backgroundColor: AdminColors.primary,
-            foregroundColor: Colors.white,
-          ),
-          child: const Text('Simpan Opsi'),
-        ),
+        AppDialog.cancelButton(context, () => Navigator.pop(context)),
       ],
+      primaryAction: AppDialog.primaryButton(
+        context,
+        label: 'Simpan Opsi',
+        backgroundColor: AdminColors.primary,
+        onPressed: _save,
+      ),
     );
   }
 
@@ -1460,7 +1442,7 @@ class _OptionEditorDialogState extends State<OptionEditorDialog> {
       context,
       MenuOption(
         name: _nameController.text.trim(),
-        price: int.parse(_priceController.text),
+        price: parseRupiahInt(_priceController.text),
         isFixedPrice: _isFixedPrice,
         isAvailable: _isAvailable,
       ),
@@ -1483,7 +1465,9 @@ class _AddonEditorDialogState extends State<AddonEditorDialog> {
     text: widget.addon?.name ?? '',
   );
   late final _priceController = TextEditingController(
-    text: widget.addon?.extraPrice.toString() ?? '0',
+    text: CurrencyInputFormatter.formatRupiahInput(
+      widget.addon?.extraPrice.toString() ?? '0',
+    ),
   );
   @override
   void dispose() {
@@ -1494,61 +1478,57 @@ class _AddonEditorDialogState extends State<AddonEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.addon == null ? 'Tambah Add-on' : 'Edit Add-on'),
-      content: SizedBox(
-        width: 420,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                key: const Key('addon-name'),
-                controller: _nameController,
-                decoration: const InputDecoration(labelText: 'Nama add-on'),
-                validator: _requiredText,
+    return AppDialog(
+      maxWidth: 420,
+      title: widget.addon == null ? 'Tambah Add-on' : 'Edit Add-on',
+      icon: Icons.add_circle_outline_rounded,
+      body: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              key: const Key('addon-name'),
+              controller: _nameController,
+              decoration: AppDialog.inputDecoration(labelText: 'Nama add-on'),
+              validator: _requiredText,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              key: const Key('addon-price'),
+              controller: _priceController,
+              keyboardType: TextInputType.number,
+              inputFormatters: const [CurrencyInputFormatter()],
+              decoration: AppDialog.inputDecoration(
+                labelText: 'Harga tambahan',
+                prefixText: 'Rp ',
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                key: const Key('addon-price'),
-                controller: _priceController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(
-                  labelText: 'Harga tambahan',
-                  prefixText: 'Rp ',
-                ),
-                validator: (value) {
-                  final price = int.tryParse(value ?? '');
-                  return price == null || price < 0
-                      ? 'Masukkan harga yang valid.'
-                      : null;
-                },
-              ),
-              const Text(
-                'Add-on ini hanya untuk menu ini. Perubahan masih berupa preview lokal.',
-                style: TextStyle(color: AdminColors.muted, fontSize: 11),
-              ),
-            ],
-          ),
+              validator: (value) {
+                final text = value ?? '';
+                if (text.trim().isEmpty) {
+                  return 'Masukkan harga yang valid.';
+                }
+                final price = parseRupiahInt(text);
+                return price < 0 ? 'Masukkan harga yang valid.' : null;
+              },
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Add-on ini hanya untuk menu ini. Perubahan masih berupa preview lokal.',
+              style: TextStyle(color: AdminColors.muted, fontSize: 11),
+            ),
+          ],
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Batal'),
-        ),
-        FilledButton(
-          key: const Key('save-addon'),
-          onPressed: _save,
-          style: FilledButton.styleFrom(
-            backgroundColor: AdminColors.primary,
-            foregroundColor: Colors.white,
-          ),
-          child: const Text('Simpan Add-on'),
-        ),
+        AppDialog.cancelButton(context, () => Navigator.pop(context)),
       ],
+      primaryAction: AppDialog.primaryButton(
+        context,
+        label: 'Simpan Add-on',
+        backgroundColor: AdminColors.primary,
+        onPressed: _save,
+      ),
     );
   }
 
@@ -1561,7 +1541,7 @@ class _AddonEditorDialogState extends State<AddonEditorDialog> {
       _AddonEditResult(
         id: id,
         name: _nameController.text.trim(),
-        extraPrice: int.parse(_priceController.text),
+        extraPrice: parseRupiahInt(_priceController.text),
       ),
     );
   }
@@ -1678,20 +1658,21 @@ class _EmptySectionMessage extends StatelessWidget {
 Future<bool?> _confirmDelete(String item, BuildContext context) {
   return showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Hapus opsi?'),
-      content: Text('Anda yakin ingin menghapus $item'),
+    builder: (context) => AppDialog(
+      title: 'Hapus opsi?',
+      subtitle: 'Anda yakin ingin menghapus $item',
+      icon: Icons.delete_rounded,
+      iconColor: AdminColors.red,
+      iconBackgroundColor: AdminColors.red.withValues(alpha: 0.10),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Batal'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, true),
-          style: FilledButton.styleFrom(backgroundColor: AdminColors.red),
-          child: const Text('Hapus'),
-        ),
+        AppDialog.cancelButton(context, () => Navigator.pop(context, false)),
       ],
+      primaryAction: AppDialog.primaryButton(
+        context,
+        label: 'Hapus',
+        backgroundColor: AdminColors.red,
+        onPressed: () => Navigator.pop(context, true),
+      ),
     ),
   );
 }
