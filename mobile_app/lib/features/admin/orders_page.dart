@@ -8,6 +8,7 @@ import 'package:lapak_jajanan/data/models/ojek_driver_model.dart';
 import 'package:lapak_jajanan/features/admin/data/online_order_repository.dart';
 import 'package:lapak_jajanan/features/admin/models/online_order_model.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
+import 'package:lapak_jajanan/features/shared/widgets/mobile_motion.dart';
 import 'package:lapak_jajanan/utils/error_message_helper.dart';
 import 'package:lapak_jajanan/utils/whatsapp_dispatch_helper.dart';
 
@@ -209,10 +210,17 @@ class _OrdersPageState extends State<OrdersPage> {
         : 'COD / Tunai';
   }
 
-  void _refreshNow() {
-    if (_isLive) {
-      unawaited(_loadOrders());
+  Future<void> _refreshNow() async {
+    if (!_isLive) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Mode demo: data pesanan memakai data lokal.'),
+        ),
+      );
+      return;
     }
+    await _loadOrders();
+    if (_loadError != null || !mounted) return;
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Daftar pesanan diperbarui.')));
@@ -425,10 +433,13 @@ class _OrdersPageState extends State<OrdersPage> {
                             : Icons.volume_off,
                       ),
                     ),
-                    IconButton.filled(
+                    MobileAsyncActionButton(
                       key: const Key('order-refresh'),
                       tooltip: 'Segarkan Sekarang',
-                      onPressed: _refreshNow,
+                      label: const SizedBox.shrink(),
+                      onAction: _refreshNow,
+                      isSuccessful: () => !_isLive || _loadError == null,
+                      style: ActionButtonStyle.iconFilled,
                       icon: const Icon(Icons.refresh),
                     ),
                   ],
@@ -631,10 +642,17 @@ class _OrdersPageState extends State<OrdersPage> {
                         Expanded(
                           child: Tooltip(
                             message: 'Segarkan Sekarang',
-                            child: FilledButton.icon(
+                            child: MobileAsyncActionButton(
                               key: const Key('order-refresh'),
-                              onPressed: _refreshNow,
-                              style: FilledButton.styleFrom(
+                              label: Text(
+                                shortLabels ? 'Segarkan' : 'Segarkan Sekarang',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onAction: _refreshNow,
+                              isSuccessful: () =>
+                                  !_isLive || _loadError == null,
+                              buttonStyle: FilledButton.styleFrom(
                                 backgroundColor: AdminColors.primary,
                                 foregroundColor: Colors.white,
                                 padding: buttonPadding,
@@ -642,11 +660,6 @@ class _OrdersPageState extends State<OrdersPage> {
                                 visualDensity: VisualDensity.compact,
                               ),
                               icon: const Icon(Icons.refresh, size: 17),
-                              label: Text(
-                                shortLabels ? 'Segarkan' : 'Segarkan Sekarang',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
                             ),
                           ),
                         ),
@@ -984,14 +997,13 @@ class _OrdersPageState extends State<OrdersPage> {
                 itemBuilder: (context, index) => _OrderCard(
                   order: orders[index],
                   refreshedAt: _lastRefreshedAt,
-onDetail: () => _showOrderDetail(orders[index]),
+                  onDetail: () => _showOrderDetail(orders[index]),
                   onProcess:
                       orders[index].status ==
                           OnlineOrderStatus.menungguKonfirmasi
                       ? () => _showOrderDetail(orders[index])
                       : null,
-                  onResendWhatsApp: () =>
-                      _resendDriverWhatsApp(orders[index]),
+                  onResendWhatsApp: () => _resendDriverWhatsApp(orders[index]),
                 ),
               ),
             )
@@ -1610,7 +1622,9 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
         if (!mounted) return;
         _drawerMessengerKey.currentState?.showSnackBar(
           const SnackBar(
-            content: Text('Pilih ojek terlebih dahulu sebelum memulai pengiriman.'),
+            content: Text(
+              'Pilih ojek terlebih dahulu sebelum memulai pengiriman.',
+            ),
           ),
         );
         return;
@@ -1709,9 +1723,7 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
     final whatsappNumber = order.driverWhatsApp ?? '';
     if (whatsappNumber.isEmpty) {
       _drawerMessengerKey.currentState?.showSnackBar(
-        SnackBar(
-          content: Text('Nomor WhatsApp $driverName tidak tersedia.'),
-        ),
+        SnackBar(content: Text('Nomor WhatsApp $driverName tidak tersedia.')),
       );
       return;
     }
@@ -2219,7 +2231,9 @@ class _PickDriverDialogState extends State<_PickDriverDialog> {
           ),
           const SizedBox(height: 12),
           if (drivers.isEmpty)
-            const Text('Belum ada ojek terdaftar. Tambahkan ojek di settings admin.')
+            const Text(
+              'Belum ada ojek terdaftar. Tambahkan ojek di settings admin.',
+            )
           else ...[
             if (available.isNotEmpty) ...[
               Text(

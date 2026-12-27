@@ -1,6 +1,8 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+const _mobileBreakpoint = 800.0;
+
 /// Halaman utama / bottom nav: perpindahan fade + scale halus.
 CustomTransitionPage<void> buildFadeScaleTransitionPage({
   required Widget child,
@@ -11,7 +13,7 @@ CustomTransitionPage<void> buildFadeScaleTransitionPage({
     child: child,
     transitionDuration: const Duration(milliseconds: 220),
     reverseTransitionDuration: const Duration(milliseconds: 190),
-    transitionsBuilder: _fadeScaleTransitionsBuilder,
+    transitionsBuilder: _responsiveFadeScaleTransitionsBuilder,
   );
 }
 
@@ -25,7 +27,79 @@ CustomTransitionPage<void> buildSoftSlideFadeTransitionPage({
     child: child,
     transitionDuration: const Duration(milliseconds: 250),
     reverseTransitionDuration: const Duration(milliseconds: 200),
-    transitionsBuilder: _softSlideFadeTransitionsBuilder,
+    transitionsBuilder: _responsiveSoftSlideFadeTransitionsBuilder,
+  );
+}
+
+Widget _responsiveFadeScaleTransitionsBuilder(
+  BuildContext context,
+  Animation<double> animation,
+  Animation<double> secondaryAnimation,
+  Widget child,
+) {
+  if (MediaQuery.sizeOf(context).width >= _mobileBreakpoint) {
+    return _fadeScaleTransitionsBuilder(
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    );
+  }
+  return _mobileSharedAxisMorphTransitionsBuilder(
+    context,
+    animation,
+    secondaryAnimation,
+    child,
+  );
+}
+
+Widget _responsiveSoftSlideFadeTransitionsBuilder(
+  BuildContext context,
+  Animation<double> animation,
+  Animation<double> secondaryAnimation,
+  Widget child,
+) {
+  if (MediaQuery.sizeOf(context).width >= _mobileBreakpoint) {
+    return _softSlideFadeTransitionsBuilder(
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    );
+  }
+  return _mobileSharedAxisMorphTransitionsBuilder(
+    context,
+    animation,
+    secondaryAnimation,
+    child,
+  );
+}
+
+Widget _mobileSharedAxisMorphTransitionsBuilder(
+  BuildContext context,
+  Animation<double> animation,
+  Animation<double> secondaryAnimation,
+  Widget child,
+) {
+  final isEntering = animation.status != AnimationStatus.reverse;
+  final curve = CurvedAnimation(
+    parent: animation,
+    curve: isEntering ? Curves.easeOutCubic : Curves.easeInCubic,
+  );
+  final slide = Tween<Offset>(
+    begin: isEntering ? const Offset(0.08, 0) : Offset.zero,
+    end: isEntering ? Offset.zero : const Offset(-0.08, 0),
+  ).animate(curve);
+  final scale = Tween<double>(
+    begin: isEntering ? 0.96 : 1,
+    end: isEntering ? 1 : 0.96,
+  ).animate(curve);
+  return FadeTransition(
+    opacity: curve,
+    child: SlideTransition(
+      position: slide,
+      child: ScaleTransition(scale: scale, child: child),
+    ),
   );
 }
 

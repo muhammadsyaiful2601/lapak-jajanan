@@ -37,6 +37,17 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
   String _method = _allValues;
   String _status = _allValues;
   String _source = _allValues;
+  bool _advancedExpanded = false;
+  bool _didInitAdvancedFilters = false;
+
+  bool get _sourceLocked => widget.initialSource != null;
+
+  int get _activeFilterCount => [
+    _cashier != _allCashiers,
+    _method.isNotEmpty,
+    _status.isNotEmpty,
+    !_sourceLocked && _source.isNotEmpty,
+  ].where((active) => active).length;
 
   List<PosTransaction>? _transactions;
   StreamSubscription<List<PosTransaction>>? _subscription;
@@ -56,6 +67,15 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
     _subscription?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_didInitAdvancedFilters) {
+      _advancedExpanded = MediaQuery.of(context).size.width >= 840;
+      _didInitAdvancedFilters = true;
+    }
   }
 
   DateTimeRange _todayRange() {
@@ -129,12 +149,10 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
           !transaction.createdAt.isBefore(end)) {
         return false;
       }
-      if (_cashier != _allCashiers &&
-          transaction.cashierName != _cashier) {
+      if (_cashier != _allCashiers && transaction.cashierName != _cashier) {
         return false;
       }
-      if (_method.isNotEmpty &&
-          transaction.paymentMethod.name != _method) {
+      if (_method.isNotEmpty && transaction.paymentMethod.name != _method) {
         return false;
       }
       if (_status.isNotEmpty && transaction.status.name != _status) {
@@ -256,7 +274,9 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
         ..clearSnackBars()
         ..showSnackBar(
           SnackBar(
-            content: Text('Gagal menyiapkan $label: ${friendlyErrorMessage(error)}'),
+            content: Text(
+              'Gagal menyiapkan $label: ${friendlyErrorMessage(error)}',
+            ),
             backgroundColor: AdminColors.red,
             behavior: SnackBarBehavior.floating,
           ),
@@ -326,13 +346,21 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
   Widget build(BuildContext context) {
     final filtered = _filtered;
     final revenue = filtered.where((transaction) => transaction.isRevenue);
-    final omzet = revenue.fold(0, (sum, transaction) => sum + transaction.total);
+    final omzet = revenue.fold(
+      0,
+      (sum, transaction) => sum + transaction.total,
+    );
     final average = revenue.isEmpty ? 0 : (omzet / revenue.length).round();
     final cancelled = filtered
-        .where((transaction) => transaction.status == PosTransactionStatus.dibatalkan)
+        .where(
+          (transaction) =>
+              transaction.status == PosTransactionStatus.dibatalkan,
+        )
         .length;
     final refunded = filtered
-        .where((transaction) => transaction.status == PosTransactionStatus.refund)
+        .where(
+          (transaction) => transaction.status == PosTransactionStatus.refund,
+        )
         .length;
     final remoteError = ref
         .read(posTransactionRepositoryProvider)
@@ -363,22 +391,23 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
         LayoutBuilder(
           builder: (context, constraints) {
             const spacing = 12.0;
-            final columns = constraints.maxWidth >= 1000
-                ? 4
-                : constraints.maxWidth >= 560
-                    ? 2
-                    : 1;
+            final columns = constraints.maxWidth >= 1000 ? 4 : 2;
             final width =
                 (constraints.maxWidth - spacing * (columns - 1)) / columns;
-            return Wrap(
-              spacing: spacing,
-              runSpacing: spacing,
+            return GridView.count(
+              crossAxisCount: columns,
+              mainAxisSpacing: spacing,
+              crossAxisSpacing: spacing,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisExtent: 116,
               children: [
                 AdminMetricCard(
                   width: width,
                   label: 'Total transaksi',
                   value: '${filtered.length}',
-                  detail: '${revenue.length} lunas • '
+                  detail:
+                      '${revenue.length} lunas • '
                       '${cancelled + refunded} non-omzet',
                   icon: Icons.receipt_long_outlined,
                 ),
@@ -425,186 +454,235 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  const gap = 12.0;
-                  final maxWidth = constraints.maxWidth;
-                  final columns = maxWidth >= 1080
-                      ? 4
-                      : maxWidth >= 660
-                          ? 2
-                          : 1;
-                  final width = columns == 1
-                      ? maxWidth
-                      : (maxWidth - gap * (columns - 1)) / columns;
-
-                  return Wrap(
-                    spacing: gap,
-                    runSpacing: gap,
-                    children: [
-                      SizedBox(
-                        width: width,
-                        child: TextField(
-                          controller: _searchController,
-                          onChanged: (_) => setState(() {}),
-                          decoration: InputDecoration(
-                            labelText: 'Cari transaksi',
-                            hintText: 'No. nota, pelanggan, kasir, menu...',
-                            prefixIcon: const Icon(Icons.search),
-                            suffixIcon: _searchController.text.isEmpty
-                                ? null
-                                : IconButton(
-                                    tooltip: 'Hapus pencarian',
-                                    onPressed: () {
-                                      _searchController.clear();
-                                      setState(() {});
-                                    },
-                                    icon: const Icon(Icons.close),
-                                  ),
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: width,
-                        child: _DateRangeField(
-                          range: _range,
-                          onTap: _pickRange,
-                        ),
-                      ),
-                      SizedBox(
-                        width: width,
-                        child: DropdownButtonFormField<String>(
-                          key: ValueKey('cashier-$_cashier'),
-                          initialValue: _cashier,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Kasir',
-                          ),
-                          items: [
-                            const DropdownMenuItem(
-                              value: _allCashiers,
-                              child: Text(_allCashiers),
-                            ),
-                            for (final cashier in _cashiers)
-                              DropdownMenuItem(
-                                value: cashier,
-                                child: Text(cashier),
-                              ),
-                          ],
-                          onChanged: (value) {
-                            if (value != null) {
-                              setState(() => _cashier = value);
-                            }
+              TextField(
+                controller: _searchController,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: 'Cari transaksi',
+                  hintText: 'No. nota, pelanggan, kasir, menu...',
+                  prefixIcon: const Icon(Icons.search),
+                  isDense: true,
+                  suffixIcon: _searchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Hapus pencarian',
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {});
                           },
+                          icon: const Icon(Icons.close),
                         ),
-                      ),
-                      SizedBox(
-                        width: width,
-                        child: DropdownButtonFormField<String>(
-                          key: ValueKey('method-$_method'),
-                          initialValue: _method,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Metode bayar',
-                          ),
-                          items: [
-                            const DropdownMenuItem(
-                              value: _allValues,
-                              child: Text('Semua metode'),
-                            ),
-                            for (final method in PosPaymentMethod.values)
-                              DropdownMenuItem(
-                                value: method.name,
-                                child: Text(method.label),
-                              ),
-                          ],
-                          onChanged: (value) {
-                            if (value != null) {
-                              setState(() => _method = value);
-                            }
-                          },
-                        ),
-                      ),
-                      SizedBox(
-                        width: width,
-                        child: DropdownButtonFormField<String>(
-                          key: ValueKey('status-$_status'),
-                          initialValue: _status,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Status',
-                          ),
-                          items: [
-                            const DropdownMenuItem(
-                              value: _allValues,
-                              child: Text('Semua status'),
-                            ),
-                            for (final status in PosTransactionStatus.values)
-                              DropdownMenuItem(
-                                value: status.name,
-                                child: Text(status.label),
-                              ),
-                          ],
-                          onChanged: (value) {
-                            if (value != null) {
-                              setState(() => _status = value);
-                            }
-                          },
-                        ),
-                      ),
-                      SizedBox(
-                        width: width,
-                        child: DropdownButtonFormField<String>(
-                          key: ValueKey('source-$_source'),
-                          initialValue: _source,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Sumber pesanan',
-                          ),
-                          items: [
-                            const DropdownMenuItem(
-                              value: _allValues,
-                              child: Text('Semua sumber'),
-                            ),
-                            for (final source in PosTransactionSource.values)
-                              DropdownMenuItem(
-                                value: source.name,
-                                child: Text(source.label),
-                              ),
-                          ],
-                          onChanged: (value) {
-                            if (value != null) {
-                              setState(() => _source = value);
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  );
-                },
+                ),
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              const SizedBox(height: 10),
+              Row(
                 children: [
-                  ActionChip(
-                    label: const Text('Hari ini'),
-                    avatar: const Icon(Icons.today, size: 16),
-                    onPressed: () => _setQuickRange(0),
+                  Expanded(
+                    child: Center(
+                      child: ActionChip(
+                        label: const Text('Hari ini'),
+                        avatar: const Icon(Icons.today, size: 16),
+                        onPressed: () => _setQuickRange(0),
+                      ),
+                    ),
                   ),
-                  ActionChip(
-                    label: const Text('7 hari terakhir'),
-                    avatar: const Icon(Icons.date_range, size: 16),
-                    onPressed: () => _setQuickRange(6),
+                  Expanded(
+                    child: Center(
+                      child: ActionChip(
+                        label: const Text('7 hari terakhir'),
+                        avatar: const Icon(Icons.date_range, size: 16),
+                        onPressed: () => _setQuickRange(6),
+                      ),
+                    ),
                   ),
-                  ActionChip(
-                    label: const Text('Bulan ini'),
-                    avatar: const Icon(Icons.calendar_month, size: 16),
-                    onPressed: _setThisMonth,
+                  Expanded(
+                    child: Center(
+                      child: ActionChip(
+                        label: const Text('Bulan ini'),
+                        avatar: const Icon(Icons.calendar_month, size: 16),
+                        onPressed: _setThisMonth,
+                      ),
+                    ),
                   ),
                 ],
               ),
+              const SizedBox(height: 4),
+              InkWell(
+                onTap: () =>
+                    setState(() => _advancedExpanded = !_advancedExpanded),
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.filter_alt_outlined, size: 18),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Filter lanjutan',
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      if (_activeFilterCount > 0) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          '($_activeFilterCount aktif)',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: AdminColors.muted),
+                        ),
+                      ],
+                      const Spacer(),
+                      Icon(
+                        _advancedExpanded
+                            ? Icons.expand_less
+                            : Icons.expand_more,
+                        size: 20,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_advancedExpanded)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      const gap = 12.0;
+                      final maxWidth = constraints.maxWidth;
+                      final columns = maxWidth >= 1080
+                          ? 4
+                          : maxWidth >= 660
+                          ? 2
+                          : 1;
+                      final width = columns == 1
+                          ? maxWidth
+                          : (maxWidth - gap * (columns - 1)) / columns;
+                      return Wrap(
+                        spacing: gap,
+                        runSpacing: gap,
+                        children: [
+                          SizedBox(
+                            width: width,
+                            child: _DateRangeField(
+                              range: _range,
+                              onTap: _pickRange,
+                            ),
+                          ),
+                          SizedBox(
+                            width: width,
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey('cashier-$_cashier'),
+                              initialValue: _cashier,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Kasir',
+                              ),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: _allCashiers,
+                                  child: Text(_allCashiers),
+                                ),
+                                for (final cashier in _cashiers)
+                                  DropdownMenuItem(
+                                    value: cashier,
+                                    child: Text(cashier),
+                                  ),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) {
+                                  setState(() => _cashier = value);
+                                }
+                              },
+                            ),
+                          ),
+                          SizedBox(
+                            width: width,
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey('method-$_method'),
+                              initialValue: _method,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Metode bayar',
+                              ),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: _allValues,
+                                  child: Text('Semua metode'),
+                                ),
+                                for (final method in PosPaymentMethod.values)
+                                  DropdownMenuItem(
+                                    value: method.name,
+                                    child: Text(method.label),
+                                  ),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) {
+                                  setState(() => _method = value);
+                                }
+                              },
+                            ),
+                          ),
+                          SizedBox(
+                            width: width,
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey('status-$_status'),
+                              initialValue: _status,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Status',
+                              ),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: _allValues,
+                                  child: Text('Semua status'),
+                                ),
+                                for (final status
+                                    in PosTransactionStatus.values)
+                                  DropdownMenuItem(
+                                    value: status.name,
+                                    child: Text(status.label),
+                                  ),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) {
+                                  setState(() => _status = value);
+                                }
+                              },
+                            ),
+                          ),
+                          if (!_sourceLocked)
+                            SizedBox(
+                              width: width,
+                              child: DropdownButtonFormField<String>(
+                                key: ValueKey('source-$_source'),
+                                initialValue: _source,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Sumber pesanan',
+                                ),
+                                items: [
+                                  const DropdownMenuItem(
+                                    value: _allValues,
+                                    child: Text('Semua sumber'),
+                                  ),
+                                  for (final source
+                                      in PosTransactionSource.values)
+                                    DropdownMenuItem(
+                                      value: source.name,
+                                      child: Text(source.label),
+                                    ),
+                                ],
+                                onChanged: (value) {
+                                  if (value != null) {
+                                    setState(() => _source = value);
+                                  }
+                                },
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
             ],
           ),
         ),
@@ -612,13 +690,21 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
         AdminSectionCard(
           title: 'Ringkasan metode pembayaran',
           subtitle: 'Hanya transaksi lunas yang dihitung sebagai omzet',
-          child: Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              for (final summary in _paymentSummary)
-                _PaymentSummaryChip(summary: summary),
-            ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = 10.0;
+              final columns = constraints.maxWidth >= 720 ? 4 : 2;
+              final width =
+                  (constraints.maxWidth - gap * (columns - 1)) / columns;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final summary in _paymentSummary)
+                    _PaymentSummaryChip(summary: summary, width: width),
+                ],
+              );
+            },
           ),
         ),
         if (remoteError != null) ...[
@@ -646,11 +732,7 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
       );
     }
     if (filtered.isEmpty) {
-      return _ResultCard(
-        child: _EmptyState(
-          onReset: _resetFilters,
-        ),
-      );
+      return _ResultCard(child: _EmptyState(onReset: _resetFilters));
     }
 
     return LayoutBuilder(
@@ -680,18 +762,12 @@ class _PosHistoryViewState extends ConsumerState<PosHistoryView> {
         await _openDetail(transaction);
       case _HistoryAction.thermal58:
         await _runPrint(
-          () => ReceiptPdfService.printThermal(
-            transaction,
-            ReceiptPaper.mm58,
-          ),
+          () => ReceiptPdfService.printThermal(transaction, ReceiptPaper.mm58),
           'Struk thermal 58 mm',
         );
       case _HistoryAction.thermal80:
         await _runPrint(
-          () => ReceiptPdfService.printThermal(
-            transaction,
-            ReceiptPaper.mm80,
-          ),
+          () => ReceiptPdfService.printThermal(transaction, ReceiptPaper.mm80),
           'Struk thermal 80 mm',
         );
       case _HistoryAction.printPdf:
@@ -933,10 +1009,7 @@ class _TransactionTableRow extends StatelessWidget {
                       onPressed: onDetail,
                       child: const Text('Detail'),
                     ),
-                    _ActionMenu(
-                      transaction: transaction,
-                      onSelected: onAction,
-                    ),
+                    _ActionMenu(transaction: transaction, onSelected: onAction),
                   ],
                 ),
               ),
@@ -1039,10 +1112,7 @@ class _TransactionCard extends StatelessWidget {
               Text(
                 'Kasir: ${transaction.cashierName} • '
                 '${transaction.itemCount} item',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AdminColors.muted,
-                ),
+                style: const TextStyle(fontSize: 12, color: AdminColors.muted),
               ),
               const Divider(height: 20, color: AdminColors.border),
               Row(
@@ -1061,14 +1131,8 @@ class _TransactionCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  TextButton(
-                    onPressed: onDetail,
-                    child: const Text('Detail'),
-                  ),
-                  _ActionMenu(
-                    transaction: transaction,
-                    onSelected: onAction,
-                  ),
+                  TextButton(onPressed: onDetail, child: const Text('Detail')),
+                  _ActionMenu(transaction: transaction, onSelected: onAction),
                 ],
               ),
             ],
@@ -1080,10 +1144,7 @@ class _TransactionCard extends StatelessWidget {
 }
 
 class _ActionMenu extends StatelessWidget {
-  const _ActionMenu({
-    required this.transaction,
-    required this.onSelected,
-  });
+  const _ActionMenu({required this.transaction, required this.onSelected});
 
   final PosTransaction transaction;
   final ValueChanged<_HistoryAction> onSelected;
@@ -1097,7 +1158,10 @@ class _ActionMenu extends StatelessWidget {
       itemBuilder: (context) => [
         const PopupMenuItem(
           value: _HistoryAction.detail,
-          child: _MenuLabel(icon: Icons.visibility_outlined, label: 'Lihat detail'),
+          child: _MenuLabel(
+            icon: Icons.visibility_outlined,
+            label: 'Lihat detail',
+          ),
         ),
         const PopupMenuDivider(),
         const PopupMenuItem(
@@ -1155,11 +1219,7 @@ class _ActionMenu extends StatelessWidget {
 }
 
 class _MenuLabel extends StatelessWidget {
-  const _MenuLabel({
-    required this.icon,
-    required this.label,
-    this.color,
-  });
+  const _MenuLabel({required this.icon, required this.label, this.color});
 
   final IconData icon;
   final String label;
@@ -1204,18 +1264,15 @@ class _MethodPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final (foreground, background) = switch (method) {
       PosPaymentMethod.tunai => (AdminColors.green, AdminColors.greenSoft),
-      PosPaymentMethod.qris => (
-          AdminColors.primary,
-          const Color(0xFFF5DBCD),
-        ),
+      PosPaymentMethod.qris => (AdminColors.primary, const Color(0xFFF5DBCD)),
       PosPaymentMethod.transfer => (
-          const Color(0xFF2F5AA8),
-          const Color(0xFFE8EFFB),
-        ),
+        const Color(0xFF2F5AA8),
+        const Color(0xFFE8EFFB),
+      ),
       PosPaymentMethod.debit => (
-          const Color(0xFF6B4BA1),
-          const Color(0xFFF1ECFA),
-        ),
+        const Color(0xFF6B4BA1),
+        const Color(0xFFF1ECFA),
+      ),
     };
 
     return Container(
@@ -1247,13 +1304,13 @@ class _StatusPill extends StatelessWidget {
       PosTransactionStatus.lunas => (AdminColors.green, AdminColors.greenSoft),
       PosTransactionStatus.dibatalkan => (AdminColors.red, AdminColors.redSoft),
       PosTransactionStatus.refund => (
-          const Color(0xFFA35B00),
-          const Color(0xFFFFF0D8),
-        ),
+        const Color(0xFFA35B00),
+        const Color(0xFFFFF0D8),
+      ),
       PosTransactionStatus.tertunda => (
-          const Color(0xFF3B5BDB),
-          const Color(0xFFE7EDFF),
-        ),
+        const Color(0xFF3B5BDB),
+        const Color(0xFFE7EDFF),
+      ),
     };
 
     return Container(
@@ -1287,15 +1344,16 @@ class _PaymentSummary {
 }
 
 class _PaymentSummaryChip extends StatelessWidget {
-  const _PaymentSummaryChip({required this.summary});
+  const _PaymentSummaryChip({required this.summary, required this.width});
 
   final _PaymentSummary summary;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
     final active = summary.count > 0;
     return Container(
-      width: 210,
+      width: width,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: active ? AdminColors.soft : AdminColors.canvas,
@@ -1320,15 +1378,28 @@ class _PaymentSummaryChip extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${summary.method.label} • ${summary.count} trx',
+                  summary.method.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AdminColors.muted,
                   ),
                 ),
                 Text(
+                  '${summary.count} trx',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: AdminColors.muted,
+                  ),
+                ),
+                Text(
                   rp(summary.amount),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontWeight: FontWeight.w800,
                     color: active ? AdminColors.text : AdminColors.muted,
@@ -1352,10 +1423,7 @@ class _ResultCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: child,
-      ),
+      child: Padding(padding: const EdgeInsets.all(18), child: child),
     );
   }
 }
@@ -1428,9 +1496,7 @@ class _ErrorState extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({
-    required this.onReset,
-  });
+  const _EmptyState({required this.onReset});
 
   final VoidCallback onReset;
 
@@ -1524,11 +1590,7 @@ class _InfoBanner extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.info_outline,
-            size: 18,
-            color: Color(0xFFA35B00),
-          ),
+          const Icon(Icons.info_outline, size: 18, color: Color(0xFFA35B00)),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -1601,7 +1663,9 @@ class _PosTransactionDetailDialogState
         ..clearSnackBars()
         ..showSnackBar(
           SnackBar(
-            content: Text('Gagal menyiapkan $label: ${friendlyErrorMessage(error)}'),
+            content: Text(
+              'Gagal menyiapkan $label: ${friendlyErrorMessage(error)}',
+            ),
             backgroundColor: AdminColors.red,
             behavior: SnackBarBehavior.floating,
           ),
@@ -1664,7 +1728,8 @@ class _PosTransactionDetailDialogState
   @override
   Widget build(BuildContext context) {
     final maxHeight = MediaQuery.of(context).size.height * 0.88;
-    final canChangeStatus = !_transaction.isRemote &&
+    final canChangeStatus =
+        !_transaction.isRemote &&
         _transaction.status == PosTransactionStatus.lunas;
 
     return Dialog(
@@ -1789,9 +1854,11 @@ class _PosTransactionDetailDialogState
                       padding: const EdgeInsets.all(12),
                       child: Column(
                         children: [
-                          for (var index = 0;
-                              index < _transaction.items.length;
-                              index++)
+                          for (
+                            var index = 0;
+                            index < _transaction.items.length;
+                            index++
+                          )
                             _DetailItemRow(
                               item: _transaction.items[index],
                               isLast: index == _transaction.items.length - 1,
@@ -1865,9 +1932,7 @@ class _PosTransactionDetailDialogState
                         decoration: BoxDecoration(
                           color: const Color(0xFFFFF7E8),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: const Color(0xFFF0D9A8),
-                          ),
+                          border: Border.all(color: const Color(0xFFF0D9A8)),
                         ),
                         child: Text(
                           'Catatan: ${_transaction.note}',
@@ -1886,8 +1951,8 @@ class _PosTransactionDetailDialogState
                             onPressed: _busy
                                 ? null
                                 : () => _updateStatus(
-                                      PosTransactionStatus.dibatalkan,
-                                    ),
+                                    PosTransactionStatus.dibatalkan,
+                                  ),
                             icon: const Icon(
                               Icons.cancel_outlined,
                               size: 18,
@@ -1903,8 +1968,8 @@ class _PosTransactionDetailDialogState
                             onPressed: _busy
                                 ? null
                                 : () => _updateStatus(
-                                      PosTransactionStatus.refund,
-                                    ),
+                                    PosTransactionStatus.refund,
+                                  ),
                             icon: const Icon(
                               Icons.assignment_return_outlined,
                               size: 18,
@@ -1940,12 +2005,12 @@ class _PosTransactionDetailDialogState
                         onPressed: _busy
                             ? null
                             : () => _runPrint(
-                                  () => ReceiptPdfService.printThermal(
-                                    _transaction,
-                                    ReceiptPaper.mm58,
-                                  ),
-                                  'Struk thermal 58 mm',
+                                () => ReceiptPdfService.printThermal(
+                                  _transaction,
+                                  ReceiptPaper.mm58,
                                 ),
+                                'Struk thermal 58 mm',
+                              ),
                         icon: const Icon(Icons.print_outlined, size: 18),
                         label: const Text('Thermal 58'),
                       ),
@@ -1953,12 +2018,12 @@ class _PosTransactionDetailDialogState
                         onPressed: _busy
                             ? null
                             : () => _runPrint(
-                                  () => ReceiptPdfService.printThermal(
-                                    _transaction,
-                                    ReceiptPaper.mm80,
-                                  ),
-                                  'Struk thermal 80 mm',
+                                () => ReceiptPdfService.printThermal(
+                                  _transaction,
+                                  ReceiptPaper.mm80,
                                 ),
+                                'Struk thermal 80 mm',
+                              ),
                         icon: const Icon(Icons.print_outlined, size: 18),
                         label: const Text('Thermal 80'),
                       ),
@@ -1966,11 +2031,11 @@ class _PosTransactionDetailDialogState
                         onPressed: _busy
                             ? null
                             : () => _runPrint(
-                                  () => ReceiptPdfService.printDocument(
-                                    _transaction,
-                                  ),
-                                  'Invoice PDF',
+                                () => ReceiptPdfService.printDocument(
+                                  _transaction,
                                 ),
+                                'Invoice PDF',
+                              ),
                         icon: const Icon(
                           Icons.picture_as_pdf_outlined,
                           size: 18,
@@ -1981,11 +2046,11 @@ class _PosTransactionDetailDialogState
                         onPressed: _busy
                             ? null
                             : () => _runPrint(
-                                  () => ReceiptPdfService.shareDocument(
-                                    _transaction,
-                                  ),
-                                  'Unduhan PDF',
+                                () => ReceiptPdfService.shareDocument(
+                                  _transaction,
                                 ),
+                                'Unduhan PDF',
+                              ),
                         style: FilledButton.styleFrom(
                           backgroundColor: AdminColors.primary,
                           foregroundColor: Colors.white,
@@ -2028,10 +2093,7 @@ class _DetailInfo extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 3),
-          Text(
-            value,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
         ],
       ),
     );
@@ -2051,9 +2113,7 @@ class _DetailItemRow extends StatelessWidget {
       decoration: isLast
           ? null
           : const BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: AdminColors.border),
-              ),
+              border: Border(bottom: BorderSide(color: AdminColors.border)),
             ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2068,10 +2128,7 @@ class _DetailItemRow extends StatelessWidget {
             ),
             child: Text(
               '${item.qty}x',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-              ),
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
             ),
           ),
           const SizedBox(width: 10),

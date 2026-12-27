@@ -114,6 +114,19 @@ String? validateWhatsappNumber(String raw) {
   return null;
 }
 
+/// Normalisasi nomor WhatsApp gerai: izinkan awalan lokal `08...` → `628...`.
+String normalizeStoreWhatsApp(String raw) {
+  final cleaned = normalizeWhatsappNumber(raw);
+  if (cleaned.startsWith('0') && cleaned.length >= 10 && cleaned.length <= 13) {
+    return '62${cleaned.substring(1)}';
+  }
+  return cleaned;
+}
+
+/// Validasi nomor WhatsApp gerai (menerima awalan 08... yang dikonversi ke 628...).
+String? validateStoreWhatsApp(String raw) =>
+    validateWhatsappNumber(normalizeStoreWhatsApp(raw));
+
 /// Ketersediaan ojek langganan untuk penugasan pengantaran (FR-A17).
 enum OjekAvailability {
   /// Saklar Online dimatikan — tidak menerima penugasan.

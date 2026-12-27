@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/core/logic/operational_logic.dart';
 import 'package:lapak_jajanan/data/models/admin_settings.dart';
 import 'package:lapak_jajanan/data/services/supabase_service.dart';
 import 'package:lapak_jajanan/utils/error_message_helper.dart';
@@ -19,6 +20,7 @@ class AdminSettingsState {
     this.locations = const [],
     this.drivers = const [],
     this.deliverySettings,
+    this.storeWhatsAppNumber = '',
     this.isLoading = false,
     this.loadError,
   });
@@ -26,6 +28,7 @@ class AdminSettingsState {
   final List<LocationSettings> locations;
   final List<OjekDriverSetting> drivers;
   final DeliverySettings? deliverySettings;
+  final String storeWhatsAppNumber;
   final bool isLoading;
 
   /// Pesan gagal muat dari Supabase; data pratinjau tetap ditampilkan.
@@ -35,6 +38,7 @@ class AdminSettingsState {
     List<LocationSettings>? locations,
     List<OjekDriverSetting>? drivers,
     DeliverySettings? deliverySettings,
+    String? storeWhatsAppNumber,
     bool? isLoading,
     String? loadError,
     bool clearLoadError = false,
@@ -46,6 +50,8 @@ class AdminSettingsState {
       deliverySettings: clearDeliverySettings
           ? null
           : deliverySettings ?? this.deliverySettings,
+      storeWhatsAppNumber:
+          storeWhatsAppNumber ?? this.storeWhatsAppNumber,
       isLoading: isLoading ?? this.isLoading,
       loadError: clearLoadError ? null : loadError ?? this.loadError,
     );
@@ -87,11 +93,13 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
       state = state.copyWith(
         locations: locations.map(LocationSettings.fromMap).toList(),
         drivers: drivers.map(OjekDriverSetting.fromMap).toList(),
-        deliverySettings: settingsRow != null
+deliverySettings: settingsRow != null
             ? DeliverySettings.fromMap(settingsRow)
             : null,
-        isLoading: false,
-      );
+          storeWhatsAppNumber:
+              (settingsRow?['whatsapp_number'] as String?) ?? '',
+          isLoading: false,
+        );
     } catch (error) {
       // Jangan mengganti data Supabase dengan data contoh saat koneksi gagal.
       state = state.copyWith(
@@ -257,6 +265,18 @@ class AdminSettingsController extends Notifier<AdminSettingsState> {
         ? DeliverySettings.fromMap(await _service.updateStoreSettings(values))
         : DeliverySettings.fromMap(values);
     state = state.copyWith(deliverySettings: saved);
+  }
+
+  /// Simpan nomor WhatsApp gerai ke `store_settings.whatsapp_number`.
+  /// Format PRD: `628...` (11–15 digit, tanpa `+`/spasi).
+  Future<void> saveStoreWhatsApp(String raw) async {
+    final normalized = normalizeStoreWhatsApp(raw);
+    final error = validateWhatsappNumber(normalized);
+    if (error != null) throw FormatException(error);
+    if (_remote) {
+      await _service.updateStoreSettings({'whatsapp_number': normalized});
+    }
+    state = state.copyWith(storeWhatsAppNumber: normalized);
   }
 
   /// Koordinat (latitude, longitude) dari lokasi aktif pertama yang memiliki koordinat,

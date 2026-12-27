@@ -18,7 +18,7 @@
 --   - Tabel/index memakai IF NOT EXISTS, fungsi CREATE OR REPLACE.
 --   - Policy/menu bucket memakai DROP IF EXISTS + CREATE, bucket ON CONFLICT.
 --   - Tidak menghapus data aplikasi. Tabel legacy `shipping_rates` (mode
---     ongkir zona, sudah tidak dipakai) hanya dibersihkan bila ada.
+--     ongkir zona, sudah tidak dipakai) tetap dipertahankan bila masih ada.
 --
 -- Perubahan struktur ke depan: buat file migrasi BARU di
 -- supabase/migrations/ (jangan edit baseline ini untuk perubahan baru).
@@ -26,12 +26,8 @@
 
 -- ============================================================================
 -- BASELINE IDEMPOTEN — aman dijalankan di database baru dari nol atau diulang.
--- (Tidak menghapus data aplikasi. Kolom/objek lama yang tidak lagi dipakai,
---  seperti `shipping_rates`, disiapkan untuk dibersihkan secara sadar.)
+-- (Tidak menghapus data aplikasi atau tabel legacy.)
 -- ============================================================================
-
--- Bersihkan tabel lama yang sudah tidak dipakai (mode ongkir per_km final).
-DROP TABLE IF EXISTS public.shipping_rates CASCADE;
 
 -- ============================================================================
 -- 1. EXTENSION
@@ -102,6 +98,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   ticket_code VARCHAR(20) UNIQUE NOT NULL,
   location_id UUID REFERENCES public.locations(id),
   ojek_id UUID REFERENCES public.ojek_drivers(id) ON DELETE SET NULL,
+  shipping_rate_id UUID,
   order_source VARCHAR(20) NOT NULL
     CHECK (order_source IN ('WEB_QR', 'POS_WALKIN')),
   order_type VARCHAR(20) NOT NULL
@@ -149,7 +146,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
 CREATE TABLE IF NOT EXISTS public.order_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id UUID REFERENCES public.orders(id) ON DELETE CASCADE,
-  menu_id UUID REFERENCES public.menus(id),
+  menu_id UUID REFERENCES public.menus(id) ON DELETE NO ACTION,
   menu_name VARCHAR(150) NOT NULL,
   selected_toppings JSONB DEFAULT '[]'::JSONB,
   quantity INT NOT NULL CHECK (quantity > 0),
@@ -182,7 +179,10 @@ CREATE TABLE IF NOT EXISTS public.store_settings (
   delivery_base_fee INTEGER NOT NULL DEFAULT 2000,
   delivery_fee_per_km INTEGER NOT NULL DEFAULT 2000,
   delivery_distance_multiplier NUMERIC(3, 2) NOT NULL DEFAULT 1.00,
-  delivery_max_km NUMERIC(5, 2) NOT NULL DEFAULT 10.00
+  delivery_max_km NUMERIC(5, 2) NOT NULL DEFAULT 10.00,
+  delivery_pricing_mode TEXT NOT NULL DEFAULT 'per_km'
+    CHECK (delivery_pricing_mode IN ('per_km', 'per_zone')),
+  whatsapp_number VARCHAR(25)
 );
 
 INSERT INTO public.store_settings (id)
@@ -209,6 +209,39 @@ CREATE TABLE IF NOT EXISTS public.payment_audit_logs (
   metadata JSONB NOT NULL DEFAULT '{}'::JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Pastikan kolom yang dipakai aplikasi tersedia walau tabelnya sudah ada.
+ALTER TABLE public.locations
+  ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS ojek_id UUID REFERENCES public.ojek_drivers(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS shipping_rate_id UUID,
+  ADD COLUMN IF NOT EXISTS delivery_lat DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS delivery_lng DOUBLE PRECISION;
+ALTER TABLE public.orders
+  ALTER COLUMN shipping_rate_id DROP NOT NULL;
+
+ALTER TABLE public.order_items
+  ADD COLUMN IF NOT EXISTS menu_id UUID;
+ALTER TABLE public.order_items
+  DROP CONSTRAINT IF EXISTS order_items_menu_id_fkey;
+ALTER TABLE public.order_items
+  ADD CONSTRAINT order_items_menu_id_fkey
+  FOREIGN KEY (menu_id) REFERENCES public.menus(id) ON DELETE NO ACTION;
+
+ALTER TABLE public.store_settings
+  ADD COLUMN IF NOT EXISTS delivery_base_fee INTEGER NOT NULL DEFAULT 2000,
+  ADD COLUMN IF NOT EXISTS delivery_fee_per_km INTEGER NOT NULL DEFAULT 2000,
+  ADD COLUMN IF NOT EXISTS delivery_max_km NUMERIC(5, 2) NOT NULL DEFAULT 10.00,
+  ADD COLUMN IF NOT EXISTS delivery_distance_multiplier NUMERIC(3, 2) NOT NULL DEFAULT 1.00,
+  ADD COLUMN IF NOT EXISTS delivery_pricing_mode TEXT NOT NULL DEFAULT 'per_km'
+    CHECK (delivery_pricing_mode IN ('per_km', 'per_zone')),
+  ADD COLUMN IF NOT EXISTS order_sound_url TEXT,
+  ADD COLUMN IF NOT EXISTS order_sound_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS whatsapp_number VARCHAR(25);
 
 -- Metadata kolom penting.
 COMMENT ON COLUMN public.locations.latitude IS
@@ -648,17 +681,16 @@ GRANT ALL ON TABLE public.rate_limits, public.payment_audit_logs
 -- ---------------------------------------------------------------------------
 -- 5.1 locations
 -- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS "public_read_locations" ON public.locations;
 CREATE POLICY "public_read_locations"
   ON public.locations FOR SELECT TO anon, authenticated
-  USING (
-    is_deleted = FALSE
-    AND latitude IS NOT NULL
-    AND longitude IS NOT NULL
-  );
+  USING (is_deleted = FALSE);
+DROP POLICY IF EXISTS "admin_manage_locations" ON public.locations;
 CREATE POLICY "admin_manage_locations"
   ON public.locations FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
   WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+DROP POLICY IF EXISTS "owner_manage_locations" ON public.locations;
 CREATE POLICY "owner_manage_locations"
   ON public.locations FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner')
@@ -667,9 +699,11 @@ CREATE POLICY "owner_manage_locations"
 -- ---------------------------------------------------------------------------
 -- 5.2 categories
 -- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS "public_read_categories" ON public.categories;
 CREATE POLICY "public_read_categories"
   ON public.categories FOR SELECT TO anon, authenticated
   USING (true);
+DROP POLICY IF EXISTS "admin_manage_categories" ON public.categories;
 CREATE POLICY "admin_manage_categories"
   ON public.categories FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
@@ -678,9 +712,11 @@ CREATE POLICY "admin_manage_categories"
 -- ---------------------------------------------------------------------------
 -- 5.3 menus (semua menu termasuk stok habis tetap terbaca untuk label)
 -- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS "public_read_all_menus" ON public.menus;
 CREATE POLICY "public_read_all_menus"
   ON public.menus FOR SELECT TO anon, authenticated
   USING (true);
+DROP POLICY IF EXISTS "admin_manage_menus" ON public.menus;
 CREATE POLICY "admin_manage_menus"
   ON public.menus FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
@@ -689,9 +725,11 @@ CREATE POLICY "admin_manage_menus"
 -- ---------------------------------------------------------------------------
 -- 5.4 menu_toppings
 -- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS "public_read_all_toppings" ON public.menu_toppings;
 CREATE POLICY "public_read_all_toppings"
   ON public.menu_toppings FOR SELECT TO anon, authenticated
   USING (true);
+DROP POLICY IF EXISTS "admin_manage_toppings" ON public.menu_toppings;
 CREATE POLICY "admin_manage_toppings"
   ON public.menu_toppings FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
@@ -700,14 +738,17 @@ CREATE POLICY "admin_manage_toppings"
 -- ---------------------------------------------------------------------------
 -- 5.5 ojek_drivers (tidak dibuka ke publik)
 -- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS "admin_manage_ojek" ON public.ojek_drivers;
 CREATE POLICY "admin_manage_ojek"
   ON public.ojek_drivers FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
   WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+DROP POLICY IF EXISTS "owner_manage_ojek" ON public.ojek_drivers;
 CREATE POLICY "owner_manage_ojek"
   ON public.ojek_drivers FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner')
   WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
+DROP POLICY IF EXISTS "staff_read_ojek" ON public.ojek_drivers;
 CREATE POLICY "staff_read_ojek"
   ON public.ojek_drivers FOR SELECT TO authenticated
   USING (
@@ -718,16 +759,19 @@ CREATE POLICY "staff_read_ojek"
 -- ---------------------------------------------------------------------------
 -- 5.6 orders (admin, kasir, owner)
 -- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS "admin_manage_orders" ON public.orders;
 CREATE POLICY "admin_manage_orders"
   ON public.orders FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
   WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+DROP POLICY IF EXISTS "staff_read_orders" ON public.orders;
 CREATE POLICY "staff_read_orders"
   ON public.orders FOR SELECT TO authenticated
   USING (
     (SELECT auth.jwt() -> 'app_metadata' ->> 'role')
       IN ('admin', 'kasir', 'owner')
   );
+DROP POLICY IF EXISTS "staff_update_orders" ON public.orders;
 CREATE POLICY "staff_update_orders"
   ON public.orders FOR UPDATE TO authenticated
   USING (
@@ -738,6 +782,7 @@ CREATE POLICY "staff_update_orders"
     (SELECT auth.jwt() -> 'app_metadata' ->> 'role')
       IN ('admin', 'kasir', 'owner')
   );
+DROP POLICY IF EXISTS "owner_read_orders" ON public.orders;
 CREATE POLICY "owner_read_orders"
   ON public.orders FOR SELECT TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
@@ -745,10 +790,12 @@ CREATE POLICY "owner_read_orders"
 -- ---------------------------------------------------------------------------
 -- 5.7 order_items
 -- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS "admin_manage_order_items" ON public.order_items;
 CREATE POLICY "admin_manage_order_items"
   ON public.order_items FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
   WITH CHECK ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+DROP POLICY IF EXISTS "owner_read_order_items" ON public.order_items;
 CREATE POLICY "owner_read_order_items"
   ON public.order_items FOR SELECT TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
@@ -756,9 +803,11 @@ CREATE POLICY "owner_read_order_items"
 -- ---------------------------------------------------------------------------
 -- 5.8 app_versions
 -- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS "public_read_active_app_versions" ON public.app_versions;
 CREATE POLICY "public_read_active_app_versions"
   ON public.app_versions FOR SELECT TO anon, authenticated
   USING (is_active = TRUE);
+DROP POLICY IF EXISTS "admin_manage_app_versions" ON public.app_versions;
 CREATE POLICY "admin_manage_app_versions"
   ON public.app_versions FOR ALL TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'admin')
@@ -767,20 +816,24 @@ CREATE POLICY "admin_manage_app_versions"
 -- ---------------------------------------------------------------------------
 -- 5.9 store_settings (baca publik untuk checkout; tulis admin & owner)
 -- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS "public_read_store_settings" ON public.store_settings;
 CREATE POLICY "public_read_store_settings"
   ON public.store_settings FOR SELECT TO anon, authenticated
   USING (true);
+DROP POLICY IF EXISTS "staff_read_store_settings" ON public.store_settings;
 CREATE POLICY "staff_read_store_settings"
   ON public.store_settings FOR SELECT TO authenticated
   USING (
     (SELECT auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'owner')
   );
+DROP POLICY IF EXISTS "staff_insert_store_settings" ON public.store_settings;
 CREATE POLICY "staff_insert_store_settings"
   ON public.store_settings FOR INSERT TO authenticated
   WITH CHECK (
     id = 1
     AND (SELECT auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'owner')
   );
+DROP POLICY IF EXISTS "staff_update_store_settings" ON public.store_settings;
 CREATE POLICY "staff_update_store_settings"
   ON public.store_settings FOR UPDATE TO authenticated
   USING (

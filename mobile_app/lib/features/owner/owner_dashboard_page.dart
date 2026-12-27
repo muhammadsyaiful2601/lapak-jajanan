@@ -18,6 +18,7 @@ import 'owner_analytics_controller.dart';
 import 'widgets/custom_charts.dart';
 import 'widgets/kpi_card.dart';
 import 'widgets/owner_shell.dart';
+import '../shared/widgets/mobile_motion.dart';
 
 class OwnerDashboardPage extends StatelessWidget {
   const OwnerDashboardPage({super.key});
@@ -62,6 +63,7 @@ class _OwnerDashboardContentState
     extends ConsumerState<_OwnerDashboardContent> {
   int _selectedPreset = 1;
   bool _isRefreshing = false;
+  bool _didSelectCustomPeriod = false;
   SalesDateRange _period = SalesDateRange.lastSevenDays();
   OwnerSalesSummary _summary = const OwnerSalesSummary.empty();
   List<TopMenuItem> _topMenus = const [];
@@ -134,6 +136,7 @@ class _OwnerDashboardContentState
   }
 
   Future<void> _selectCustomPeriod() async {
+    _didSelectCustomPeriod = false;
     final selected = await showDateRangePicker(
       context: context,
       firstDate: DateTime(2020),
@@ -144,11 +147,12 @@ class _OwnerDashboardContentState
       ),
     );
     if (selected == null || !mounted) return;
+    _didSelectCustomPeriod = true;
     setState(() {
       _selectedPreset = -1;
       _period = SalesDateRange.custom(selected.start, selected.end);
     });
-    unawaited(_loadSales());
+    await _loadSales();
   }
 
   @override
@@ -186,9 +190,11 @@ class _OwnerDashboardContentState
               child: Row(
                 children: [
                   Expanded(child: Text('Gagal memuat penjualan: $_loadError')),
-                  TextButton(
-                    onPressed: _loadSales,
-                    child: const Text('Coba lagi'),
+                  MobileAsyncActionButton(
+                    onAction: _loadSales,
+                    isSuccessful: () => _loadError == null,
+                    label: const Text('Coba lagi'),
+                    style: ActionButtonStyle.text,
                   ),
                 ],
               ),
@@ -213,64 +219,78 @@ class _OwnerDashboardContentState
               mainAxisSpacing: 14,
               mainAxisExtent: 280,
               children: [
-                KpiMetricCard(
-                  title: 'Total Penjualan (Gross)',
-                  value: _loadError == null
-                      ? formatRupiah(_summary.grossSales)
-                      : '—',
-                  badgeText: '${_summary.transactions}',
-                  badgeSubtext: 'transaksi berhasil',
-                  footerLeft: 'Periode: ${_period.label}',
-                  footerRight: 'Produk',
-                  icon: Icons.payments_rounded,
+                MobileStaggeredItem(
+                  index: 0,
+                  child: KpiMetricCard(
+                    title: 'Total Penjualan (Gross)',
+                    value: _loadError == null
+                        ? formatRupiah(_summary.grossSales)
+                        : '—',
+                    badgeText: '${_summary.transactions}',
+                    badgeSubtext: 'transaksi berhasil',
+                    footerLeft: 'Periode: ${_period.label}',
+                    footerRight: 'Produk',
+                    icon: Icons.payments_rounded,
+                  ),
                 ),
-                KpiMetricCard(
-                  title: 'Pendapatan Bersih (Net)',
-                  value: _loadError == null
-                      ? formatRupiah(_summary.netRevenue)
-                      : '—',
-                  valueColor: OwnerColors.primary,
-                  badgeText: 'Produk',
-                  badgeSubtext: 'di luar ongkos kirim',
-                  footerLeft: 'Ongkir terpisah',
-                  footerRight: _loadError == null
-                      ? formatRupiah(_summary.shippingFees)
-                      : '—',
-                  footerRightColor: OwnerColors.onSurface,
-                  icon: Icons.account_balance_wallet_rounded,
-                  iconBgColor: OwnerColors.tertiaryFixed,
-                  iconColor: OwnerColors.onTertiaryFixedVariant,
+                MobileStaggeredItem(
+                  index: 1,
+                  child: KpiMetricCard(
+                    title: 'Pendapatan Bersih (Net)',
+                    value: _loadError == null
+                        ? formatRupiah(_summary.netRevenue)
+                        : '—',
+                    valueColor: OwnerColors.primary,
+                    badgeText: 'Produk',
+                    badgeSubtext: 'di luar ongkos kirim',
+                    footerLeft: 'Ongkir terpisah',
+                    footerRight: _loadError == null
+                        ? formatRupiah(_summary.shippingFees)
+                        : '—',
+                    footerRightColor: OwnerColors.onSurface,
+                    icon: Icons.account_balance_wallet_rounded,
+                    iconBgColor: OwnerColors.tertiaryFixed,
+                    iconColor: OwnerColors.onTertiaryFixedVariant,
+                  ),
                 ),
-                KpiMetricCard(
-                  title: 'Jumlah Transaksi',
-                  value: _loadError == null ? '${_summary.transactions}' : '—',
-                  badgeText: _period.label,
-                  badgeSubtext: 'transaksi berbayar',
-                  footerLeft: 'Rata-rata per nota',
-                  footerRight: _loadError != null
-                      ? '—'
-                      : formatRupiah(
-                          _summary.transactions == 0
-                              ? 0
-                              : _summary.netRevenue / _summary.transactions,
-                        ),
-                  footerRightColor: OwnerColors.onSurface,
-                  icon: Icons.receipt_long_rounded,
-                  iconBgColor: OwnerColors.surfaceContainerHigh,
-                  iconColor: OwnerColors.secondary,
+                MobileStaggeredItem(
+                  index: 2,
+                  child: KpiMetricCard(
+                    title: 'Jumlah Transaksi',
+                    value: _loadError == null
+                        ? '${_summary.transactions}'
+                        : '—',
+                    badgeText: _period.label,
+                    badgeSubtext: 'transaksi berbayar',
+                    footerLeft: 'Rata-rata per nota',
+                    footerRight: _loadError != null
+                        ? '—'
+                        : formatRupiah(
+                            _summary.transactions == 0
+                                ? 0
+                                : _summary.netRevenue / _summary.transactions,
+                          ),
+                    footerRightColor: OwnerColors.onSurface,
+                    icon: Icons.receipt_long_rounded,
+                    iconBgColor: OwnerColors.surfaceContainerHigh,
+                    iconColor: OwnerColors.secondary,
+                  ),
                 ),
-                KpiMetricCard(
-                  title: 'Total Ongkos Kirim',
-                  value: _loadError == null
-                      ? formatRupiah(_summary.shippingFees)
-                      : '—',
-                  badgeText: 'Terpisah',
-                  badgeSubtext: 'bukan pendapatan produk',
-                  footerLeft: 'Periode: ${_period.label}',
-                  footerRight: '${_summary.transactions} transaksi',
-                  icon: Icons.restaurant_rounded,
-                  iconBgColor: OwnerColors.secondaryContainer,
-                  iconColor: OwnerColors.onSecondaryContainer,
+                MobileStaggeredItem(
+                  index: 3,
+                  child: KpiMetricCard(
+                    title: 'Total Ongkos Kirim',
+                    value: _loadError == null
+                        ? formatRupiah(_summary.shippingFees)
+                        : '—',
+                    badgeText: 'Terpisah',
+                    badgeSubtext: 'bukan pendapatan produk',
+                    footerLeft: 'Periode: ${_period.label}',
+                    footerRight: '${_summary.transactions} transaksi',
+                    icon: Icons.restaurant_rounded,
+                    iconBgColor: OwnerColors.secondaryContainer,
+                    iconColor: OwnerColors.onSecondaryContainer,
+                  ),
                 ),
               ],
             );
@@ -403,14 +423,19 @@ class _OwnerDashboardContentState
                   ),
                 );
               }),
-              OutlinedButton.icon(
-                onPressed: _selectCustomPeriod,
+              MobileAsyncActionButton(
+                onAction: _selectCustomPeriod,
+                isSuccessful: () =>
+                    _didSelectCustomPeriod && _loadError == null,
                 icon: const Icon(Icons.calendar_month_rounded, size: 15),
                 label: Text(_period.label),
+                style: ActionButtonStyle.outlined,
               ),
-              ElevatedButton.icon(
-                onPressed: _isRefreshing ? null : _loadSales,
-                style: ElevatedButton.styleFrom(
+              MobileAsyncActionButton(
+                onAction: _loadSales,
+                isSuccessful: () => _loadError == null,
+                enabled: !_isRefreshing,
+                buttonStyle: FilledButton.styleFrom(
                   backgroundColor: OwnerColors.primary,
                   foregroundColor: OwnerColors.onPrimary,
                   padding: const EdgeInsets.symmetric(
@@ -422,15 +447,8 @@ class _OwnerDashboardContentState
                   ),
                   elevation: 0,
                 ),
-                icon: AnimatedRotation(
-                  turns: _isRefreshing ? 1 : 0,
-                  duration: const Duration(milliseconds: 500),
-                  child: const Icon(Icons.sync_rounded, size: 16),
-                ),
-                label: const Text(
-                  'Refresh',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                ),
+                icon: const Icon(Icons.sync_rounded, size: 16),
+                label: const Text('Refresh'),
               ),
             ],
           ),

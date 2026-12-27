@@ -69,7 +69,7 @@ Map<String, dynamic> _githubReleaseJson({
     'assets': [
       {
         'id': int.parse(assetId),
-        'name': 'app-release.apk',
+        'name': 'Lapak-Jajanan-v${tag.replaceFirst('v', '')}.apk',
         'browser_download_url': 'https://example.com/$assetId.apk',
       },
     ],

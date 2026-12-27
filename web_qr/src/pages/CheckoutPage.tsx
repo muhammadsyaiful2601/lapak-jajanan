@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon, SectionCard } from '../components/customer-ui'
 import { useToast } from '../components/useToast'
@@ -88,6 +88,9 @@ export function CheckoutPage() {
   const [osrmDistanceKm, setOsrmDistanceKm] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [closedStoreModal, setClosedStoreModal] = useState(false)
+  const [closedStoreApology, setClosedStoreApology] = useState('')
+  const proceedDespiteClosedStoreRef = useRef(false)
 
   // Kode tiket dibuat otomatis (TKT-101, TKT-102, ...) saat halaman dibuka.
   const [ticketCode, setTicketCode] = useState('')
@@ -283,8 +286,7 @@ export function CheckoutPage() {
     setLocationState('shared')
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
+  async function submitOrder() {
     setError('')
 
     if (!supabase) {
@@ -307,9 +309,18 @@ export function CheckoutPage() {
       deliverySettingsLoading,
       deliverySettingsError,
       deliveryCalc,
+      allowClosedStore: proceedDespiteClosedStoreRef.current,
     })
-    if (validationError) {
-      setError(validationError)
+
+    if (validationError.ok === false) {
+      if ('closedStore' in validationError && validationError.closedStore) {
+        proceedDespiteClosedStoreRef.current = false
+        setClosedStoreApology(validationError.apology)
+        setClosedStoreModal(true)
+      } else if ('error' in validationError) {
+        proceedDespiteClosedStoreRef.current = false
+        setError(validationError.error)
+      }
       return
     }
     if (orderType === 'DELIVERY' && !coordinates) {
@@ -402,6 +413,11 @@ export function CheckoutPage() {
     } finally {
       setSubmitting(false)
     }
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    await submitOrder()
   }
 
   const locationBody = () => {
@@ -706,7 +722,7 @@ export function CheckoutPage() {
               ) : (
                 <>
                   <p className="c-field-hint c-delivery-help">
-                    Ongkir dihitung otomatis dari jarak gerak ke titik pengantaran Anda.
+                    Ongkir dihitung otomatis dari jarak gerai ke titik pengantaran Anda.
                   </p>
                   <div className="c-delivery-location">
                     <strong>Titik lokasi pengantaran</strong>
@@ -715,7 +731,7 @@ export function CheckoutPage() {
                     {pickupLocation?.latitude != null && pickupLocation?.longitude != null && (
                       <p className="c-helper" style={{ marginBottom: 8 }}>
                         <Icon name="storefront" />
-                        Posisi gerai <strong>{pickupLocation.name}</strong> ditampilkan pada peta (pin merah). Pilih titik antar Anda di sekitar gerai.
+                        Posisi gerai <strong>{pickupLocation.name}</strong> ditampilkan pada peta (pin cokelat). Pilih titik antar Anda di sekitar gerai.
                       </p>
                     )}
                     <DeliveryLocationMap
@@ -964,6 +980,40 @@ export function CheckoutPage() {
       </div>
 
       {toast}
+
+      {closedStoreModal && (
+        <div className="c-closed-store-overlay" role="dialog" aria-modal="true" aria-label="Gerai tutup">
+          <div className="c-closed-store-card">
+            <div className="c-circle-icon lg" style={{ background: '#fff3e0' }}>
+              <Icon name="store" />
+            </div>
+            <h3 className="c-closed-store-title">Gerai Sedang Tutup</h3>
+            <p className="c-closed-store-apology">{closedStoreApology}</p>
+            <div className="c-closed-store-actions">
+              <button
+                type="button"
+                className="c-closed-store-button c-closed-store-button-soft"
+                onClick={() => {
+                  setClosedStoreModal(false)
+                }}
+              >
+                Batal Pesanan
+              </button>
+              <button
+                type="button"
+                className="c-closed-store-button c-closed-store-button-primary"
+                onClick={() => {
+                  setClosedStoreModal(false)
+                  proceedDespiteClosedStoreRef.current = true
+                  void submitOrder()
+                }}
+              >
+                Pesan &amp; Bayar Nanti
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   )
 }

@@ -20,7 +20,7 @@ const STEP_META: Record<
 > = {
   MENUNGGU_KONFIRMASI: {
     title: 'Menunggu Konfirmasi',
-    description: 'Pesanan telah diterima kasir Lapak Jajan.',
+    description: 'Pesanan telah diterima kasir Lapak Jajanan.',
     time: '12:35 WIB',
     icon: 'check',
   },
@@ -50,8 +50,15 @@ const STEP_META: Record<
   },
 }
 
-const WA_NUMBER = '+62 813-8899-2345'
-const WA_DIGITS = '6281388992345'
+function waDigits(value?: string | null): string {
+  return (value ?? '').replace(/\D/g, '')
+}
+
+function openWhatsApp(phone?: string, message?: string) {
+  const target = waDigits(phone)
+  const text = message ? `?text=${encodeURIComponent(message)}` : ''
+  window.open(target ? `https://wa.me/${target}${text}` : `https://wa.me/${text}`, '_blank', 'noopener')
+}
 
 type RealtimeState = 'connecting' | 'live' | 'offline'
 
@@ -102,10 +109,6 @@ function statusDescription(
     return order.rejection_reason ?? STEP_META.DITOLAK.description
   }
   return STEP_META[status].description
-}
-
-function waDigits(value?: string | null): string {
-  return (value ?? '').replace(/\D/g, '')
 }
 
 export function TrackingPage() {
@@ -243,12 +246,6 @@ export function TrackingPage() {
       .catch(() => show('ID pesanan tidak dapat disalin.'))
   }
 
-  function openWhatsApp(phone?: string, message?: string) {
-    const target = waDigits(phone) || WA_DIGITS
-    const text = message ? `?text=${encodeURIComponent(message)}` : ''
-    window.open(`https://wa.me/${target}${text}`, '_blank', 'noopener')
-  }
-
   function stepTime(status: OrderStatus): string {
     if (!order) return '-'
     return statusTimestamp(order, status)
@@ -259,8 +256,24 @@ export function TrackingPage() {
     return statusDescription(order, status)
   }
 
+  function splitDeliveryAddress(address?: string | null) {
+    if (!address) return { alamat: '', patokan: '' }
+    const newlineMatch = address.match(/^(.*?)\n\s*Patokan:\s*(.*)$/s)
+    if (newlineMatch) {
+      return { alamat: newlineMatch[1].trim(), patokan: newlineMatch[2].trim() }
+    }
+    const idx = address.indexOf('Patokan:')
+    if (idx > -1) {
+      return {
+        alamat: address.slice(0, idx).replace(/,\s*$/, '').trim(),
+        patokan: address.slice(idx + 'Patokan:'.length).trim(),
+      }
+    }
+    return { alamat: address.trim(), patokan: '' }
+  }
+
   return (
-    <div className="c-shell">
+    <div className="c-shell c-track-shell">
       <header className="c-appbar">
         <button type="button" className="c-icon-button" aria-label="Kembali" onClick={() => navigate(-1)}>
           <Icon name="arrow_back" />
@@ -309,7 +322,26 @@ export function TrackingPage() {
 
         {order && (
           <>
-            <div className={`c-banner-success${isExpired || isFailed ? ' danger' : ''}`}>
+            {isQrisPending && order && (
+              <section className="c-track-card">
+                <button
+                  type="button"
+                  className="c-primary-button"
+                  onClick={() =>
+                    navigate(
+                      `/pay/${order.ticket_code}?token=${encodeURIComponent(trackingToken)}`,
+                    )
+                  }
+                >
+                  <Icon name="qr_code_scanner" />
+                  Buka Halaman Pembayaran QRIS
+                </button>
+              </section>
+            )}
+
+            <div className="c-track-layout">
+              <div className="c-track-col c-track-col-left">
+                <div className={`c-banner-success${isExpired || isFailed ? ' danger' : ''}`}>
               <span className="c-circle-icon">
                 <Icon name={isExpired || isFailed ? 'error' : 'check'} />
               </span>
@@ -345,23 +377,6 @@ export function TrackingPage() {
               </div>
               <Icon name={isExpired || isFailed ? 'report' : 'verified'} />
             </div>
-
-            {isQrisPending && order && (
-              <section className="c-track-card">
-                <button
-                  type="button"
-                  className="c-primary-button"
-                  onClick={() =>
-                    navigate(
-                      `/pay/${order.ticket_code}?token=${encodeURIComponent(trackingToken)}`,
-                    )
-                  }
-                >
-                  <Icon name="qr_code_scanner" />
-                  Buka Halaman Pembayaran QRIS
-                </button>
-              </section>
-            )}
 
             <section className="c-track-card">
               <div className="c-greeting" style={{ alignItems: 'flex-start' }}>
@@ -402,11 +417,23 @@ export function TrackingPage() {
               {isDelivery && order?.delivery_address && (
                 <p className="c-detail-line" style={{ marginTop: 10 }}>
                   <Icon name="location_on" />
-                  <span>{order.delivery_address}</span>
+                  <span>{splitDeliveryAddress(order.delivery_address).alamat}</span>
+                  {splitDeliveryAddress(order.delivery_address).patokan && (
+                    <span
+                      style={{
+                        display: 'block',
+                        marginTop: 3,
+                        fontSize: 11,
+                        color: 'var(--c-on-surface-variant)',
+                      }}
+                    >
+                      Patokan: {splitDeliveryAddress(order.delivery_address).patokan}
+                    </span>
+                  )}
                 </p>
               )}
 
-              <div className="c-eta-box">
+              <div className={`c-eta-box${order?.order_status === 'SELESAI' ? ' c-eta-success' : ''}`}>
                 <Icon name="schedule" />
                 <div>
                   <small>{order?.order_type === 'PICKUP' ? 'Lokasi Pickup' : 'Estimasi Tiba'}</small>
@@ -422,50 +449,7 @@ export function TrackingPage() {
               </div>
             </section>
 
-            {isDelivery && (
-              <section className="c-ojek-card">
-                <span className="c-circle-icon lg" style={{ background: '#2e7d32' }}>
-                  <Icon name="two_wheeler" />
-                </span>
-                <div className="c-ojek-main">
-                  <span className="c-ojek-tag">
-                    {ojek ? 'OJEK LANGGANAN BERTUGAS' : 'OJEK LANGGANAN'}
-                  </span>
-                  <h3>{ojek ? ojek.name : 'Menunggu penugasan ojek'}</h3>
-                  <p>
-                    {ojek
-                      ? ojek.vehicle_plate || 'Tanpa plat'
-                      : 'Admin akan menugaskan ojek setelah pesanan dikonfirmasi.'}
-                  </p>
-                </div>
-              </section>
-            )}
-
-            <section className="c-wa-card">
-              <span className="c-circle-icon lg" style={{ background: '#2e7d32' }}>
-                <Icon name="chat" />
-              </span>
-              <div className="c-wa-card-main">
-                <span className="c-wa-tag">TERKIRIM OTOMATIS</span>
-                <h3>Struk Resmi Digital via WhatsApp</h3>
-                <p>Struk rincian biaya dan nomor pesanan telah dikirim ke {WA_NUMBER}.</p>
-                <button
-                  type="button"
-                  className="c-wa-button"
-                  onClick={() =>
-                    openWhatsApp(
-                      WA_DIGITS,
-                      `Halo Lapak Jajan, saya ingin menanyakan pesanan ${displayTicket}.`,
-                    )
-                  }
-                >
-                  <Icon name="forum" />
-                  Buka Obrolan WhatsApp Gerai
-                </button>
-              </div>
-            </section>
-
-            {isRejected && (
+            {isRejected ? (
               <section className="c-track-card">
                 <div className="c-error-box" role="alert">
                   <Icon name="cancel" />
@@ -481,106 +465,162 @@ export function TrackingPage() {
                   Buat Pesanan Baru
                 </button>
               </section>
-            )}
+            ) : (
+              <section className="c-track-card">
+                <h3>
+                  <Icon name="timeline" />
+                  <span>Pelacakan Pesanan</span>
+                  <span className="c-badge green tiny">{realtimeLabel}</span>
+                </h3>
 
-            {!isRejected && (
-            <section className="c-track-card">
-              <h3>
-                <Icon name="timeline" />
-                <span>Pelacakan Pesanan</span>
-                <span className="c-badge green tiny">{realtimeLabel}</span>
-              </h3>
+                <p className="c-live-note">
+                  <span className={`c-live-dot ${realtime}`} />
+                  {realtimeLabel}
+                  {lastUpdated
+                    ? ` • diperbarui ${lastUpdated.toLocaleTimeString('id-ID', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}`
+                    : ' • menunggu data'}
+                </p>
 
-              <p className="c-live-note">
-                <span className={`c-live-dot ${realtime}`} />
-                {realtimeLabel}
-                {lastUpdated
-                  ? ` • diperbarui ${lastUpdated.toLocaleTimeString('id-ID', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}`
-                  : ' • menunggu data'}
-              </p>
-
-              {STATUS_FLOW.map((status, index) => {
-                const state = index < currentIndex ? 'done' : index === currentIndex ? 'active' : 'pending'
-                const meta = STEP_META[status]
-                return (
-                  <div key={status} className={`c-timeline-step ${state}`}>
-                    <div className="c-timeline-rail">
-                      <span className={`c-timeline-dot ${state}`}>
-                        <Icon name={meta.icon} />
-                      </span>
-                      {index < STATUS_FLOW.length - 1 && (
-                        <span className={`c-timeline-line${index < currentIndex ? ' done' : ''}`} />
-                      )}
-                    </div>
-                    <div className="c-timeline-body">
-                      <div className="c-timeline-head">
-                        <strong>{meta.title}</strong>
-                        <time>{stepTime(status)}</time>
+                {STATUS_FLOW.map((status, index) => {
+                  const state = index < currentIndex ? 'done' : index === currentIndex ? 'active' : 'pending'
+                  const meta = STEP_META[status]
+                  return (
+                    <div key={status} className={`c-timeline-step ${state}`}>
+                      <div className="c-timeline-rail">
+                        <span className={`c-timeline-dot ${state}`}>
+                          <Icon name={meta.icon} />
+                        </span>
+                        {index < STATUS_FLOW.length - 1 && (
+                          <span className={`c-timeline-line${index < currentIndex ? ' done' : ''}`} />
+                        )}
                       </div>
-                      <p>{stepDescription(status)}</p>
+                      <div className="c-timeline-body">
+                        <div className="c-timeline-head">
+                          <strong>{meta.title}</strong>
+                          <time>{stepTime(status)}</time>
+                        </div>
+                        <p>{stepDescription(status)}</p>
+                      </div>
+                    </div>
+                  )
+                })}
+              </section>
+            )}
+              </div>
+
+              <div className="c-track-col c-track-col-right">
+                {isDelivery && (
+                  <section className="c-ojek-card">
+                    <span className="c-circle-icon lg" style={{ background: '#2e7d32' }}>
+                      <Icon name="two_wheeler" />
+                    </span>
+                    <div className="c-ojek-main">
+                      <span className="c-ojek-tag">
+                        {ojek ? 'OJEK LANGGANAN BERTUGAS' : 'OJEK LANGGANAN'}
+                      </span>
+                      <h3>{ojek ? ojek.name : 'Menunggu penugasan ojek'}</h3>
+                      <p>
+                        {ojek
+                          ? ojek.vehicle_plate || 'Tanpa plat'
+                          : 'Admin akan menugaskan ojek setelah pesanan dikonfirmasi.'}
+                      </p>
+                    </div>
+                  </section>
+                )}
+
+                <section className="c-wa-card">
+                  <span className="c-circle-icon lg" style={{ background: '#2e7d32' }}>
+                    <Icon name="chat" />
+                  </span>
+                  <div className="c-wa-card-main">
+                    <span className="c-wa-tag">SIAP VIA WHATSAPP</span>
+                    <h3>Struk Resmi Digital via WhatsApp</h3>
+                    <p>
+                      Simpan atau kirim rincian pesanan Anda melalui WhatsApp gerai.
+                    </p>
+                    <button
+                      type="button"
+                      className="c-wa-button"
+                      onClick={() =>
+                        openWhatsApp(
+                          undefined,
+                          `Halo Lapak Jajanan, saya ingin menanyakan pesanan ${displayTicket}.`,
+                        )
+                      }
+                    >
+                      <Icon name="forum" />
+                      Buka Obrolan WhatsApp Gerai
+                    </button>
+                  </div>
+                </section>
+
+                <section className="c-track-card">
+                  <div className="c-menu-head">
+                    <h3>Rincian Menu</h3>
+                    <span>
+                      {itemsToDisplay.length > 0
+                        ? `${itemsToDisplay.length} Produk`
+                        : 'Belum ada item'}
+                    </span>
+                  </div>
+
+                  {itemsToDisplay.map((item, index) => (
+                    <div className="c-menu-row" key={`${item.menu_name}-${index}`}>
+                      <span className="c-qty">{item.quantity}x</span>
+                      <span className="c-name">
+                        {item.menu_name}
+                        {item.selected_toppings.length > 0
+                          ? ` (${item.selected_toppings.join(', ')})`
+                          : ''}
+                        {item.item_note ? ` • ${item.item_note}` : ''}
+                      </span>
+                      <span className="c-price">{formatRupiah(Number(item.subtotal))}</span>
+                    </div>
+                  ))}
+
+                  <div className="c-cost-box">
+                    <div className="c-cost-row">
+                      <span>Subtotal</span>
+                      <strong>{formatRupiah(subtotal)}</strong>
+                    </div>
+                    <div className="c-cost-row">
+                      <span>{order?.order_type === 'PICKUP' ? 'Biaya Layanan Pickup' : 'Ongkos Kirim Delivery'}</span>
+                      <strong>{shipping === 0 ? 'Gratis' : formatRupiah(shipping)}</strong>
+                    </div>
+                    <div className="c-cost-row total">
+                      <span>Total Pembayaran</span>
+                      <strong>{formatRupiah(total)}</strong>
+                    </div>
+                    <div className="c-paid-row">
+                      <Icon name="verified" />
+                      <span>
+                        {isPaid
+                          ? order?.payment_method === 'CASH'
+                            ? 'Lunas Tunai'
+                            : 'Lunas QRIS'
+                          : isExpired
+                            ? 'QRIS Kedaluwarsa'
+                            : isFailed
+                              ? 'Pembayaran Gagal'
+                              : 'Belum Dibayar'}
+                      </span>
                     </div>
                   </div>
-                )
-              })}
-            </section>
-            )}
+                </section>
 
-            <section className="c-track-card">
-              <div className="c-menu-head">
-                <h3>Rincian Menu</h3>
-                <span>
-                  {itemsToDisplay.length > 0
-                    ? `${itemsToDisplay.length} Produk`
-                    : 'Belum ada item'}
-                </span>
+                <button
+                  type="button"
+                  className="c-primary-button c-track-order-btn"
+                  onClick={() => navigate('/')}
+                >
+                  <Icon name="restaurant_menu" />
+                  Pesan Menu Lainnya
+                </button>
               </div>
-
-              {itemsToDisplay.map((item, index) => (
-                <div className="c-menu-row" key={`${item.menu_name}-${index}`}>
-                  <span className="c-qty">{item.quantity}x</span>
-                  <span className="c-name">
-                    {item.menu_name}
-                    {item.selected_toppings.length > 0
-                      ? ` (${item.selected_toppings.join(', ')})`
-                      : ''}
-                    {item.item_note ? ` • ${item.item_note}` : ''}
-                  </span>
-                  <span className="c-price">{formatRupiah(Number(item.subtotal))}</span>
-                </div>
-              ))}
-
-              <div className="c-cost-box">
-                <div className="c-cost-row">
-                  <span>Subtotal</span>
-                  <strong>{formatRupiah(subtotal)}</strong>
-                </div>
-                <div className="c-cost-row">
-                  <span>{order?.order_type === 'PICKUP' ? 'Biaya Layanan Pickup' : 'Ongkos Kirim Delivery'}</span>
-                  <strong>{shipping === 0 ? 'Gratis' : formatRupiah(shipping)}</strong>
-                </div>
-                <div className="c-cost-row total">
-                  <span>Total Pembayaran</span>
-                  <strong>{formatRupiah(total)}</strong>
-                </div>
-                <div className="c-paid-row">
-                  <Icon name="verified" />
-                  <span>
-                    {isPaid
-                      ? order?.payment_method === 'CASH'
-                        ? 'Lunas Tunai'
-                        : 'Lunas QRIS'
-                      : isExpired
-                        ? 'QRIS Kedaluwarsa'
-                        : isFailed
-                          ? 'Pembayaran Gagal'
-                          : 'Belum Dibayar'}
-                  </span>
-                </div>
-              </div>
-            </section>
+            </div>
           </>
         )}
       </main>

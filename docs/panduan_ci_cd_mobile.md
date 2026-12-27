@@ -200,7 +200,7 @@ sukses berisi JSON seperti:
   "version_name": "1.0.1",
   "version_code": 2,
   "is_force_update": false,
-  "apk_url": "https://github.com/.../app-release.apk"
+  "apk_url": "https://github.com/.../Lapak-Jajanan-v1.0.1.apk"
 }
 ```
 
@@ -227,7 +227,7 @@ sukses berisi JSON seperti:
    > hapus lalu buat ulang rilis/tag yang sama dari commit yang sudah benar.
 
 3. Workflow `Release Mobile APK` berjalan otomatis: build APK, unggah artifact,
-   dan publikasikan GitHub Release berisi `app-release.apk`.
+   dan publikasikan GitHub Release berisi `Lapak-Jajanan-v<versi>.apk`.
 4. Aplikasi membaca GitHub Release ini langsung dan menampilkan notifikasi
    bagi pengguna yang build-nya lebih lama. Webhook ke Edge Function
    (`app_versions`) hanya opsional/jalur lama.
@@ -260,7 +260,7 @@ muncul bila aplikasi lama belum di-update.
 - [ ] `flutter analyze` bersih di `mobile_app/`.
 - [ ] `flutter build apk --release` berhasil lokal (dengan atau tanpa keystore
       rilis).
-- [ ] Tag `v*` memicu workflow dan GitHub Release berisi `app-release.apk`.
+- [ ] Tag `v*` memicu workflow dan GitHub Release berisi `Lapak-Jajanan-v<versi>.apk`.
 - [ ] Delivery webhook berwarna hijau (HTTP 200) di GitHub.
 - [ ] Baris baru muncul di `app_versions` dengan `version_code` yang benar.
 - [ ] Aplikasi versi lama menampilkan dialog update, tombol **Update Sekarang**

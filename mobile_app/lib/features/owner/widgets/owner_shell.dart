@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lapak_jajanan/core/auth/auth_service.dart';
 
 import '../../../core/theme/owner_theme.dart';
 
@@ -118,6 +119,9 @@ class OwnerShell extends StatelessWidget {
     BuildContext context, {
     bool closeDrawerOnTap = false,
   }) {
+    final user = AuthService.currentUser;
+    final role = user?.appMetadata['role']?.toString();
+    final email = user?.email ?? 'Akun Owner';
     final content = Column(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -189,7 +193,11 @@ class OwnerShell extends StatelessWidget {
                         onSelectMenu(index);
                         if (closeDrawerOnTap) Navigator.pop(context);
                       },
-                      child: Container(
+                      child: AnimatedContainer(
+                        duration: Duration(
+                          milliseconds: closeDrawerOnTap ? 260 : 0,
+                        ),
+                        curve: Curves.easeOutCubic,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,
                           vertical: 11,
@@ -239,51 +247,57 @@ class OwnerShell extends StatelessWidget {
           color: OwnerColors.surfaceContainer.withValues(alpha: 0.6),
           child: Column(
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: OwnerColors.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 20,
-                      backgroundColor: OwnerColors.primary,
-                      child: Text(
-                        'HG',
-                        style: TextStyle(
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => context.go('/profile'),
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: OwnerColors.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      const CircleAvatar(
+                        radius: 20,
+                        backgroundColor: OwnerColors.primary,
+                        child: Icon(
+                          Icons.person_rounded,
                           color: OwnerColors.onPrimary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
                         ),
                       ),
-                    ),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Hendra Gunawan',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: OwnerColors.onSurface,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              email,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: OwnerColors.onSurface,
+                              ),
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            'Owner Access',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: OwnerColors.onSurfaceVariant,
+                            Text(
+                              role == null
+                                  ? 'Profil & akun'
+                                  : 'Profil & akun · ${role.toUpperCase()}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: OwnerColors.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: OwnerColors.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 10),

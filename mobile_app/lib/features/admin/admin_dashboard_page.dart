@@ -6,6 +6,7 @@ import 'package:lapak_jajanan/core/logic/operational_logic.dart';
 import 'package:lapak_jajanan/features/admin/admin_settings_controller.dart';
 import 'package:lapak_jajanan/features/shared/widgets/admin_widgets.dart';
 import 'package:lapak_jajanan/features/shared/widgets/update_available_banner.dart';
+import 'package:lapak_jajanan/features/shared/widgets/mobile_motion.dart';
 
 class AdminDashboardPage extends ConsumerWidget {
   const AdminDashboardPage({super.key});
@@ -121,7 +122,10 @@ class AdminDashboardPage extends ConsumerWidget {
                   for (var index = 0; index < metrics.length; index++) ...[
                     if (index > 0) const SizedBox(width: 10),
                     Expanded(
-                      child: SizedBox(height: 112, child: metrics[index]),
+                      child: MobileStaggeredItem(
+                        index: index,
+                        child: SizedBox(height: 112, child: metrics[index]),
+                      ),
                     ),
                   ],
                 ],
@@ -140,7 +144,10 @@ class AdminDashboardPage extends ConsumerWidget {
                   for (var index = 0; index < shortcuts.length; index++) ...[
                     if (index > 0) const SizedBox(width: 10),
                     Expanded(
-                      child: SizedBox(height: 60, child: shortcuts[index]),
+                      child: MobileStaggeredItem(
+                        index: index + metrics.length,
+                        child: SizedBox(height: 60, child: shortcuts[index]),
+                      ),
                     ),
                   ],
                 ],
@@ -186,7 +193,10 @@ class AdminDashboardPage extends ConsumerWidget {
             mainAxisSpacing: 12,
             crossAxisSpacing: 12,
             mainAxisExtent: 112,
-            children: metrics,
+            children: [
+              for (var index = 0; index < metrics.length; index++)
+                MobileStaggeredItem(index: index, child: metrics[index]),
+            ],
           ),
           const SizedBox(height: 22),
           Text(
@@ -204,7 +214,13 @@ class AdminDashboardPage extends ConsumerWidget {
             mainAxisSpacing: 12,
             crossAxisSpacing: 12,
             mainAxisExtent: 60,
-            children: shortcuts,
+            children: [
+              for (var index = 0; index < shortcuts.length; index++)
+                MobileStaggeredItem(
+                  index: index + metrics.length,
+                  child: shortcuts[index],
+                ),
+            ],
           ),
         ],
       ),
@@ -307,8 +323,8 @@ class _MetricCard extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  value,
+                child: RollingNumber(
+                  value: value,
                   maxLines: 1,
                   style: const TextStyle(
                     fontSize: 26,

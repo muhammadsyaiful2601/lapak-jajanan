@@ -46,6 +46,7 @@ class AppShell extends StatelessWidget {
     ..._managementDestinations,
     ..._operationalDestinations,
     ..._outletDestinations,
+    _Destination('Profil & Akun', Icons.account_circle_outlined, '/profile'),
   ];
 
   static const _mobileDestinations = [
@@ -69,12 +70,7 @@ class AppShell extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth >= 800) {
-          final primaryIndex = _mobileDestinations.indexWhere(
-            (destination) => destination.path == selectedPath,
-          );
-          final selectedIndex = primaryIndex < 0
-              ? (selectedPath.startsWith('/admin/') ? 1 : 0)
-              : primaryIndex;
+          final selectedIndex = _mobileIndexForPath(selectedPath);
           return Scaffold(
             backgroundColor: AdminColors.canvas,
             body: SafeArea(
@@ -115,12 +111,7 @@ class AppShell extends StatelessWidget {
           );
         }
 
-        final destinationIndex = _mobileDestinations.indexWhere(
-          (destination) => destination.path == selectedPath,
-        );
-        final mobileIndex = destinationIndex < 0
-            ? (selectedPath.startsWith('/admin/') ? 1 : 0)
-            : destinationIndex;
+        final mobileIndex = _mobileIndexForPath(selectedPath);
         return Scaffold(
           backgroundColor: AdminColors.canvas,
           drawer: _MobileDrawer(
@@ -148,6 +139,8 @@ class AppShell extends StatelessWidget {
           body: SafeArea(top: false, bottom: false, child: child),
           bottomNavigationBar: NavigationBar(
             selectedIndex: mobileIndex < 0 ? 0 : mobileIndex,
+            animationDuration: const Duration(milliseconds: 260),
+            indicatorShape: const StadiumBorder(),
             onDestinationSelected: (index) =>
                 context.go(_mobileDestinations[index].path),
             destinations: [
@@ -161,6 +154,15 @@ class AppShell extends StatelessWidget {
         );
       },
     );
+  }
+
+  int _mobileIndexForPath(String path) {
+    if (path == '/admin/transactions') return 2; // Pesanan
+    if (path == '/admin/pos-history') return 3; // Kasir
+    final index = _mobileDestinations.indexWhere(
+      (destination) => destination.path == path,
+    );
+    return index < 0 ? (path.startsWith('/admin/') ? 1 : 0) : index;
   }
 
   String _selectedPath(String path) {
@@ -392,14 +394,16 @@ class _DesktopHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              const CircleAvatar(
-                radius: 18,
-                backgroundColor: AdminColors.primary,
-                child: Text(
-                  'A',
-                  style: TextStyle(
+              IconButton(
+                tooltip: 'Profil & Akun',
+                onPressed: () => context.go('/profile'),
+                icon: const CircleAvatar(
+                  radius: 18,
+                  backgroundColor: AdminColors.primary,
+                  child: Icon(
+                    Icons.person_outline,
                     color: Colors.white,
-                    fontWeight: FontWeight.w700,
+                    size: 20,
                   ),
                 ),
               ),

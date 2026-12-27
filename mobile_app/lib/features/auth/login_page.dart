@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/core/auth/auth_service.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
+import 'package:lapak_jajanan/features/shared/widgets/mobile_motion.dart';
 import 'package:lapak_jajanan/utils/error_message_helper.dart';
 
 class LoginPage extends StatelessWidget {
@@ -133,6 +134,7 @@ class _LoginFormState extends State<_LoginForm> {
   final _formKey = GlobalKey<FormState>();
   bool _obscure = true;
   bool _loading = false;
+  bool _didLogin = false;
   String? _error;
 
   @override
@@ -143,6 +145,7 @@ class _LoginFormState extends State<_LoginForm> {
   }
 
   Future<void> _submit() async {
+    _didLogin = false;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() {
       _loading = true;
@@ -154,6 +157,7 @@ class _LoginFormState extends State<_LoginForm> {
         password: _passwordController.text,
       );
       if (!mounted) return;
+      _didLogin = true;
       context.go('/');
     } catch (error) {
       if (!mounted) return;
@@ -286,9 +290,11 @@ class _LoginFormState extends State<_LoginForm> {
                 ),
               ],
               const SizedBox(height: 20),
-              FilledButton.icon(
+              MobileAsyncActionButton(
                 key: const Key('login-submit-button'),
-                onPressed: _loading ? null : _submit,
+                enabled: !_loading,
+                onAction: _submit,
+                isSuccessful: () => _didLogin,
                 icon: _loading
                     ? const SizedBox(
                         width: 18,
@@ -300,7 +306,7 @@ class _LoginFormState extends State<_LoginForm> {
                       )
                     : const Icon(Icons.login),
                 label: Text(_loading ? 'Memproses...' : 'Masuk'),
-                style: FilledButton.styleFrom(
+                buttonStyle: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(52),
                   backgroundColor: const Color(0xFF8A4A2A),
                   foregroundColor: Colors.white,

@@ -7,8 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// ditampilkan kepada pengguna akhir.
 String friendlyErrorMessage(Object error) {
   // ---- Jaringan / koneksi ----
-  if (error is SocketException ||
-      error is TimeoutException) {
+  if (error is SocketException || error is TimeoutException) {
     return 'Tidak ada koneksi internet. Periksa Wi-Fi atau data seluler Anda, lalu coba lagi.';
   }
 
@@ -23,6 +22,10 @@ String friendlyErrorMessage(Object error) {
     }
     if (message.contains('email not confirmed')) {
       return 'Email belum dikonfirmasi. Silakan periksa kotak masuk email Anda.';
+    }
+    if (message.contains('already registered') ||
+        message.contains('already been registered')) {
+      return 'Alamat email tersebut sudah digunakan akun lain.';
     }
     if (message.contains('session') ||
         message.contains('refresh token') ||

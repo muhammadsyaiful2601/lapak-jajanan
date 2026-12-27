@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/owner_theme.dart';
+import '../../shared/widgets/mobile_motion.dart';
 
 class KpiMetricCard extends StatelessWidget {
   final String title;
@@ -74,14 +75,15 @@ class KpiMetricCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Text(
-            value,
+          RollingNumber(
+            value: value,
             style: TextStyle(
               fontSize: 28,
               fontWeight: FontWeight.w700,
               color: valueColor,
               letterSpacing: -0.5,
             ),
+            maxLines: 1,
           ),
           const SizedBox(height: 6),
           Row(

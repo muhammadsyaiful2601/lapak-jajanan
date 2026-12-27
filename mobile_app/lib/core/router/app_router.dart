@@ -8,6 +8,7 @@ import 'package:lapak_jajanan/features/admin/locations_page.dart';
 import 'package:lapak_jajanan/features/admin/orders_page.dart';
 import 'package:lapak_jajanan/features/admin/toppings_page.dart';
 import 'package:lapak_jajanan/features/auth/login_page.dart';
+import 'package:lapak_jajanan/features/auth/profile_page.dart';
 import 'package:lapak_jajanan/features/owner/owner_dashboard_page.dart';
 import 'package:lapak_jajanan/features/owner/owner_locations_page.dart';
 import 'package:lapak_jajanan/features/pos/pos_page.dart';
@@ -57,6 +58,7 @@ final appRouter = GoRouter(
   },
   routes: [
     _fadeScaleRoute('/login', (context, state) => const LoginPage()),
+    _fadeScaleRoute('/profile', (context, state) => const ProfilePage()),
     ShellRoute(
       pageBuilder: (context, state, child) => buildFadeScaleTransitionPage(
         key: state.pageKey,
@@ -64,10 +66,7 @@ final appRouter = GoRouter(
       ),
       routes: [
         _fadeScaleRoute('/', (context, state) => const AdminDashboardPage()),
-        _fadeScaleRoute(
-          '/admin/menu',
-          (context, state) => const CatalogPage(),
-        ),
+        _fadeScaleRoute('/admin/menu', (context, state) => const CatalogPage()),
         _softSlideRoute(
           '/admin/categories',
           (context, state) => const CategoriesPage(),

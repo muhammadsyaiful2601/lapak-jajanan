@@ -120,10 +120,29 @@ jobs:
             --build-name "${{ steps.version.outputs.version_name }}" \
             --build-number "${{ steps.version.outputs.version_code }}"
 
+      - name: Ubah nama APK hasil build
+        id: rename_apk
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          OUT="mobile_app/build/app/outputs/flutter-apk"
+          # Flutter menamai salinannya app-release.apk; fallback bila hasil Gradle
+          # sudah memakai nama berprefix.
+          SRC="$OUT/app-release.apk"
+          if [ ! -f "$SRC" ]; then
+            SRC="$OUT/Lapak-Jajanan-v${VERSION_NAME}-release.apk"
+          fi
+          test -f "$SRC"
+          DST="$OUT/Lapak-Jajanan-v${VERSION_NAME}.apk"
+          mv -f "$SRC" "$DST"
+          echo "apk_path=$DST" >> "$GITHUB_OUTPUT"
+          echo "APK: $DST"
+
       - name: Verifikasi APK
         run: |
           set -euo pipefail
-          APK="mobile_app/build/app/outputs/flutter-apk/app-release.apk"
+          APK="${{ steps.rename_apk.outputs.apk_path }}"
           test -s "$APK"
           ls -lh "$APK"
 
@@ -131,7 +150,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lapak-jajanan-${{ steps.version.outputs.version_name }}
-          path: mobile_app/build/app/outputs/flutter-apk/app-release.apk
+          path: ${{ steps.rename_apk.outputs.apk_path }}
           if-no-files-found: error
 
       - name: Publikasikan GitHub Release
@@ -144,7 +163,7 @@ jobs:
 
             <!-- version_code: ${{ steps.version.outputs.version_code }} -->
             <!-- force_update: false -->
-          files: mobile_app/build/app/outputs/flutter-apk/app-release.apk
+          files: ${{ steps.rename_apk.outputs.apk_path }}
           generate_release_notes: true
           draft: false
           prerelease: false

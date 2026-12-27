@@ -391,6 +391,11 @@ class _RatesTabState extends ConsumerState<_RatesTab> {
   bool _feePerKmTouched = false;
   int? _syncedBaseFee;
   int? _syncedFeePerKm;
+  late final TextEditingController _waCtrl;
+  bool _waTouched = false;
+  String? _waError;
+  String? _syncedWa;
+  bool _waSaving = false;
 
   @override
   void initState() {
@@ -412,6 +417,7 @@ class _RatesTabState extends ConsumerState<_RatesTab> {
     _multiplierCtrl = TextEditingController(
       text: settings?.distanceMultiplier.toStringAsFixed(2) ?? '1.00',
     );
+    _waCtrl = TextEditingController(text: '');
   }
 
   @override
@@ -420,12 +426,18 @@ class _RatesTabState extends ConsumerState<_RatesTab> {
     _feePerKmCtrl.dispose();
     _maxKmCtrl.dispose();
     _multiplierCtrl.dispose();
+    _waCtrl.dispose();
     super.dispose();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final wa = ref.read(adminSettingsProvider).storeWhatsAppNumber;
+    if (!_waTouched && wa != _syncedWa) {
+      _waCtrl.text = wa;
+      _syncedWa = wa;
+    }
     final settings = ref.read(adminSettingsProvider).deliverySettings;
     if (settings == null) return;
     if (!_baseFeeTouched && settings.baseFee != _syncedBaseFee) {
@@ -513,6 +525,37 @@ class _RatesTabState extends ConsumerState<_RatesTab> {
     }
   }
 
+  Future<void> _simpanWa(BuildContext context) async {
+    final error = validateStoreWhatsApp(_waCtrl.text);
+    if (error != null) {
+      setState(() => _waError = error);
+      return;
+    }
+    setState(() {
+      _waSaving = true;
+      _waError = null;
+    });
+    try {
+      await ref
+          .read(adminSettingsProvider.notifier)
+          .saveStoreWhatsApp(_waCtrl.text);
+      _waCtrl.text = normalizeStoreWhatsApp(_waCtrl.text);
+      _syncedWa = _waCtrl.text;
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nomor WhatsApp gerai disimpan.')),
+        );
+      }
+    } catch (error) {
+      if (context.mounted) {
+        setState(() => _waError = friendlyErrorMessage(error));
+      }
+    } finally {
+      if (mounted) setState(() => _waSaving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -522,6 +565,68 @@ class _RatesTabState extends ConsumerState<_RatesTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        // ---------- Kontak Gerai (WhatsApp) ----------
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Kontak Gerai (WhatsApp)',
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Nomor ini dipakai untuk notifikasi dan struk pesanan via WhatsApp.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _waCtrl,
+                  keyboardType: TextInputType.phone,
+                  maxLength: 15,
+                  onChanged: (_) => _waTouched = true,
+                  decoration: InputDecoration(
+                    labelText: 'Nomor WhatsApp Gerai',
+                    hintText: 'Contoh: 6281234567890',
+                    border: const OutlineInputBorder(),
+                    helperText: 'Tanpa "+"; awalan 08... otomatis jadi 628...',
+                    counterText: '',
+                  ),
+                ),
+                if (_waError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _waError!,
+                    style: TextStyle(
+                      color: theme.colorScheme.error,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _waSaving ? null : () => _simpanWa(context),
+                    icon: _waSaving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.save, size: 18),
+                    label: Text(_waSaving ? 'Menyimpan...' : 'Simpan Nomor WhatsApp'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
         // ---------- Form Pengaturan Ongkir Per Kilometer ----------
         Card(
           child: Padding(

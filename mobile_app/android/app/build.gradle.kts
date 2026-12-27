@@ -87,6 +87,18 @@ android {
     }
 }
 
+// Nama file APK konsisten antara build lokal dan CI, tanpa spasi agar aman
+// di URL unduhan: Lapak-Jajanan-v<versi>-<buildType>.apk.
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set(
+                "Lapak-Jajanan-v${output.versionName.get().split('+').first()}-${variant.name}.apk",
+            )
+        }
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
