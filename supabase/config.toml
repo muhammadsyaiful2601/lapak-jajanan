@@ -1,5 +1,11 @@
 project_id = "lapak-jajanan"
 
+# Hanya digunakan Supabase CLI lokal untuk testing; tidak memengaruhi project
+# remote saat `db push` atau deployment.
+[db.seed]
+enabled = true
+sql_paths = ["../database/seed_dev.sql"]
+
 # Checkout pelanggan anonim (CASH & QRIS): verifikasi JWT dimatikan, tetapi
 # fungsi tetap memvalidasi payload dan menghitung ulang harga di server.
 [functions.create-online-order]

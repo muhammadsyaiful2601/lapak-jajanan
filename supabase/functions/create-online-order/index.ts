@@ -5,7 +5,7 @@ import {
   isMockMode,
   type MidtransItemDetail,
 } from '../_shared/midtrans.ts'
-import { errorMessage, json, preflight } from '../_shared/http.ts'
+import { errorMessage, getCorsHeaders, json, preflight } from '../_shared/http.ts'
 import { enforceRateLimit } from '../_shared/rateLimit.ts'
 
 /**

@@ -13,10 +13,43 @@ menggabungkan atau menghapus migrasi yang mungkin sudah tercatat di database.
 | `seed_dev.sql` | Data development/UAT idempoten; juga membuat akun demo admin/owner dengan password awal tetap. Jangan pernah jalankan di produksi. |
 | `seed_dev_accounts.ps1` | Alternatif untuk membuat/memperbarui akun admin/owner dengan password yang diminta secara interaktif lewat Auth Admin API. |
 
-**Pilih satu alur skema:** database baru via SQL Editor → jalankan hanya
-`database_schema.sql`; project yang sudah memakai Supabase CLI → jalankan
-`supabase db push` untuk migrasi yang belum diterapkan. Jangan campur kedua
-alur pada project yang sama.
+**Testing lokal:** gunakan Supabase CLI; migrasi dan seeder development
+dijalankan otomatis. **Database baru melalui SQL Editor:** jalankan hanya
+`database_schema.sql`. **Project remote yang sudah memakai Supabase CLI:**
+gunakan `supabase db push` untuk migrasi yang belum diterapkan. Jangan campur
+alur SQL Editor dan CLI pada project yang sama.
+
+## Testing lokal (tanpa deploy)
+
+1. Pastikan Docker Desktop berjalan dengan Linux containers.
+2. Dari root repository jalankan:
+
+   ```powershell
+   npx --yes supabase@latest start
+   ```
+
+   Supabase lokal menerapkan semua file migrasi secara berurutan. Konfigurasi
+   `[db.seed]` di `supabase/config.toml` lalu menjalankan
+   `database/seed_dev.sql` secara otomatis setelah migrasi. Ini membuat tabel,
+   kolom arsip menu, data demo, dan akun testing hanya di database lokal.
+3. Untuk perubahan Edge Function dengan hot reload, buka terminal lain dan
+   jalankan `npx --yes supabase@latest functions serve` dari root repository.
+   Fungsi tersedia melalui URL lokal Supabase; tidak perlu deploy.
+4. Arahkan `web_qr/.env.local` ke Supabase lokal:
+
+   ```dotenv
+   VITE_SUPABASE_URL=http://127.0.0.1:54321
+   VITE_SUPABASE_PUBLISHABLE_KEY=<publishable-key dari supabase status lokal>
+   ```
+
+   Ambil publishable key dari output `npx --yes supabase@latest status`, lalu
+   jalankan `npm run dev` dari folder `web_qr`. Jangan masukkan service-role
+   key ke file web.
+
+Jika stack lokal sudah pernah dibuat sebelum konfigurasi seed ini ditambahkan,
+`npx --yes supabase@latest db reset` akan menerapkan ulang migrasi dan seeder
+**pada database lokal saja** serta menghapus data lokal. Jangan jalankan reset
+ini untuk project remote/produksi.
 
 ## Reset / setup database dari nol
 

@@ -4,7 +4,8 @@
  * dipisahkan koma). Tidak pernah menggunakan wildcard '*'.
  */
 
-const DEFAULT_LOCAL_ORIGINS = [
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://lapak-jajanan.vercel.app',
   'http://localhost:5173',
   'http://localhost:4173',
   'http://127.0.0.1:5173',
@@ -16,12 +17,12 @@ function normalizeOrigin(origin: string): string {
 }
 
 export function allowedOrigins(): string[] {
-  const configured = Deno.env.get('APP_ORIGIN') ?? ''
-  const parsed = configured
-    .split(',')
+  const envOrigins = [Deno.env.get('APP_ORIGIN'), Deno.env.get('ALLOWED_ORIGIN')]
+    .filter((value): value is string => typeof value === 'string')
+    .flatMap((value) => value.split(','))
     .map(normalizeOrigin)
     .filter((item) => item.length > 0 && item !== '*')
-  return parsed.length > 0 ? parsed : DEFAULT_LOCAL_ORIGINS
+  return Array.from(new Set([...DEFAULT_ALLOWED_ORIGINS, ...envOrigins]))
 }
 
 export function isOriginAllowed(origin: string | null): boolean {
@@ -30,7 +31,7 @@ export function isOriginAllowed(origin: string | null): boolean {
   return allowedOrigins().includes(normalized)
 }
 
-export function corsHeaders(req?: Request): Record<string, string> {
+export function getCorsHeaders(req?: Request): Record<string, string> {
   const origins = allowedOrigins()
   const reqOrigin = req?.headers.get('origin') ?? null
   const matchedOrigin =
@@ -47,6 +48,9 @@ export function corsHeaders(req?: Request): Record<string, string> {
   }
 }
 
+/** Alias untuk kompatibilitas dengan kode lama. */
+export const corsHeaders = getCorsHeaders
+
 export function json(
   body: unknown,
   status = 200,
@@ -56,7 +60,7 @@ export function json(
   return new Response(JSON.stringify(body), {
     status,
     headers: {
-      ...corsHeaders(req),
+      ...getCorsHeaders(req),
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
       ...extraHeaders,
@@ -74,7 +78,7 @@ export function preflight(req: Request): Response | null {
     if (origin && !isOriginAllowed(origin)) {
       return json({ error: 'Origin tidak diizinkan.' }, 403, req)
     }
-    return new Response('ok', { headers: corsHeaders(req) })
+    return new Response('ok', { headers: getCorsHeaders(req) })
   }
 
   if (req.method !== 'GET' && origin && !isOriginAllowed(origin)) {
