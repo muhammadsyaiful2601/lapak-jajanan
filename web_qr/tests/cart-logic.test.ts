@@ -163,6 +163,51 @@ describe('Cart reducer, persistence validation, and catalog sync', () => {
     const marked = syncCartWithCatalog(items, updatedMenus, outOfStockToppings)
     assert.equal(marked[0].isUnavailable, true)
   })
+
+  it('keeps unavailable, deleted, or missing menu lines with checkout guidance', () => {
+    const item = sampleItem()
+    const unavailable = syncCartWithCatalog(
+      [item],
+      [
+        {
+          id: 'menu-1',
+          category_id: 'cat-1',
+          name: 'Bakmie Ayam',
+          description: null,
+          price: 15000,
+          image_url: null,
+          is_available: false,
+        },
+      ],
+      [],
+    )
+    const missing = syncCartWithCatalog([item], [], [])
+    const deleted = syncCartWithCatalog(
+      [item],
+      [
+        {
+          id: 'menu-1',
+          category_id: 'cat-1',
+          name: 'Bakmie Ayam',
+          description: null,
+          price: 15000,
+          image_url: null,
+          is_available: true,
+          is_deleted: true,
+        },
+      ],
+      [],
+    )
+    const expectedReason =
+      'Menu ini tidak tersedia lagi, harap pilih menu lainnya.'
+
+    assert.equal(unavailable[0].isUnavailable, true)
+    assert.equal(unavailable[0].unavailableReason, expectedReason)
+    assert.equal(missing[0].isUnavailable, true)
+    assert.equal(missing[0].unavailableReason, expectedReason)
+    assert.equal(deleted[0].isUnavailable, true)
+    assert.equal(deleted[0].unavailableReason, expectedReason)
+  })
 })
 
 describe('Per-kilometer delivery calculation', () => {
@@ -215,7 +260,13 @@ describe('Checkout & cart edge-case validation', () => {
     itemCount: 2,
     hasUnavailableItems: false,
     locationSelector: 'lokasi-utama',
-    storeLocation: { id: 'loc-1', is_open: true },
+    storeLocation: {
+      id: 'loc-1',
+      is_open: true,
+      name: 'Gerai Utama',
+      open_time: '08:00',
+      close_time: '22:00',
+    },
     storeLocationError: '',
     customerName: 'Budi',
     customerWhatsapp: '081234567890',
@@ -224,6 +275,7 @@ describe('Checkout & cart edge-case validation', () => {
     deliveryLandmark: 'Dekat masjid',
     deliverySettingsLoading: false,
     deliverySettingsError: '',
+    allowClosedStore: false,
     deliveryCalc: {
       distanceKm: 2.2,
       shippingFee: 6000,
@@ -232,59 +284,71 @@ describe('Checkout & cart edge-case validation', () => {
     },
   }
 
+  function getValidationMessage(input: CheckoutValidationInput): string | null {
+    const result = validateCheckoutInput(input)
+    if (result.ok) return null
+    return 'error' in result ? result.error : result.apology
+  }
+
   it('rejects empty cart, unavailable items, closed store, invalid WhatsApp, and missing delivery fields', () => {
-    assert.equal(validateCheckoutInput(baseCheckoutInput), null)
+    assert.equal(getValidationMessage(baseCheckoutInput), null)
 
     assert.match(
-      validateCheckoutInput({ ...baseCheckoutInput, itemCount: 0 }) ?? '',
+      getValidationMessage({ ...baseCheckoutInput, itemCount: 0 }) ?? '',
       /kosong/i,
     )
-    assert.match(
-      validateCheckoutInput({ ...baseCheckoutInput, hasUnavailableItems: true }) ?? '',
-      /habis/i,
+    assert.equal(
+      getValidationMessage({ ...baseCheckoutInput, hasUnavailableItems: true }),
+      'Menu ini tidak tersedia lagi, harap pilih menu lainnya.',
     )
     assert.match(
-      validateCheckoutInput({
+      getValidationMessage({
         ...baseCheckoutInput,
-        storeLocation: { id: 'loc-1', is_open: false },
+        storeLocation: {
+          id: 'loc-1',
+          is_open: false,
+          name: 'Gerai Utama',
+          open_time: '08:00',
+          close_time: '22:00',
+        },
       }) ?? '',
       /tutup/i,
     )
     assert.match(
-      validateCheckoutInput({ ...baseCheckoutInput, customerWhatsapp: '12345' }) ?? '',
+      getValidationMessage({ ...baseCheckoutInput, customerWhatsapp: '12345' }) ?? '',
       /WhatsApp/i,
     )
     assert.match(
-      validateCheckoutInput({ ...baseCheckoutInput, deliveryAddress: '   ' }) ?? '',
+      getValidationMessage({ ...baseCheckoutInput, deliveryAddress: '   ' }) ?? '',
       /Alamat/i,
     )
     assert.match(
-      validateCheckoutInput({ ...baseCheckoutInput, deliveryLandmark: '   ' }) ?? '',
+      getValidationMessage({ ...baseCheckoutInput, deliveryLandmark: '   ' }) ?? '',
       /Patokan/i,
     )
     assert.match(
-      validateCheckoutInput({
+      getValidationMessage({
         ...baseCheckoutInput,
         deliveryLandmark: 'x'.repeat(500),
       }) ?? '',
       /maksimal 500 karakter/i,
     )
     assert.match(
-      validateCheckoutInput({
+      getValidationMessage({
         ...baseCheckoutInput,
         deliverySettingsLoading: true,
       }) ?? '',
       /Tunggu/i,
     )
     assert.match(
-      validateCheckoutInput({
+      getValidationMessage({
         ...baseCheckoutInput,
         deliverySettingsError: 'koneksi gagal',
       }) ?? '',
       /tidak tersedia/i,
     )
     assert.match(
-      validateCheckoutInput({
+      getValidationMessage({
         ...baseCheckoutInput,
         deliveryCalc: {
           distanceKm: 12,
@@ -299,7 +363,7 @@ describe('Checkout & cart edge-case validation', () => {
 
   it('allows PICKUP without delivery address or shipping calculation', () => {
     assert.equal(
-      validateCheckoutInput({
+      getValidationMessage({
         ...baseCheckoutInput,
         orderType: 'PICKUP',
         deliveryAddress: '',

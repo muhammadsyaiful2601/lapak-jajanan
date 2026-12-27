@@ -44,7 +44,7 @@ export function validateCheckoutInput(input: CheckoutValidationInput): CheckoutV
   if (input.hasUnavailableItems) {
     return {
       ok: false,
-      error: 'Ada item di keranjang yang sudah habis. Kembali ke keranjang untuk memperbaruinya.',
+      error: 'Menu ini tidak tersedia lagi, harap pilih menu lainnya.',
     }
   }
   if (!input.locationSelector || !input.storeLocation) {

@@ -36,6 +36,7 @@ export interface Menu {
   price: number
   image_url: string | null
   is_available: boolean
+  is_deleted?: boolean
 }
 
 export interface Topping {

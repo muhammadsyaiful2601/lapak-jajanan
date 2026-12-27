@@ -50,6 +50,7 @@ interface MenuRow {
   name: string
   price: number
   is_available: boolean
+  is_deleted: boolean
 }
 
 interface ToppingRow {
@@ -214,7 +215,7 @@ Deno.serve(async (req) => {
     const menuIds = Array.from(new Set(normalizedItems.map((item) => item.menuId)))
     const { data: menuRows, error: menuError } = await db
       .from('menus')
-      .select('id, name, price, is_available')
+      .select('id, name, price, is_available, is_deleted')
       .in('id', menuIds)
     if (menuError) throw menuError
 
@@ -244,9 +245,11 @@ Deno.serve(async (req) => {
 
     for (const item of normalizedItems) {
       const menu = menuMap.get(item.menuId)
-      if (!menu) throw new BadRequest('Ada menu yang tidak ditemukan di katalog.')
-      if (!menu.is_available) {
-        throw new BadRequest(`Menu "${menu.name}" sedang habis.`, 409)
+      if (!menu || menu.is_deleted || !menu.is_available) {
+        throw new BadRequest(
+          'Menu ini tidak tersedia lagi, harap pilih menu lainnya.',
+          409,
+        )
       }
 
       const chosenToppings: ToppingRow[] = []

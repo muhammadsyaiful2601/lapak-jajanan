@@ -142,20 +142,17 @@ export function syncCartWithCatalog(
   menus: readonly Menu[],
   toppings: readonly Topping[],
 ): CartItem[] {
-  if (menus.length === 0) return items
-
   const menuMap = new Map(menus.map((menu) => [menu.id, menu]))
   const toppingMap = new Map(toppings.map((topping) => [topping.id, topping]))
 
   return items.map((item) => {
     const latestMenu = menuMap.get(item.menuId)
-    if (!latestMenu || !latestMenu.is_available) {
+    if (!latestMenu || latestMenu.is_deleted || !latestMenu.is_available) {
       return {
         ...item,
         isUnavailable: true,
-        unavailableReason: !latestMenu
-          ? 'Menu sudah tidak tersedia di katalog.'
-          : 'Menu sedang habis.',
+        unavailableReason:
+          'Menu ini tidak tersedia lagi, harap pilih menu lainnya.',
       }
     }
 

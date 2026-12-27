@@ -71,6 +71,7 @@ class _CatalogPageState extends State<CatalogPage> {
     price: menu.price.round(),
     toppings: menu.toppings.map((item) => item.toppingName).join(', '),
     isAvailable: menu.isAvailable,
+    isDeleted: menu.isDeleted,
     existingImageUrl: menu.imageUrl,
     addons: menu.toppings
         .map(
@@ -90,7 +91,12 @@ class _CatalogPageState extends State<CatalogPage> {
     try {
       final service = SupabaseService(Supabase.instance.client);
       await service.setMenuAvailability(menu.id!, value);
-      if (mounted) setState(() => menu.isAvailable = value);
+      if (mounted) {
+        setState(() {
+          menu.isAvailable = value;
+          if (value) menu.isDeleted = false;
+        });
+      }
       _showMessage(
         '${menu.name} sekarang ${value ? "Tersedia" : "Habis"} '
         'dan diperbarui realtime ke website.',
@@ -119,8 +125,13 @@ class _CatalogPageState extends State<CatalogPage> {
           _selectedCategory == 'Semua' || menu.category == _selectedCategory;
       final matchesAvailability =
           _selectedAvailability == 'Semua status' ||
-          (_selectedAvailability == 'Tersedia' && menu.isAvailable) ||
-          (_selectedAvailability == 'Habis' && !menu.isAvailable);
+          (_selectedAvailability == 'Tersedia' &&
+              menu.isAvailable &&
+              !menu.isDeleted) ||
+          (_selectedAvailability == 'Habis' &&
+              !menu.isAvailable &&
+              !menu.isDeleted) ||
+          (_selectedAvailability == 'Dihapus' && menu.isDeleted);
       return matchesQuery && matchesCategory && matchesAvailability;
     }).toList();
   }
@@ -259,6 +270,7 @@ class _CatalogPageState extends State<CatalogPage> {
                           'Semua status',
                           'Tersedia',
                           'Habis',
+                          'Dihapus',
                         ])
                           Padding(
                             padding: const EdgeInsets.only(right: 8),
@@ -508,6 +520,7 @@ class _CatalogPageState extends State<CatalogPage> {
                                     'Semua status',
                                     'Tersedia',
                                     'Habis',
+                                    'Dihapus',
                                   ])
                                     Padding(
                                       padding: const EdgeInsets.only(right: 6),
@@ -653,6 +666,7 @@ class _CatalogPageState extends State<CatalogPage> {
         'category_id': matchingCategories.first.id,
         'price': result.price,
         'is_available': result.isAvailable,
+        'is_deleted': false,
       };
       final saved = original == null
           ? await client.from('menus').insert(payload).select('id').single()
@@ -706,8 +720,12 @@ class _CatalogPageState extends State<CatalogPage> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Hapus menu?'),
-        content: Text('Menu "${menu.name}" akan dihapus dari Supabase.'),
+        title: const Text('Hapus menu dari katalog?'),
+        content: Text(
+          'Menu "${menu.name}" tidak akan bisa dipesan lagi. '
+          'Data tetap disimpan untuk menjaga riwayat pesanan, dan pelanggan '
+          'yang sudah memasukkannya ke keranjang akan mendapat pemberitahuan.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -716,7 +734,7 @@ class _CatalogPageState extends State<CatalogPage> {
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
             style: FilledButton.styleFrom(backgroundColor: AdminColors.red),
-            child: const Text('Hapus'),
+            child: const Text('Hapus dari katalog'),
           ),
         ],
       ),
@@ -725,10 +743,16 @@ class _CatalogPageState extends State<CatalogPage> {
       try {
         await Supabase.instance.client
             .from('menus')
-            .delete()
-            .eq('id', menu.id!);
+            .update({'is_available': false, 'is_deleted': true})
+            .eq('id', menu.id!)
+            .select('id')
+            .single();
         await _loadCatalog();
-        if (mounted) _showMessage('Menu dihapus dari Supabase.');
+        if (mounted) {
+          _showMessage(
+            'Menu dihapus dari katalog. Keranjang pelanggan akan diberi tahu.',
+          );
+        }
       } catch (error) {
         if (mounted) {
           _showMessage('Gagal menghapus menu: ${friendlyErrorMessage(error)}');
@@ -912,6 +936,17 @@ class _MenuRow extends StatelessWidget {
                         color: AdminColors.text,
                       ),
                     ),
+                    if (menu.isDeleted) ...[
+                      const SizedBox(height: 3),
+                      const Text(
+                        'Diarsipkan dari katalog pelanggan',
+                        style: TextStyle(
+                          color: AdminColors.red,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                     if (description.isNotEmpty) ...[
                       const SizedBox(height: 3),
                       Text(

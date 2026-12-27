@@ -269,7 +269,10 @@ class SupabaseService {
   Future<void> setMenuAvailability(String menuId, bool isAvailable) async {
     await _client
         .from('menus')
-        .update({'is_available': isAvailable})
+        .update({
+          'is_available': isAvailable,
+          if (isAvailable) 'is_deleted': false,
+        })
         .eq('id', menuId);
   }
 
@@ -279,7 +282,10 @@ class SupabaseService {
   ) async {
     await _client
         .from('menus')
-        .update({'is_available': isAvailable})
+        .update({
+          'is_available': isAvailable,
+          if (isAvailable) 'is_deleted': false,
+        })
         .eq('name', menuName);
   }
 

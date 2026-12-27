@@ -144,7 +144,7 @@ function AlertIcon() {
 }
 
 export function CartPage() {
-  const { items, subtotal, totalQuantity, addItem, removeItem, changeQuantity, clear, hasUnavailableItems } = useCart()
+  const { items, subtotal, totalQuantity, addItem, removeItem, changeQuantity, clear, hasUnavailableItems, syncWithCatalog } = useCart()
   const { location: activeLocation, label: locationLabel } = useActiveLocation()
   const [editing, setEditing] = useState<CartItem | null>(null)
   const [toppings, setToppings] = useState<Topping[]>([])
@@ -156,26 +156,29 @@ export function CartPage() {
 
     void Promise.all([
       supabase.from('menu_toppings').select('*'),
-      supabase.from('menus').select('*').eq('is_available', true).order('price'),
+      supabase.from('menus').select('*').order('price'),
     ]).then(([toppingResult, menuResult]) => {
       if (!active) return
-      if (!toppingResult.error) setToppings((toppingResult.data ?? []) as Topping[])
-      if (!menuResult.error) {
-        setCatalog(((menuResult.data ?? []) as Menu[]).map(toCatalogMenu))
+      if (!toppingResult.error && !menuResult.error) {
+        const latestToppings = (toppingResult.data ?? []) as Topping[]
+        const latestMenus = (menuResult.data ?? []) as Menu[]
+        setToppings(latestToppings)
+        setCatalog(latestMenus.map(toCatalogMenu))
+        syncWithCatalog(latestMenus, latestToppings)
       }
     })
 
     return () => {
       active = false
     }
-  }, [])
+  }, [syncWithCatalog])
 
   const estimateTotal = subtotal
 
   const suggestion = useMemo(() => {
     const cartMenuIds = new Set(items.map((item) => item.menuId))
     const available = catalog
-      .filter((menu) => menu.is_available && !cartMenuIds.has(menu.id))
+      .filter((menu) => !menu.is_deleted && menu.is_available && !cartMenuIds.has(menu.id))
       .sort((a, b) => Number(a.price) - Number(b.price))
     return available.find((menu) => menu.id === 'menu-pisang') ?? available[0] ?? null
   }, [catalog, items])

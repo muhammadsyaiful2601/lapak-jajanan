@@ -10,6 +10,7 @@ class MenuModel {
     required this.price,
     this.imageUrl,
     this.isAvailable = true,
+    this.isDeleted = false,
     this.createdAt,
     this.toppings = const [],
   });
@@ -22,6 +23,7 @@ class MenuModel {
   final double price;
   final String? imageUrl;
   final bool isAvailable;
+  final bool isDeleted;
   final DateTime? createdAt;
   final List<MenuToppingModel> toppings;
 
@@ -32,7 +34,8 @@ class MenuModel {
 
   /// Harga bila seluruh topping yang tersedia ikut dipilih.
   double get maxPrice =>
-      price + toppings.fold<double>(0, (total, item) => total + item.extraPrice);
+      price +
+      toppings.fold<double>(0, (total, item) => total + item.extraPrice);
 
   factory MenuModel.fromMap(Map<String, dynamic> map) {
     final rawToppings = map['menu_toppings'] ?? map['toppings'];
@@ -47,13 +50,15 @@ class MenuModel {
       price: _asDouble(map['price']),
       imageUrl: map['image_url'] as String?,
       isAvailable: _asBool(map['is_available'], fallback: true),
+      isDeleted: _asBool(map['is_deleted'], fallback: false),
       createdAt: _asDateTime(map['created_at']),
       toppings: rawToppings is List
           ? rawToppings
                 .whereType<Map>()
-                .map((item) => MenuToppingModel.fromMap(
-                      Map<String, dynamic>.from(item),
-                    ))
+                .map(
+                  (item) =>
+                      MenuToppingModel.fromMap(Map<String, dynamic>.from(item)),
+                )
                 .toList(growable: false)
           : const [],
     );
@@ -68,6 +73,7 @@ class MenuModel {
       'price': price,
       'image_url': imageUrl,
       'is_available': isAvailable,
+      'is_deleted': isDeleted,
       'created_at': createdAt?.toIso8601String(),
     };
   }
@@ -81,6 +87,7 @@ class MenuModel {
       'price': price,
       'image_url': imageUrl,
       'is_available': isAvailable,
+      'is_deleted': isDeleted,
     };
   }
 
@@ -93,6 +100,7 @@ class MenuModel {
     double? price,
     String? imageUrl,
     bool? isAvailable,
+    bool? isDeleted,
     DateTime? createdAt,
     List<MenuToppingModel>? toppings,
   }) {
@@ -105,6 +113,7 @@ class MenuModel {
       price: price ?? this.price,
       imageUrl: imageUrl ?? this.imageUrl,
       isAvailable: isAvailable ?? this.isAvailable,
+      isDeleted: isDeleted ?? this.isDeleted,
       createdAt: createdAt ?? this.createdAt,
       toppings: toppings ?? this.toppings,
     );
@@ -134,10 +143,7 @@ class MenuCategoryModel {
     );
   }
 
-  Map<String, dynamic> toWriteMap() => {
-    'name': name,
-    'sort_order': sortOrder,
-  };
+  Map<String, dynamic> toWriteMap() => {'name': name, 'sort_order': sortOrder};
 
   @override
   String toString() => 'MenuCategoryModel($name)';
@@ -163,8 +169,7 @@ class MenuToppingModel {
     return MenuToppingModel(
       id: (map['id'] as String?) ?? '',
       menuId: (map['menu_id'] as String?) ?? '',
-      toppingName:
-          (map['topping_name'] ?? map['name'] ?? '') as String,
+      toppingName: (map['topping_name'] ?? map['name'] ?? '') as String,
       extraPrice: _asDouble(map['extra_price'] ?? map['price']),
       isAvailable: _asBool(map['is_available'], fallback: true),
     );

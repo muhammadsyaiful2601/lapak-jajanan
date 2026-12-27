@@ -1,9 +1,9 @@
 -- ============================================================================
 -- Lapak Jajanan — Skema Database Supabase (BASELINE TUNGGAL / IDEMPOTEN)
 -- ============================================================================
--- File tunggal ini adalah sumber kebenaran skema proyek. Isinya menggabungkan
--- semua perubahan dari database/migrations/ dan supabase/migrations/ pada
--- kondisi final (tanpa definisi yang saling menimpa).
+-- Gunakan file ini sebagai baseline final tunggal untuk database BARU melalui
+-- SQL Editor. Untuk database yang sudah memakai Supabase CLI, terapkan hanya
+-- migrasi yang belum berjalan dari supabase/migrations/.
 --
 -- Cakupan:
 --   - 11 tabel: locations, categories, menus, menu_toppings, ojek_drivers,
@@ -20,8 +20,9 @@
 --   - Tidak menghapus data aplikasi. Tabel legacy `shipping_rates` (mode
 --     ongkir zona, sudah tidak dipakai) tetap dipertahankan bila masih ada.
 --
--- Perubahan struktur ke depan: buat file migrasi BARU di
--- supabase/migrations/ (jangan edit baseline ini untuk perubahan baru).
+-- Perubahan struktur ke depan: buat file migrasi BARU untuk database yang
+-- sudah berjalan, lalu sinkronkan definisi final di baseline ini. Jangan ubah
+-- file migrasi lama yang mungkin sudah diterapkan.
 -- File seed data (seed_dev.sql) dijalankan terpisah hanya untuk development/UAT.
 
 -- ============================================================================
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS public.menus (
   price NUMERIC(12, 2) NOT NULL CHECK (price >= 0),
   image_url TEXT,
   is_available BOOLEAN DEFAULT TRUE,
+  is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -216,6 +218,9 @@ ALTER TABLE public.locations
   ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION,
   ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE;
 
+ALTER TABLE public.menus
+  ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE;
+
 ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS ojek_id UUID REFERENCES public.ojek_drivers(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS shipping_rate_id UUID,
@@ -250,6 +255,8 @@ COMMENT ON COLUMN public.locations.longitude IS
   'Koordinat bujur lokasi gerai (diatur admin via map picker).';
 COMMENT ON COLUMN public.locations.is_deleted IS
   'Soft delete lokasi operasional. TRUE = lokasi dihapus dan tidak ditampilkan di aplikasi/checkout.';
+COMMENT ON COLUMN public.menus.is_deleted IS
+  'Soft delete menu. TRUE = menu disembunyikan dari katalog tanpa menghapus riwayat/keranjang.';
 COMMENT ON COLUMN public.store_settings.delivery_base_fee IS
   'Tarif 1 km pertama / minimum pengantaran (Rp).';
 COMMENT ON COLUMN public.store_settings.delivery_fee_per_km IS

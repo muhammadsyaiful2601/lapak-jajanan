@@ -6,8 +6,9 @@
 --   JANGAN PERNAH jalankan script ini di database produksi!
 --
 -- Prasyarat:
---   Jalankan `database/database_schema.sql` (sudah mencakup semua migrasi)
---   terlebih dahulu sebelum menjalankan file ini.
+--   Siapkan skema dengan `database/database_schema.sql` terlebih dahulu.
+--   Untuk project CLI yang sudah ada, gunakan `supabase db push` sebagai
+--   pengganti baseline tersebut. Jangan jalankan kedua alur pada project sama.
 --
 -- Aman dijalankan ulang (idempoten) menggunakan deterministic UUID + ON CONFLICT.
 -- ============================================================================

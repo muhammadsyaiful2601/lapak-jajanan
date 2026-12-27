@@ -193,6 +193,7 @@ export function MenuPage() {
 
   const visibleMenus = menus
     .filter((menu) => {
+      if (menu.is_deleted) return false
       const matchSearch = menu.name.toLowerCase().includes(search.trim().toLowerCase())
       const matchCategory = !categoryId || menu.category_id === categoryId
       return matchSearch && matchCategory
