@@ -65,6 +65,29 @@ ini untuk project remote/produksi.
    - Jika ingin password akun custom, jalankan `seed_dev_accounts.ps1` **sebelum** `seed_dev.sql`; SQL seeder akan mempertahankan password akun yang sudah ada. Jika SQL seeder sudah membuat akun lebih dulu, skrip PowerShell tidak mengubah passwordnya.
 4. Deploy Supabase Edge Functions yang dipakai aplikasi dari folder `supabase/functions/` secara terpisah.
 
+## Deploy lengkap untuk client baru
+
+Gunakan urutan berikut agar setup database dan Edge Function konsisten:
+
+1. Jalankan satu kali [database_schema.sql](database_schema.sql) pada SQL Editor project baru.
+2. Set secret Edge Function minimum:
+   ```powershell
+   npx supabase secrets set APP_ORIGIN=https://domain-client.vercel.app,http://localhost:5173
+   npx supabase secrets set PAYMENT_MOCK_MODE=true
+   npx supabase secrets set QRIS_EXPIRY_MINUTES=15
+   ```
+   Untuk produksi Midtrans, ganti mode mock dan set `MIDTRANS_SERVER_KEY` serta `MIDTRANS_IS_PRODUCTION`.
+3. Deploy semua function yang dipakai:
+   ```powershell
+   npx supabase functions deploy create-online-order order-tracking order-history payment-status qris-webhook simulate-qris-payment
+   ```
+4. Isi environment frontend:
+   ```dotenv
+   VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+   VITE_SUPABASE_PUBLISHABLE_KEY=<publishable-key>
+   ```
+5. Redeploy frontend setelah environment berubah.
+
 ## Alur perubahan struktur database (setelah baseline)
 
 - **Database baru via SQL Editor:** jalankan satu file `database_schema.sql`.

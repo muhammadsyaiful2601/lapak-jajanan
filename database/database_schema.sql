@@ -722,7 +722,7 @@ CREATE POLICY "admin_manage_categories"
 DROP POLICY IF EXISTS "public_read_all_menus" ON public.menus;
 CREATE POLICY "public_read_all_menus"
   ON public.menus FOR SELECT TO anon, authenticated
-  USING (true);
+  USING (is_deleted = FALSE);
 DROP POLICY IF EXISTS "admin_manage_menus" ON public.menus;
 CREATE POLICY "admin_manage_menus"
   ON public.menus FOR ALL TO authenticated
@@ -1032,3 +1032,49 @@ $$;
 -- 9. RELOAD SCHEMA CACHE POSTGREST
 -- ============================================================================
 NOTIFY pgrst, 'reload schema';
+
+-- ============================================================================
+-- 10. VERIFIKASI SETUP
+-- ============================================================================
+DO $$
+DECLARE
+  v_missing TEXT;
+BEGIN
+  SELECT string_agg(check_name, ', ')
+  INTO v_missing
+  FROM (
+    VALUES
+      ('menus.is_deleted', EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'menus'
+          AND column_name = 'is_deleted'
+      )),
+      ('locations.is_deleted', EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'locations'
+          AND column_name = 'is_deleted'
+      )),
+      ('orders.shipping_rate_id', EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'orders'
+          AND column_name = 'shipping_rate_id'
+      )),
+      ('store_settings.whatsapp_number', EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'store_settings'
+          AND column_name = 'whatsapp_number'
+      )),
+      ('create_online_order RPC', EXISTS (
+        SELECT 1
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.proname = 'create_online_order'
+      ))
+  ) AS checks(check_name, is_present)
+  WHERE NOT is_present;
+
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION 'Setup database tidak lengkap. Komponen hilang: %', v_missing;
+  END IF;
+END
+$$;
