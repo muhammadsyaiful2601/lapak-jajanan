@@ -395,12 +395,22 @@ export function CheckoutPage() {
         }),
       )
       clear()
-      if (paymentMethod === 'QRIS') {
+      if (paymentMethod === 'QRIS' && result.payment) {
+        // Gateway aktif: tampilkan QRIS Midtrans di halaman pembayaran
         const tokenQuery = trackingToken
           ? `?token=${encodeURIComponent(trackingToken)}`
           : ''
         navigate(
           `/pay/${result.order.ticket_code}${tokenQuery}`,
+          { replace: true },
+        )
+      } else if (paymentMethod === 'QRIS' && result.qr_image_url) {
+        // Gateway nonaktif: tampilkan QR statis di halaman pembayaran
+        const tokenQuery = trackingToken
+          ? `?token=${encodeURIComponent(trackingToken)}`
+          : ''
+        navigate(
+          `/pay/${result.order.ticket_code}${tokenQuery}&manual=1`,
           { replace: true },
         )
       } else if (trackingToken) {

@@ -57,6 +57,7 @@ export interface CreateOnlineOrderResult {
     expires_at: string
     mock: boolean
   } | null
+  qr_image_url?: string | null
 }
 
 export interface PaymentOrderStatus {
@@ -70,6 +71,7 @@ export interface PaymentOrderStatus {
   qr_url: string | null
   expires_at: string | null
   paid_at: string | null
+  payment_proof_url: string | null
   subtotal_amount: number
   pb1_amount: number
   shipping_fee: number
@@ -98,6 +100,7 @@ export interface TrackingOrder extends Omit<Order, 'customer_whatsapp'> {
   completed_at: string | null
   rejected_at: string | null
   rejection_reason: string | null
+  payment_proof_url: string | null
   location_name: string | null
   ojek: {
     name: string

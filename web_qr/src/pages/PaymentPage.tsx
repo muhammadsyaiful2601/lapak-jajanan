@@ -76,6 +76,62 @@ export function PaymentPage() {
 
   const queryToken = searchParams.get('token')?.trim() ?? ''
   const trackingToken = queryToken || getTrackingTokenForTicket(ticketCode)
+  const isManual = searchParams.get('manual') === '1'
+
+  const [storeSettings, setStoreSettings] = useState<{
+    qr_image_url: string | null
+    payment_gateway_enabled: boolean
+  } | null>(null)
+
+  const [proofFile, setProofFile] = useState<File | null>(null)
+  const [uploadingProof, setUploadingProof] = useState(false)
+  const [proofUploaded, setProofUploaded] = useState(false)
+
+  useEffect(() => {
+    if (!isManual || !supabase) return
+    let cancelled = false
+    void (async () => {
+      const { data } = await supabase
+        .from('store_settings')
+        .select('qr_image_url, payment_gateway_enabled')
+        .eq('id', 1)
+        .maybeSingle()
+      if (!cancelled) setStoreSettings(data)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [isManual])
+
+  async function handleUploadProof() {
+    if (!proofFile || !supabase || !ticketCode) return
+    setUploadingProof(true)
+    try {
+      const fileName = `proof-${ticketCode}-${Date.now()}.${proofFile.name.split('.').pop() ?? 'jpg'}`
+      const { error: uploadError } = await supabase.storage
+        .from('menu-images')
+        .upload(fileName, proofFile, { upsert: false })
+      if (uploadError) throw uploadError
+
+      const { data: urlData } = supabase.storage
+        .from('menu-images')
+        .getPublicUrl(fileName)
+
+      // Update order with payment_proof_url
+      const { error: updateError } = await supabase
+        .from('orders')
+        .update({ payment_proof_url: urlData.publicUrl })
+        .eq('ticket_code', ticketCode)
+      if (updateError) throw updateError
+
+      setProofUploaded(true)
+      show('Bukti pembayaran berhasil diunggah. Menunggu verifikasi gerai.')
+    } catch (caught) {
+      show(caught instanceof Error ? caught.message : 'Gagal mengunggah bukti pembayaran.')
+    } finally {
+      setUploadingProof(false)
+    }
+  }
 
   useEffect(() => {
     if (ticketCode && queryToken) {
@@ -350,7 +406,7 @@ export function PaymentPage() {
                   <small>Total Pembayaran</small>
                   <strong>{formatRupiah(order.total_amount)}</strong>
                 </div>
-                {isPending && countdown && (
+                {isPending && countdown && !isManual && (
                   <span className={`c-countdown${remainingMs !== null && remainingMs <= 0 ? ' expired' : ''}`}>
                     <Icon name="timer" />
                     {remainingMs !== null && remainingMs <= 0
@@ -365,8 +421,10 @@ export function PaymentPage() {
               <section className="c-track-card c-qr-payment-card">
                 <h3>
                   <Icon name="qr_code_scanner" />
-                  <span>Scan untuk Membayar</span>
-                  <span className="c-card-trailing c-qr-live">Live</span>
+                  <span>{isManual ? 'Scan QRIS Statis untuk Membayar' : 'Scan untuk Membayar'}</span>
+                  {!isManual && (
+                    <span className="c-card-trailing c-qr-live">Live</span>
+                  )}
                 </h3>
 
                 {order.mock && (
@@ -380,7 +438,9 @@ export function PaymentPage() {
                 )}
 
                 <div className="c-qr-canvas">
-                  {order.qr_string ? (
+                  {isManual && storeSettings?.qr_image_url ? (
+                    <img src={storeSettings.qr_image_url} alt="Kode QRIS statis" />
+                  ) : order.qr_string ? (
                     <QRCodeSVG
                       value={order.qr_string}
                       size={232}
@@ -403,6 +463,46 @@ export function PaymentPage() {
                 <p className="c-qr-nominal">
                   Nominal: <strong>{formatRupiah(order.total_amount)}</strong>
                 </p>
+                {isManual && (
+                  <div className="c-info-box c-mt-12">
+                    <Icon name="info" />
+                    <span>
+                      Setelah transfer, pesanan Anda akan diverifikasi oleh gerai.
+                      Status pembayaran akan berubah menjadi lunas setelah verifikasi.
+                    </span>
+                  </div>
+                )}
+                {isManual && (
+                  <div className="c-proof-upload c-mt-12">
+                    <h4>Unggah Bukti Transfer</h4>
+                    {proofUploaded ? (
+                      <div className="c-info-box">
+                        <Icon name="check_circle" />
+                        <span>Bukti pembayaran berhasil diunggah. Menunggu verifikasi gerai.</span>
+                      </div>
+                    ) : (
+                      <>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0] ?? null
+                            setProofFile(file)
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="c-primary-button c-mt-8"
+                          disabled={!proofFile || uploadingProof}
+                          onClick={() => void handleUploadProof()}
+                        >
+                          <Icon name="cloud_upload" />
+                          {uploadingProof ? 'Mengunggah...' : 'Unggah Bukti'}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
                 {order.expires_at && (
                   <p className="c-qr-expiry">
                     Berlaku sampai {formatDateTime(order.expires_at)}
@@ -425,7 +525,7 @@ export function PaymentPage() {
                   Cek Status Pembayaran
                 </button>
 
-                {order.mock && (
+                {order.mock && !isManual && (
                   <button
                     type="button"
                     className="c-wide-button soft c-mt-8"
