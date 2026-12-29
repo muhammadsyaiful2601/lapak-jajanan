@@ -57,6 +57,8 @@ export interface CreateOnlineOrderResult {
     expires_at: string
     mock: boolean
   } | null
+  payment_mode?: 'instant' | 'manual_qris' | 'cash'
+  static_qris_url?: string | null
   qr_image_url?: string | null
 }
 
@@ -210,7 +212,7 @@ export async function createOnlineOrder(
       'Server tidak mengembalikan nomor tiket. Periksa halaman admin sebelum mencoba lagi agar tidak membuat pesanan ganda.',
     )
   }
-  if (input.payment_method === 'QRIS' && !payload.payment) {
+  if (input.payment_method === 'QRIS' && !payload.payment && !payload.qr_image_url && !payload.static_qris_url) {
     throw new Error(
       'Pesanan tidak menerima detail QRIS. Periksa halaman admin sebelum mencoba lagi agar tidak membuat pesanan ganda.',
     )

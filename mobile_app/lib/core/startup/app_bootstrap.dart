@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lapak_jajanan/app.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/core/notification/notification_service.dart';
+import 'package:lapak_jajanan/core/notification/push_notification_service.dart';
 import 'package:lapak_jajanan/core/router/app_router.dart';
 import 'package:lapak_jajanan/core/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -59,6 +60,8 @@ class _AppBootstrapState extends State<AppBootstrap> {
       // Router sudah dibuat sebelum Supabase siap; mulai dengarkan perubahan
       // sesi login sekarang agar redirect /login bekerja otomatis.
       authRefreshNotifier.attach();
+      // Daftarkan token FCM setelah login dan bersihkan saat logout.
+      await PushNotificationService.instance.attach();
     } catch (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -85,6 +88,7 @@ class _AppBootstrapState extends State<AppBootstrap> {
   Future<void> _requestNotificationPermissions() async {
     try {
       await NotificationService.instance.requestPermissions();
+      await PushNotificationService.instance.requestPermission();
     } catch (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(

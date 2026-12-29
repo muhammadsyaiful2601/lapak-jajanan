@@ -25,6 +25,7 @@ interface OrderPaymentRow {
   qr_url: string | null
   payment_expires_at: string | null
   paid_at: string | null
+  payment_proof_url: string | null
   subtotal_amount: number
   pb1_amount: number
   shipping_fee: number
@@ -78,6 +79,7 @@ Deno.serve(async (req) => {
           'qr_url',
           'payment_expires_at',
           'paid_at',
+          'payment_proof_url',
           'subtotal_amount',
           'pb1_amount',
           'shipping_fee',
@@ -137,6 +139,7 @@ Deno.serve(async (req) => {
           gateway_transaction_id: order.gateway_transaction_id,
           qr_string: order.qr_string,
           qr_url: order.qr_url,
+          payment_proof_url: order.payment_proof_url,
           expires_at: order.payment_expires_at,
           paid_at: order.paid_at,
           subtotal_amount: Number(order.subtotal_amount),

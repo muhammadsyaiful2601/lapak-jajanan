@@ -139,6 +139,12 @@ class _OrdersPageState extends State<OrdersPage> {
     await _loadOrders();
   }
 
+  Future<void> _persistQrisPayment(OnlineOrder order) async {
+    if (!_isLive || order.id == null) return;
+    await _repository.confirmQrisPayment(order: order);
+    await _loadOrders();
+  }
+
   Future<List<OjekDriverModel>> _fetchAvailableDrivers() =>
       _repository.fetchAvailableDrivers();
 
@@ -298,6 +304,7 @@ class _OrdersPageState extends State<OrdersPage> {
           onOrderChanged: _updateOrder,
           onPersistTransition: _persistTransition,
           onPersistCashPayment: _persistCashPayment,
+          onPersistQrisPayment: _persistQrisPayment,
           onFetchDrivers: _fetchAvailableDrivers,
           onAssignDriverAndDispatch: _assignDriverAndDispatch,
         ),
@@ -1537,6 +1544,7 @@ class _OrderDetailDrawer extends StatefulWidget {
     required this.onOrderChanged,
     this.onPersistTransition,
     this.onPersistCashPayment,
+  this.onPersistQrisPayment,
     this.onFetchDrivers,
     this.onAssignDriverAndDispatch,
   });
@@ -1552,6 +1560,7 @@ class _OrderDetailDrawer extends StatefulWidget {
   )?
   onPersistTransition;
   final Future<void> Function(OnlineOrder order)? onPersistCashPayment;
+  final Future<void> Function(OnlineOrder order)? onPersistQrisPayment;
   final Future<List<OjekDriverModel>> Function()? onFetchDrivers;
   final Future<void> Function(OnlineOrder order, String driverId)?
   onAssignDriverAndDispatch;
@@ -1826,6 +1835,56 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
     }
   }
 
+  Future<void> _confirmQrisPayment() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Verifikasi bukti pembayaran QRIS?'),
+        content: Text(
+          'Pastikan bukti transfer ${_formatRupiah(_order.totalPayment)} untuk '
+          '${_order.orderNumber} sudah valid. Status pesanan tetap '
+          '${_order.currentStatusLabel}.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Kembali'),
+          ),
+          FilledButton(
+            key: const Key('confirm-qris-payment'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Ya, Verifikasi'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isConfirmingPayment = true);
+    try {
+      final paidOrder = _order.confirmQrisPayment();
+      final persist = widget.onPersistQrisPayment;
+      if (persist != null && _order.id != null) {
+        await persist(_order);
+      }
+      if (!mounted) return;
+      widget.onOrderChanged(paidOrder);
+      setState(() => _order = paidOrder);
+    } catch (error) {
+      if (!mounted) return;
+      _drawerMessengerKey.currentState?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Pembayaran gagal diperbarui: ${friendlyErrorMessage(error)}',
+          ),
+          backgroundColor: const Color(0xFFB3261E),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isConfirmingPayment = false);
+    }
+  }
+
   Future<void> _openWhatsApp() async {
     final digits = _order.whatsappNumber.replaceAll(RegExp(r'\D'), '');
     final internationalNumber = digits.startsWith('0')
@@ -2021,7 +2080,9 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
         if (_order.type == OnlineOrderType.delivery) ...[
           _DetailLine(
             label: 'Jarak',
-            value: '${_order.distanceKm?.toStringAsFixed(1) ?? '-'} km',
+            value: _order.distanceKm == null
+                ? '- km'
+                : '${_order.distanceKm!.toStringAsFixed(1).replaceFirst('.', ',')} km',
           ),
           _DetailLine(
             label: 'Estimasi Pengantaran',
@@ -2069,7 +2130,7 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
     );
   }
 
-  Widget _buildPaymentSection() {
+   Widget _buildPaymentSection() {
     return _DetailSection(
       title: 'Rincian Pembayaran',
       children: [
@@ -2087,6 +2148,30 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
           value: _formatRupiah(_order.totalPayment),
           isEmphasized: true,
         ),
+        if (_order.paymentProofUrl != null &&
+            _order.paymentProofUrl!.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          const Text(
+            'Bukti Pembayaran QRIS',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.network(
+              _order.paymentProofUrl!,
+              width: 200,
+              height: 200,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => Container(
+                width: 200,
+                height: 200,
+                color: AdminColors.soft,
+                child: const Icon(Icons.broken_image, color: AdminColors.muted),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -2125,6 +2210,19 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
                         )
                       : const Icon(Icons.payments_outlined, size: 18),
                   label: const Text('Konfirmasi Pembayaran Tunai'),
+                ),
+              if (_order.canConfirmQrisPayment)
+                OutlinedButton.icon(
+                  key: const Key('order-confirm-qris-payment'),
+                  onPressed: _isConfirmingPayment ? null : _confirmQrisPayment,
+                  icon: _isConfirmingPayment
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.verified_outlined, size: 18),
+                  label: const Text('Verifikasi Pembayaran QRIS'),
                 ),
               if (_order.status == OnlineOrderStatus.diantar &&
                   _order.type == OnlineOrderType.delivery &&

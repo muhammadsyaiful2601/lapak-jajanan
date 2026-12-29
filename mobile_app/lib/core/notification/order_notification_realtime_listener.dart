@@ -16,10 +16,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// Notifikasi tidak duplikat: satu orderId hanya berbunyi/muncul sekali.
 ///
 /// Keterbatasan penting: notifikasi lokal hanya bisa ditampilkan oleh proses
-/// aplikasi yang hidup. Karena itu tidak ada notifikasi saat aplikasi benar-
-/// salah ditutup (termasuk di-suspend di iOS atau di-force-stop di Android)
-/// tanpa push notification (FCM/APNs) dari server. Untuk mengurangi kehilangan
-/// pesanan, listener ini:
+/// aplikasi yang hidup. Untuk kondisi ditutup / di background, push notification
+/// dikirim lewat FCM oleh Edge Function `create-online-order` (lihat
+/// `PushNotificationService`). Sebagai lapisan pelengkap, listener ini:
 /// - melakukan catch-up: mengambil pesanan yang dibuat setelah watermark terakhir
 ///   dinaikkan (disimpan di SharedPreferences) dan menampilkan notifikasi untuk
 ///   yang belum diberitahukan saat subscribe/ulang koneksi;

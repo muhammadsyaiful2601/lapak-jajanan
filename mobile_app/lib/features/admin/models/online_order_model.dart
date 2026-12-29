@@ -1,3 +1,5 @@
+import 'dart:math';
+
 enum OnlineOrderStatus {
   menungguKonfirmasi,
   diproses,
@@ -133,6 +135,7 @@ class OnlineOrder {
     this.deliveryLat,
     this.deliveryLng,
     this.ojekId,
+    this.paymentProofUrl,
   }) : assert(subtotalMenu >= 0),
        assert(deliveryFee >= 0);
 
@@ -141,6 +144,7 @@ class OnlineOrder {
 
   /// `orders.ojek_id`: ojek yang ditugaskan (null bila belum ada).
   final String? ojekId;
+  final String? paymentProofUrl;
 
   /// Nomor WhatsApp ojek (dari `ojek_drivers.whatsapp_number`).
   final String? driverWhatsApp;
@@ -197,6 +201,14 @@ class OnlineOrder {
   bool get canConfirmCashPayment =>
       paymentMethod == OnlinePaymentMethod.cash &&
       paymentStatus == OnlinePaymentStatus.pending &&
+      status != OnlineOrderStatus.selesai &&
+      status != OnlineOrderStatus.ditolak;
+
+  bool get canConfirmQrisPayment =>
+      paymentMethod == OnlinePaymentMethod.qris &&
+      paymentStatus == OnlinePaymentStatus.pending &&
+      paymentProofUrl != null &&
+      paymentProofUrl!.isNotEmpty &&
       status != OnlineOrderStatus.selesai &&
       status != OnlineOrderStatus.ditolak;
 
@@ -286,6 +298,7 @@ class OnlineOrder {
       deliveryLat: deliveryLat,
       deliveryLng: deliveryLng,
       ojekId: ojekId,
+      paymentProofUrl: paymentProofUrl,
     );
   }
 
@@ -322,22 +335,73 @@ class OnlineOrder {
       timestamps: timestamps,
       id: id,
       ticketCode: ticketCode,
-paidAt: paidTime,
+      paidAt: paidTime,
       driverName: driverName,
       driverPlate: driverPlate,
       driverWhatsApp: driverWhatsApp,
       deliveryLat: deliveryLat,
       deliveryLng: deliveryLng,
       ojekId: ojekId,
+      paymentProofUrl: paymentProofUrl,
+    );
+  }
+
+  OnlineOrder confirmQrisPayment({DateTime? at}) {
+    if (!canConfirmQrisPayment) {
+      throw StateError('Pesanan ini tidak menunggu verifikasi bukti pembayaran QRIS.');
+    }
+
+    final paidTime = at ?? DateTime.now();
+    if (paidTime.isBefore(timestamps.createdAt)) {
+      throw ArgumentError.value(
+        paidTime,
+        'at',
+        'Waktu pembayaran tidak boleh lebih awal dari waktu pesanan masuk.',
+      );
+    }
+
+    return OnlineOrder(
+      orderNumber: orderNumber,
+      customerName: customerName,
+      whatsappNumber: whatsappNumber,
+      type: type,
+      address: address,
+      driverNote: driverNote,
+      distanceKm: distanceKm,
+      estimatedDeliveryMinutes: estimatedDeliveryMinutes,
+      rejectionReason: rejectionReason,
+      items: items,
+      subtotalMenu: subtotalMenu,
+      deliveryFee: deliveryFee,
+      paymentMethod: paymentMethod,
+      paymentStatus: OnlinePaymentStatus.lunas,
+      status: status,
+      timestamps: timestamps,
+      id: id,
+      ticketCode: ticketCode,
+      paidAt: paidTime,
+      driverName: driverName,
+      driverPlate: driverPlate,
+      driverWhatsApp: driverWhatsApp,
+      deliveryLat: deliveryLat,
+      deliveryLng: deliveryLng,
+      ojekId: ojekId,
+      paymentProofUrl: paymentProofUrl,
     );
   }
 
   /// Membangun [OnlineOrder] dari baris Supabase (`orders` + `order_items` +
-  /// `ojek_drivers`). Dipakai halaman kasir agar data yang diproses adalah
-  /// pesanan sungguhan, bukan data pratinjau.
+  /// `ojek_drivers` + `lokasi`). Dipakai halaman kasir agar data yang diproses
+  /// adalah pesanan sungguhan, bukan data pratinjau.
+  ///
+  /// Jika [storeLat]/[storeLng] diberikan dan kolom `distance_km` masih `null`
+  /// (pesanan lama sebelum kolom ditambahkan), jarak dihitung ulang secara
+  /// lokal dengan rumus Haversine sebagai fallback.
   factory OnlineOrder.fromSupabase(
     Map<String, dynamic> row, {
     List<Map<String, dynamic>> items = const [],
+    double? storeLat,
+    double? storeLng,
   }) {
     final rawItems = row['order_items'];
     final itemRows = rawItems is List
@@ -349,8 +413,30 @@ paidAt: paidTime,
         ? ojek
         : (ojek is List && ojek.isNotEmpty ? ojek.first : null);
 
+    final lokasi = row['locations'];
+    final lokasiRow = lokasi is Map ? lokasi : null;
+
     final ticket = (row['ticket_code'] ?? '').toString();
     final status = _onlineStatusFromDb(row['order_status']);
+
+    final deliveryLat = _asDouble(row['delivery_lat']);
+    final deliveryLng = _asDouble(row['delivery_lng']);
+    final distanceKmFromDb = _asDouble(row['distance_km']);
+    final resolvedStoreLat = storeLat ??
+        (lokasiRow == null ? null : _asDouble(lokasiRow['latitude']));
+    final resolvedStoreLng = storeLng ??
+        (lokasiRow == null ? null : _asDouble(lokasiRow['longitude']));
+
+    double? computedDistanceKm;
+    if (distanceKmFromDb == null &&
+        deliveryLat != null &&
+        deliveryLng != null &&
+        resolvedStoreLat != null &&
+        resolvedStoreLng != null) {
+      computedDistanceKm = _haversineDistanceKm(
+        resolvedStoreLat, resolvedStoreLng, deliveryLat, deliveryLng);
+    }
+    final distanceKm = distanceKmFromDb ?? computedDistanceKm;
 
     return OnlineOrder(
       id: row['id']?.toString(),
@@ -397,11 +483,36 @@ paidAt: paidTime,
       driverWhatsApp: ojekRow == null
           ? null
           : _optionalString(ojekRow['whatsapp_number']),
-      deliveryLat: _asDouble(row['delivery_lat']),
-      deliveryLng: _asDouble(row['delivery_lng']),
+      deliveryLat: deliveryLat,
+      deliveryLng: deliveryLng,
+      distanceKm: distanceKm,
+      estimatedDeliveryMinutes: _asInt(row['estimated_minutes']),
       ojekId: _optionalString(row['ojek_id']),
+      paymentProofUrl: _optionalString(row['payment_proof_url']),
     );
   }
+}
+
+/// Rumus Haversine: jarak lintas besar antara dua titik koordinasi dalam km.
+double _haversineDistanceKm(
+  double lat1,
+  double lng1,
+  double lat2,
+  double lng2,
+) {
+  const earthRadiusKm = 6371.0;
+  double toRad(double deg) => deg * pi / 180;
+
+  final dLat = toRad(lat2 - lat1);
+  final dLng = toRad(lng2 - lng1);
+  final aLat1 = toRad(lat1);
+  final aLat2 = toRad(lat2);
+
+  final a =
+      sin(dLat / 2) * sin(dLat / 2) +
+      cos(aLat1) * cos(aLat2) * sin(dLng / 2) * sin(dLng / 2);
+
+  return 2 * earthRadiusKm * asin(sqrt(a));
 }
 
 OnlinePaymentStatus _onlinePaymentStatusFromDb(Object? value) {

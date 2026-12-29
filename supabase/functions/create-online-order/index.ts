@@ -7,6 +7,7 @@ import {
 } from '../_shared/midtrans.ts'
 import { errorMessage, getCorsHeaders, json, preflight } from '../_shared/http.ts'
 import { enforceRateLimit } from '../_shared/rateLimit.ts'
+import { sendNewOrderPush } from '../_shared/fcm.ts'
 
 /**
  * POST /functions/v1/create-online-order
@@ -67,6 +68,8 @@ interface StoreSettingsRow {
   delivery_fee_per_km: number
   delivery_distance_multiplier: number
   delivery_max_km: number
+  payment_gateway_enabled: boolean
+  qr_image_url: string | null
 }
 
 interface CreatedOrderRpcRow {
@@ -308,6 +311,16 @@ Deno.serve(async (req) => {
     const deliveryLng =
       typeof rawLng === 'number' && Number.isFinite(rawLng) ? rawLng : null
 
+    // ---------- Ambil pengaturan toko (ongkir + status payment gateway) ----------
+    const { data: storeSettings, error: storeSettingsError } = await db
+      .from('store_settings')
+      .select('delivery_base_fee, delivery_fee_per_km, delivery_distance_multiplier, delivery_max_km, payment_gateway_enabled, qr_image_url')
+      .eq('id', 1)
+      .maybeSingle()
+    if (storeSettingsError) throw storeSettingsError
+    const ss = storeSettings as StoreSettingsRow | null
+    if (!ss) throw new BadRequest('Pengaturan toko tidak ditemukan.')
+
     if (orderType === 'DELIVERY') {
       if (
         deliveryLat !== null &&
@@ -325,16 +338,7 @@ Deno.serve(async (req) => {
         throw new BadRequest('Koordinat pengantaran wajib diisi untuk dihitung ongkir.')
       }
 
-      const { data: settings, error: settingsError } = await db
-        .from('store_settings')
-        .select('delivery_base_fee, delivery_fee_per_km, delivery_distance_multiplier, delivery_max_km')
-        .eq('id', 1)
-        .maybeSingle()
-      if (settingsError) throw settingsError
-      const s = settings as StoreSettingsRow | null
-      if (!s) throw new BadRequest('Pengaturan toko tidak ditemukan.')
-
-      const { data: loc, error: locError } = await db
+       const { data: loc, error: locError } = await db
         .from('locations')
         .select('latitude, longitude')
         .eq('is_deleted', false)
@@ -349,20 +353,20 @@ Deno.serve(async (req) => {
       const storeLat = Number(loc.latitude)
       const storeLng = Number(loc.longitude)
 
-      const distanceKm = haversineKm(storeLat, storeLng, deliveryLat, deliveryLng) * Number(s.delivery_distance_multiplier)
-      if (distanceKm > Number(s.delivery_max_km)) {
+      const distanceKm = haversineKm(storeLat, storeLng, deliveryLat, deliveryLng) * Number(ss.delivery_distance_multiplier)
+      if (distanceKm > Number(ss.delivery_max_km)) {
         throw new BadRequest(
-          `Jarak ${distanceKm.toFixed(1)} km melebihi batas pengantaran ${Number(s.delivery_max_km).toFixed(1)} km.`,
+          `Jarak ${distanceKm.toFixed(1)} km melebihi batas pengantaran ${Number(ss.delivery_max_km).toFixed(1)} km.`,
           409,
         )
       }
 
       if (distanceKm <= 1.0) {
-        shippingFee = Number(s.delivery_base_fee)
+        shippingFee = Number(ss.delivery_base_fee)
       } else {
         shippingFee =
-          Number(s.delivery_base_fee) +
-          (Math.ceil(distanceKm) - 1) * Number(s.delivery_fee_per_km)
+          Number(ss.delivery_base_fee) +
+          (Math.ceil(distanceKm) - 1) * Number(ss.delivery_fee_per_km)
       }
       shippingName = `Ongkir ${distanceKm.toFixed(1)} km`
     }
@@ -372,7 +376,8 @@ Deno.serve(async (req) => {
     if (total < 1) throw new BadRequest('Total pembayaran tidak valid.')
 
     // ---------- Simpan order + item secara atomik via RPC ----------
-    const isQris = paymentMethod === 'QRIS'
+    const gatewayEnabled = ss.payment_gateway_enabled === true
+    const isQris = paymentMethod === 'QRIS' && gatewayEnabled
     const gatewayOrderId = isQris
       ? `LJ-${ticketCode.replace(/[^A-Za-z0-9]/g, '')}-${Date.now()}`.slice(0, 50)
       : null
@@ -390,6 +395,11 @@ Deno.serve(async (req) => {
           delivery_address: orderType === 'DELIVERY' ? deliveryAddress : null,
           delivery_lat: orderType === 'DELIVERY' ? deliveryLat : null,
           delivery_lng: orderType === 'DELIVERY' ? deliveryLng : null,
+          distance_km: orderType === 'DELIVERY' ? Math.round(distanceKm * 100) / 100 : null,
+          estimated_minutes:
+              orderType === 'DELIVERY'
+                  ? Math.max(10, Math.ceil(distanceKm * 5))
+                  : null,
           shipping_fee: shippingFee,
           payment_method: paymentMethod,
           payment_status: 'PENDING',
@@ -425,26 +435,43 @@ Deno.serve(async (req) => {
 
     const createdOrder = createdOrderRaw as CreatedOrderRpcRow
 
-    // Pesanan tunai selesai di sini; pembayaran dilakukan di gerai.
+    // Push notification FCM ke admin/kasir (best-effort): kegagalan FCM tidak
+    // boleh menggagalkan pesanan yang sudah tersimpan di `orders`.
+    try {
+      await sendNewOrderPush({
+        db,
+        orderId: createdOrder.id,
+        ticketCode: createdOrder.ticket_code,
+        customerName,
+        totalAmount: total,
+      })
+    } catch (pushError) {
+      console.error('create-online-order push failed', errorMessage(pushError))
+    }
+
+    // Pesanan tunai atau QRIS manual (gateway nonaktif) selesai di sini.
     if (!isQris) {
-      return json(
-        {
-          order: {
-            id: createdOrder.id,
-            ticket_code: createdOrder.ticket_code,
-            tracking_token: createdOrder.tracking_token,
-            payment_method: paymentMethod,
-            payment_status: 'PENDING',
-            subtotal_amount: subtotal,
-            pb1_amount: 0,
-            shipping_fee: shippingFee,
-            total_amount: total,
+       return json(
+          {
+            order: {
+              id: createdOrder.id,
+              ticket_code: createdOrder.ticket_code,
+              tracking_token: createdOrder.tracking_token,
+              payment_method: paymentMethod,
+              payment_status: 'PENDING',
+              subtotal_amount: subtotal,
+              pb1_amount: 0,
+              shipping_fee: shippingFee,
+              total_amount: total,
+            },
+            payment: null,
+            payment_mode: paymentMethod === 'QRIS' ? 'manual_qris' : 'cash',
+            static_qris_url: ss.qr_image_url ?? null,
+            qr_image_url: ss.qr_image_url ?? null,
           },
-          payment: null,
-        },
-        200,
-        req,
-      )
+          200,
+          req,
+        )
     }
 
     // ---------- Buat QRIS ----------

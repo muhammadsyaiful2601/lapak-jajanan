@@ -56,6 +56,7 @@ export function CheckoutPage() {
   const { node: toast } = useToast()
 
   const [deliverySettings, setDeliverySettings] = useState<DeliverySettings | null>(null)
+  const [paymentGatewayEnabled, setPaymentGatewayEnabled] = useState<boolean | null>(null)
   const [storeCoords, setStoreCoords] = useState<{ lat: number; lng: number } | null>(null)
   const [deliverySettingsLoading, setDeliverySettingsLoading] = useState(Boolean(supabase))
   const [deliverySettingsError, setDeliverySettingsError] = useState('')
@@ -125,7 +126,7 @@ export function CheckoutPage() {
         const [settingsResult, locationsResult] = await Promise.all([
           supabase
             .from('store_settings')
-            .select('delivery_base_fee, delivery_fee_per_km, delivery_distance_multiplier, delivery_max_km')
+            .select('delivery_base_fee, delivery_fee_per_km, delivery_distance_multiplier, delivery_max_km, payment_gateway_enabled, qr_image_url')
             .eq('id', 1)
             .maybeSingle(),
           supabase
@@ -148,6 +149,7 @@ export function CheckoutPage() {
             distanceMultiplier: Number(data.delivery_distance_multiplier),
             maxKm: Number(data.delivery_max_km),
           })
+          setPaymentGatewayEnabled(Boolean(data.payment_gateway_enabled))
         }
         if (locationsResult.error) throw locationsResult.error
         if (!active) return
@@ -836,8 +838,17 @@ export function CheckoutPage() {
           >
             <span className="c-pay-radio" />
             <span className="c-pay-copy">
-              <strong>QRIS Instant</strong>
-              <span>Bayar dengan aplikasi bank/e-wallet, lunas terverifikasi otomatis</span>
+              {paymentGatewayEnabled === false ? (
+                <>
+                  <strong>QRIS Statis (Verifikasi Manual)</strong>
+                  <span>Scan QR statis, transfer, lalu unggah bukti transfer</span>
+                </>
+              ) : (
+                <>
+                  <strong>QRIS Instant</strong>
+                  <span>Bayar dengan aplikasi bank/e-wallet, lunas terverifikasi otomatis</span>
+                </>
+              )}
             </span>
             <Icon name="qr_code_2" />
           </button>
@@ -848,12 +859,25 @@ export function CheckoutPage() {
                 <Icon name="qr_code_2" />
               </span>
               <div className="c-qr-copy">
-                <span className="c-qr-badge">Midtrans Sandbox</span>
-                <h4>QRIS dibuat setelah pesanan</h4>
-                <p>Nominal pembayaran {formatRupiah(total)}</p>
-                <small>
-                  Kode QR tampil di halaman pembayaran dan berlaku 15 menit.
-                </small>
+                {paymentGatewayEnabled === false ? (
+                  <>
+                    <span className="c-qr-badge c-qr-badge-static">QRIS Statis</span>
+                    <h4>Pembayaran QRIS Manual</h4>
+                    <p>Nominal pembayaran {formatRupiah(total)}</p>
+                    <small>
+                      Scan kode QR statis di halaman pembayaran, transfer melalui aplikasi bank/e-wallet, lalu unggah bukti transfer. Pesanan akan diproses setelah kasir memverifikasi bukti Anda.
+                    </small>
+                  </>
+                ) : (
+                  <>
+                    <span className="c-qr-badge">Midtrans Sandbox</span>
+                    <h4>QRIS dibuat setelah pesanan</h4>
+                    <p>Nominal pembayaran {formatRupiah(total)}</p>
+                    <small>
+                      Kode QR tampil di halaman pembayaran dan berlaku 15 menit.
+                    </small>
+                  </>
+                )}
               </div>
             </div>
           )}

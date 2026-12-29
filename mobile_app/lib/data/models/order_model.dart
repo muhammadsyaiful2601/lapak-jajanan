@@ -133,6 +133,7 @@ class OrderModel {
     this.updatedAt,
     this.ojek,
     this.items = const [],
+    this.paymentProofUrl,
   });
 
   final String id;
@@ -172,6 +173,9 @@ class OrderModel {
 
   /// Detail item pesanan (bila diambil dengan `select('*, order_items(*)')`).
   final List<OrderItemModel> items;
+
+  /// URL bukti transfer pembayaran QRIS (diunggah pelanggan).
+  final String? paymentProofUrl;
 
   bool get isDelivery => orderType == OrderType.delivery;
   bool get isPaid => paymentStatus == PaymentStatus.paid;
@@ -240,6 +244,7 @@ class OrderModel {
                     ))
                 .toList(growable: false)
           : const [],
+      paymentProofUrl: map['payment_proof_url'] as String?,
     );
   }
 
@@ -297,6 +302,7 @@ class OrderModel {
     DateTime? updatedAt,
     OjekDriverModel? ojek,
     List<OrderItemModel>? items,
+    String? paymentProofUrl,
   }) {
     return OrderModel(
       id: id ?? this.id,
@@ -327,6 +333,7 @@ class OrderModel {
       updatedAt: updatedAt ?? this.updatedAt,
       ojek: ojek ?? this.ojek,
       items: items ?? this.items,
+      paymentProofUrl: paymentProofUrl ?? this.paymentProofUrl,
     );
   }
 

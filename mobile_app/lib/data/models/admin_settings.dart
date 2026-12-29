@@ -185,6 +185,8 @@ class DeliverySettings {
     required this.feePerKm,
     required this.distanceMultiplier,
     required this.maxKm,
+    this.paymentGatewayEnabled = true,
+    this.qrImageUrl,
   });
 
   /// Tarif 1 km pertama / minimum (Rp).
@@ -199,6 +201,12 @@ class DeliverySettings {
   /// Batas radius pengantaran maksimum (km).
   final double maxKm;
 
+  /// Aktifkan gateway pembayaran (Midtrans QRIS). Jika false, tampilkan QR statis.
+  final bool paymentGatewayEnabled;
+
+  /// URL foto QRIS statis di Supabase Storage.
+  final String? qrImageUrl;
+
   factory DeliverySettings.fromMap(Map<String, dynamic> map) {
     return DeliverySettings(
       baseFee: (map['delivery_base_fee'] as num?)?.toInt() ?? 2000,
@@ -206,6 +214,9 @@ class DeliverySettings {
       distanceMultiplier:
           (map['delivery_distance_multiplier'] as num?)?.toDouble() ?? 1.00,
       maxKm: (map['delivery_max_km'] as num?)?.toDouble() ?? 10.00,
+      paymentGatewayEnabled:
+          (map['payment_gateway_enabled'] as bool?) ?? true,
+      qrImageUrl: map['qr_image_url'] as String?,
     );
   }
 
@@ -214,6 +225,8 @@ class DeliverySettings {
     'delivery_fee_per_km': feePerKm,
     'delivery_distance_multiplier': distanceMultiplier,
     'delivery_max_km': maxKm,
+    'payment_gateway_enabled': paymentGatewayEnabled,
+    'qr_image_url': qrImageUrl,
   };
 
   DeliverySettings copyWith({
@@ -221,12 +234,18 @@ class DeliverySettings {
     int? feePerKm,
     double? distanceMultiplier,
     double? maxKm,
+    bool? paymentGatewayEnabled,
+    String? qrImageUrl,
+    bool clearQrImageUrl = false,
   }) {
     return DeliverySettings(
       baseFee: baseFee ?? this.baseFee,
       feePerKm: feePerKm ?? this.feePerKm,
       distanceMultiplier: distanceMultiplier ?? this.distanceMultiplier,
       maxKm: maxKm ?? this.maxKm,
+      paymentGatewayEnabled:
+          paymentGatewayEnabled ?? this.paymentGatewayEnabled,
+      qrImageUrl: clearQrImageUrl ? null : (qrImageUrl ?? this.qrImageUrl),
     );
   }
 }

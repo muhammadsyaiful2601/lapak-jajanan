@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS public.menus (
   price NUMERIC(12, 2) NOT NULL CHECK (price >= 0),
   image_url TEXT,
   is_available BOOLEAN DEFAULT TRUE,
+  is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -98,7 +99,6 @@ CREATE TABLE IF NOT EXISTS public.orders (
   ticket_code VARCHAR(20) UNIQUE NOT NULL,
   location_id UUID REFERENCES public.locations(id),
   ojek_id UUID REFERENCES public.ojek_drivers(id) ON DELETE SET NULL,
-  shipping_rate_id UUID,
   order_source VARCHAR(20) NOT NULL
     CHECK (order_source IN ('WEB_QR', 'POS_WALKIN')),
   order_type VARCHAR(20) NOT NULL
@@ -130,6 +130,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   cash_received NUMERIC(12, 2) DEFAULT 0,
   cash_change NUMERIC(12, 2) DEFAULT 0,
   wa_receipt_sent BOOLEAN DEFAULT FALSE,
+  payment_proof_url TEXT,
   tracking_token VARCHAR(64) NOT NULL
     DEFAULT encode(gen_random_bytes(24), 'hex'),
   created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -182,12 +183,10 @@ CREATE TABLE IF NOT EXISTS public.store_settings (
   delivery_max_km NUMERIC(5, 2) NOT NULL DEFAULT 10.00,
   delivery_pricing_mode TEXT NOT NULL DEFAULT 'per_km'
     CHECK (delivery_pricing_mode IN ('per_km', 'per_zone')),
-  whatsapp_number VARCHAR(25)
+  whatsapp_number VARCHAR(25),
+  payment_gateway_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  qr_image_url TEXT
 );
-
-INSERT INTO public.store_settings (id)
-VALUES (1)
-ON CONFLICT (id) DO NOTHING;
 
 -- 2.10 Rate Limit (dipakai Edge Function)
 CREATE TABLE IF NOT EXISTS public.rate_limits (
@@ -216,13 +215,20 @@ ALTER TABLE public.locations
   ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION,
   ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE;
 
+ALTER TABLE public.menus
+  ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE;
+
 ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS ojek_id UUID REFERENCES public.ojek_drivers(id) ON DELETE SET NULL,
-  ADD COLUMN IF NOT EXISTS shipping_rate_id UUID,
   ADD COLUMN IF NOT EXISTS delivery_lat DOUBLE PRECISION,
-  ADD COLUMN IF NOT EXISTS delivery_lng DOUBLE PRECISION;
-ALTER TABLE public.orders
-  ALTER COLUMN shipping_rate_id DROP NOT NULL;
+  ADD COLUMN IF NOT EXISTS delivery_lng DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS distance_km NUMERIC(6, 2),
+  ADD COLUMN IF NOT EXISTS estimated_minutes INT,
+  ADD COLUMN IF NOT EXISTS payment_proof_url TEXT;
+
+ALTER TABLE public.store_settings
+  ADD COLUMN IF NOT EXISTS payment_gateway_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS qr_image_url TEXT;
 
 ALTER TABLE public.order_items
   ADD COLUMN IF NOT EXISTS menu_id UUID;
@@ -242,6 +248,10 @@ ALTER TABLE public.store_settings
   ADD COLUMN IF NOT EXISTS order_sound_url TEXT,
   ADD COLUMN IF NOT EXISTS order_sound_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   ADD COLUMN IF NOT EXISTS whatsapp_number VARCHAR(25);
+
+INSERT INTO public.store_settings (id, payment_gateway_enabled)
+VALUES (1, TRUE)
+ON CONFLICT (id) DO NOTHING;
 
 -- Metadata kolom penting.
 COMMENT ON COLUMN public.locations.latitude IS

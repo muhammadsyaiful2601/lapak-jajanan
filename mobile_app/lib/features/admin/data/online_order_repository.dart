@@ -24,7 +24,9 @@ class OnlineOrderRepository {
   Future<List<OnlineOrder>> fetchOrders({int limit = 200}) async {
     final rows = await client
         .from('orders')
-        .select('*, order_items(*), ojek_drivers(name, vehicle_plate, whatsapp_number)')
+        .select(
+          '*, order_items(*), ojek_drivers(name, vehicle_plate, whatsapp_number), locations(latitude, longitude)',
+        )
         .order('created_at', ascending: false)
         .limit(limit);
 
@@ -170,6 +172,37 @@ class OnlineOrderRepository {
         .update({'payment_status': 'PAID', 'paid_at': now, 'updated_at': now})
         .eq('id', id)
         .eq('payment_method', 'CASH')
+        .eq('payment_status', 'PENDING')
+        .select('id');
+
+    if ((updated as List).isEmpty) {
+      throw StateError(
+        'Pembayaran tidak berubah. Muat ulang pesanan dan periksa status '
+        'pembayaran terbaru.',
+      );
+    }
+  }
+
+  /// Confirms a QRIS payment (manual verification) without changing the order's
+  /// fulfillment state.
+  Future<void> confirmQrisPayment({required OnlineOrder order}) async {
+    final id = order.id;
+    if (id == null) {
+      throw StateError(
+        'Pesanan ini berasal dari data pratinjau lokal dan tidak tersimpan '
+        'di Supabase.',
+      );
+    }
+    if (!order.canConfirmQrisPayment) {
+      throw StateError('Pesanan ini tidak menunggu verifikasi bukti pembayaran QRIS.');
+    }
+
+    final now = DateTime.now().toUtc().toIso8601String();
+    final updated = await client
+        .from('orders')
+        .update({'payment_status': 'PAID', 'paid_at': now, 'updated_at': now})
+        .eq('id', id)
+        .eq('payment_method', 'QRIS')
         .eq('payment_status', 'PENDING')
         .select('id');
 

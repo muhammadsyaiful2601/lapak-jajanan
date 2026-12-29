@@ -45,6 +45,7 @@ interface OrderTrackingRow {
   completed_at: string | null
   rejected_at?: string | null
   rejection_reason?: string | null
+  payment_proof_url: string | null
   locations: { name: string } | Array<{ name: string }> | null
   ojek_drivers:
     | { name: string; vehicle_plate: string | null }
@@ -142,6 +143,7 @@ Deno.serve(async (req) => {
           'completed_at',
           'rejected_at',
           'rejection_reason',
+          'payment_proof_url',
           'locations(name)',
           'ojek_drivers(name, vehicle_plate)',
         ].join(', '),
@@ -190,6 +192,7 @@ Deno.serve(async (req) => {
           completed_at: row.completed_at,
           rejected_at: row.rejected_at ?? null,
           rejection_reason: row.rejection_reason ?? null,
+          payment_proof_url: row.payment_proof_url ?? null,
           location_name: location?.name ?? null,
           ojek: ojek
             ? {

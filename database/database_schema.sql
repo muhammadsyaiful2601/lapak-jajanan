@@ -1,18 +1,19 @@
 -- ============================================================================
 -- Lapak Jajanan — Skema Database Supabase (BASELINE TUNGGAL / IDEMPOTEN)
 -- ============================================================================
--- Gunakan file ini sebagai baseline final tunggal untuk database BARU melalui
--- SQL Editor. Untuk database yang sudah memakai Supabase CLI, terapkan hanya
--- migrasi yang belum berjalan dari supabase/migrations/.
+-- File TUNGKAL ini adalah sumber kebenaran skema proyek. Untuk database BARU,
+-- jalankan file ini melalui Supabase SQL Editor. Untuk database yang sudah
+-- menggunakan Supabase CLI, terapkan migrasi `supabase/migrations/`
+-- `20261225000002_initial_schema.sql` (identik dengan file ini).
 --
 -- Cakupan:
---   - 11 tabel: locations, categories, menus, menu_toppings, ojek_drivers,
+--   - 12 tabel: locations, categories, menus, menu_toppings, ojek_drivers,
 --     orders, order_items, app_versions, store_settings, rate_limits,
---     payment_audit_logs.
+--     payment_audit_logs, device_tokens.
 --   - Index, trigger, fungsi database, RLS, grants, Realtime, pg_cron.
 --   - Storage bucket & policy: menu-images dan notification-sounds.
 --   - Fungsi: generate_location_slug, next_ticket_code, check_rate_limit,
---     create_online_order, expire_pending_qris_orders.
+--     create_online_order, expire_pending_qris_orders, get_order_push_tokens.
 --
 -- Aman dijalankan di database baru dari nol ATAHU diulang (idempotent):
 --   - Tabel/index memakai IF NOT EXISTS, fungsi CREATE OR REPLACE.
@@ -20,9 +21,8 @@
 --   - Tidak menghapus data aplikasi. Tabel legacy `shipping_rates` (mode
 --     ongkir zona, sudah tidak dipakai) tetap dipertahankan bila masih ada.
 --
--- Perubahan struktur ke depan: buat file migrasi BARU untuk database yang
--- sudah berjalan, lalu sinkronkan definisi final di baseline ini. Jangan ubah
--- file migrasi lama yang mungkin sudah diterapkan.
+-- Perubahan struktur ke depan: buat file migrasi BARU di
+-- supabase/migrations/ (jangan edit baseline ini untuk perubahan baru).
 -- File seed data (seed_dev.sql) dijalankan terpisah hanya untuk development/UAT.
 
 -- ============================================================================
@@ -100,7 +100,6 @@ CREATE TABLE IF NOT EXISTS public.orders (
   ticket_code VARCHAR(20) UNIQUE NOT NULL,
   location_id UUID REFERENCES public.locations(id),
   ojek_id UUID REFERENCES public.ojek_drivers(id) ON DELETE SET NULL,
-  shipping_rate_id UUID,
   order_source VARCHAR(20) NOT NULL
     CHECK (order_source IN ('WEB_QR', 'POS_WALKIN')),
   order_type VARCHAR(20) NOT NULL
@@ -110,6 +109,8 @@ CREATE TABLE IF NOT EXISTS public.orders (
   delivery_address TEXT,
   delivery_lat DOUBLE PRECISION,
   delivery_lng DOUBLE PRECISION,
+  distance_km NUMERIC(6, 2),
+  estimated_minutes INT,
   shipping_fee NUMERIC(12, 2) DEFAULT 0 CHECK (shipping_fee >= 0),
   payment_method VARCHAR(20) NOT NULL
     CHECK (payment_method IN ('CASH', 'QRIS')),
@@ -132,6 +133,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   cash_received NUMERIC(12, 2) DEFAULT 0,
   cash_change NUMERIC(12, 2) DEFAULT 0,
   wa_receipt_sent BOOLEAN DEFAULT FALSE,
+  payment_proof_url TEXT,
   tracking_token VARCHAR(64) NOT NULL
     DEFAULT encode(gen_random_bytes(24), 'hex'),
   created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -184,12 +186,10 @@ CREATE TABLE IF NOT EXISTS public.store_settings (
   delivery_max_km NUMERIC(5, 2) NOT NULL DEFAULT 10.00,
   delivery_pricing_mode TEXT NOT NULL DEFAULT 'per_km'
     CHECK (delivery_pricing_mode IN ('per_km', 'per_zone')),
-  whatsapp_number VARCHAR(25)
+  whatsapp_number VARCHAR(25),
+  payment_gateway_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  qr_image_url TEXT
 );
-
-INSERT INTO public.store_settings (id)
-VALUES (1)
-ON CONFLICT (id) DO NOTHING;
 
 -- 2.10 Rate Limit (dipakai Edge Function)
 CREATE TABLE IF NOT EXISTS public.rate_limits (
@@ -212,6 +212,22 @@ CREATE TABLE IF NOT EXISTS public.payment_audit_logs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 2.12 Token FCM Perangkat (push notification pesanan baru)
+CREATE TABLE IF NOT EXISTS public.device_tokens (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  fcm_token TEXT NOT NULL UNIQUE,
+  platform TEXT NOT NULL CHECK (platform IN ('android', 'ios')),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.store_settings
+  ADD COLUMN IF NOT EXISTS payment_gateway_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS qr_image_url TEXT;
+
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS payment_proof_url TEXT;
+
 -- Pastikan kolom yang dipakai aplikasi tersedia walau tabelnya sudah ada.
 ALTER TABLE public.locations
   ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION,
@@ -223,11 +239,10 @@ ALTER TABLE public.menus
 
 ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS ojek_id UUID REFERENCES public.ojek_drivers(id) ON DELETE SET NULL,
-  ADD COLUMN IF NOT EXISTS shipping_rate_id UUID,
   ADD COLUMN IF NOT EXISTS delivery_lat DOUBLE PRECISION,
-  ADD COLUMN IF NOT EXISTS delivery_lng DOUBLE PRECISION;
-ALTER TABLE public.orders
-  ALTER COLUMN shipping_rate_id DROP NOT NULL;
+  ADD COLUMN IF NOT EXISTS delivery_lng DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS distance_km NUMERIC(6, 2),
+  ADD COLUMN IF NOT EXISTS estimated_minutes INT;
 
 ALTER TABLE public.order_items
   ADD COLUMN IF NOT EXISTS menu_id UUID;
@@ -247,6 +262,10 @@ ALTER TABLE public.store_settings
   ADD COLUMN IF NOT EXISTS order_sound_url TEXT,
   ADD COLUMN IF NOT EXISTS order_sound_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   ADD COLUMN IF NOT EXISTS whatsapp_number VARCHAR(25);
+
+INSERT INTO public.store_settings (id, payment_gateway_enabled)
+VALUES (1, TRUE)
+ON CONFLICT (id) DO NOTHING;
 
 -- Metadata kolom penting.
 COMMENT ON COLUMN public.locations.latitude IS
@@ -277,6 +296,8 @@ COMMENT ON COLUMN public.orders.qr_string IS
   'Payload QRIS (EMVCo) untuk dirender menjadi QR.';
 COMMENT ON COLUMN public.orders.qr_url IS
   'URL gambar QR dari gateway bila tersedia.';
+COMMENT ON TABLE public.device_tokens IS
+  'Token FCM per perangkat staf untuk mengirim push notification pesanan baru.';
 
 -- ============================================================================
 -- 3. INDEX
@@ -311,6 +332,9 @@ CREATE INDEX IF NOT EXISTS idx_payment_audit_logs_order
 CREATE INDEX IF NOT EXISTS idx_app_versions_latest
   ON public.app_versions(platform, version_code DESC)
   WHERE is_active = TRUE;
+
+CREATE INDEX IF NOT EXISTS idx_device_tokens_user_id
+  ON public.device_tokens(user_id);
 
 -- ============================================================================
 -- 4. FUNGSI & TRIGGER
@@ -371,6 +395,11 @@ $$;
 DROP TRIGGER IF EXISTS orders_set_updated_at ON public.orders;
 CREATE TRIGGER orders_set_updated_at
   BEFORE UPDATE ON public.orders
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS device_tokens_set_updated_at ON public.device_tokens;
+CREATE TRIGGER device_tokens_set_updated_at
+  BEFORE UPDATE ON public.device_tokens
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- 4.3 Generator kode tiket atomik (TKT-101, TKT-102, ...).
@@ -504,6 +533,8 @@ BEGIN
     delivery_address,
     delivery_lat,
     delivery_lng,
+    distance_km,
+    estimated_minutes,
     shipping_fee,
     payment_method,
     payment_status,
@@ -531,6 +562,16 @@ BEGIN
     CASE
       WHEN payload ? 'delivery_lng' AND jsonb_typeof(payload -> 'delivery_lng') = 'number'
         THEN (payload ->> 'delivery_lng')::DOUBLE PRECISION
+      ELSE NULL
+    END,
+    CASE
+      WHEN payload ? 'distance_km' AND jsonb_typeof(payload -> 'distance_km') = 'number'
+        THEN (payload ->> 'distance_km')::NUMERIC(6, 2)
+      ELSE NULL
+    END,
+    CASE
+      WHEN payload ? 'estimated_minutes' AND jsonb_typeof(payload -> 'estimated_minutes') = 'number'
+        THEN (payload ->> 'estimated_minutes')::INT
       ELSE NULL
     END,
     COALESCE((payload ->> 'shipping_fee')::NUMERIC(12, 2), 0),
@@ -616,6 +657,28 @@ REVOKE ALL ON FUNCTION public.expire_pending_qris_orders()
 GRANT EXECUTE ON FUNCTION public.expire_pending_qris_orders()
   TO service_role;
 
+-- 4.7 Token FCM staf untuk Edge Function (service_role saja).
+CREATE OR REPLACE FUNCTION public.get_order_push_tokens()
+RETURNS TABLE (fcm_token TEXT, platform TEXT, route TEXT)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT
+    dt.fcm_token,
+    dt.platform,
+    CASE
+      WHEN LOWER(COALESCE(u.raw_app_meta_data ->> 'role', '')) = 'owner' THEN '/owner'
+      ELSE '/admin/orders'
+    END AS route
+  FROM public.device_tokens dt
+  JOIN auth.users u ON u.id = dt.user_id
+  WHERE LOWER(COALESCE(u.raw_app_meta_data ->> 'role', '')) IN ('admin', 'kasir', 'owner')
+$$;
+
+REVOKE ALL ON FUNCTION public.get_order_push_tokens() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_order_push_tokens() TO service_role;
+
 -- ============================================================================
 -- 5. RLS, GRANTS, DAN POLICY
 -- ============================================================================
@@ -631,6 +694,7 @@ ALTER TABLE public.app_versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.store_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rate_limits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.payment_audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.device_tokens ENABLE ROW LEVEL SECURITY;
 
 -- Grants schema & tabel.
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
@@ -684,6 +748,12 @@ REVOKE ALL ON TABLE public.rate_limits, public.payment_audit_logs
   FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.rate_limits, public.payment_audit_logs
   TO service_role;
+
+-- device_tokens: tiap user login hanya mengelola token miliknya sendiri.
+REVOKE ALL ON TABLE public.device_tokens FROM PUBLIC, anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.device_tokens
+  TO authenticated;
+GRANT ALL ON TABLE public.device_tokens TO service_role;
 
 -- ---------------------------------------------------------------------------
 -- 5.1 locations
@@ -851,6 +921,15 @@ CREATE POLICY "staff_update_store_settings"
     id = 1
     AND (SELECT auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'owner')
   );
+
+-- ---------------------------------------------------------------------------
+-- 5.10 device_tokens
+-- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS "users_manage_own_device_tokens" ON public.device_tokens;
+CREATE POLICY "users_manage_own_device_tokens"
+  ON public.device_tokens FOR ALL TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
 -- Catatan: rate_limits dan payment_audit_logs hanya diakses service role
 -- (melewati RLS), sehingga sengaja tidak memiliki policy untuk anon/auth.
@@ -1054,21 +1133,32 @@ BEGIN
         WHERE table_schema = 'public' AND table_name = 'locations'
           AND column_name = 'is_deleted'
       )),
-      ('orders.shipping_rate_id', EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = 'public' AND table_name = 'orders'
-          AND column_name = 'shipping_rate_id'
-      )),
       ('store_settings.whatsapp_number', EXISTS (
         SELECT 1 FROM information_schema.columns
         WHERE table_schema = 'public' AND table_name = 'store_settings'
           AND column_name = 'whatsapp_number'
+      )),
+      ('store_settings.payment_gateway_enabled', EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'store_settings'
+          AND column_name = 'payment_gateway_enabled'
       )),
       ('create_online_order RPC', EXISTS (
         SELECT 1
         FROM pg_proc p
         JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = 'public' AND p.proname = 'create_online_order'
+      )),
+      ('device_tokens', EXISTS (
+        SELECT 1
+        FROM information_schema.tables
+        WHERE table_schema = 'public' AND table_name = 'device_tokens'
+      )),
+      ('get_order_push_tokens RPC', EXISTS (
+        SELECT 1
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.proname = 'get_order_push_tokens'
       ))
   ) AS checks(check_name, is_present)
   WHERE NOT is_present;

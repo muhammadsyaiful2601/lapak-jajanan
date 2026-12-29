@@ -43,6 +43,7 @@ class NotificationService {
   // Menyimpan payload notifikasi yang diketuk saat navigator belum siap,
   // misalnya ketika aplikasi dibuka dari kondisi terminated.
   NotificationResponse? _pendingResponse;
+  String? _pendingFcmRoute;
   int _pendingAttempts = 0;
 
   // ID notifikasi tetap agar notifikasi update tidak duplikat.
@@ -97,12 +98,13 @@ class NotificationService {
   /// halaman yang salah atau kehilangan aksi notifikasi.
   Future<void> handlePendingLaunchNotification() async {
     final response = _pendingResponse;
-    if (response == null) return;
+    if (response == null && _pendingFcmRoute == null) return;
 
     final navigatorContext = appNavigatorKey.currentContext;
     if (navigatorContext == null || !navigatorContext.mounted) {
       if (_pendingAttempts >= 5) {
         _pendingResponse = null;
+        _pendingFcmRoute = null;
         _pendingAttempts = 0;
         return;
       }
@@ -115,7 +117,32 @@ class NotificationService {
 
     _pendingResponse = null;
     _pendingAttempts = 0;
-    await _handleNotificationResponse(response);
+    if (response != null) {
+      await _handleNotificationResponse(response);
+    }
+
+    final fcmRoute = _pendingFcmRoute;
+    _pendingFcmRoute = null;
+    if (fcmRoute != null) _goToRoute(fcmRoute);
+  }
+
+  /// Buka halaman tujuan saat notifikasi FCM diketuk, termasuk saat aplikasi
+  /// dibuka dari kondisi terminated (navigator belum siap).
+  Future<void> handleFcmTap(Map<String, dynamic> data) async {
+    final route = data['route'];
+    final target = route is String && route.startsWith('/') ? route : null;
+    if (target == null) {
+      _openOrderPage();
+      return;
+    }
+    _pendingFcmRoute = target;
+    await handlePendingLaunchNotification();
+  }
+
+  void _goToRoute(String route) {
+    final navigatorContext = appNavigatorKey.currentContext;
+    if (navigatorContext == null || !navigatorContext.mounted) return;
+    GoRouter.of(navigatorContext).go(route);
   }
 
   /// Minta izin notifikasi runtime (Android 13+ / API 33+).
@@ -130,21 +157,29 @@ class NotificationService {
   }
 
   /// Tampilkan notifikasi pesanan baru. Hanya sekali per orderId untuk
-  /// menghindari duplikasi.
+  /// menghindari duplikasi antara Supabase Realtime dan FCM.
   Future<void> showNewOrderNotification({
     required String orderId,
     required String ticketCode,
     required double total,
     String? locationName,
+    String? customerName,
+    String? body,
   }) async {
     if (!_initialized) return;
-    if (_shownOrderIds.contains(orderId)) return;
+    if (orderId.isEmpty || _shownOrderIds.contains(orderId)) return;
     _shownOrderIds.add(orderId);
 
     final totalText = total > 0 ? ' • Rp ${total.toStringAsFixed(0)}' : '';
+    final customerText = customerName == null || customerName.isEmpty
+        ? ''
+        : ' • $customerName';
     final locationText = locationName == null || locationName.isEmpty
         ? ''
         : ' — $locationName';
+    final messageBody = body != null && body.isNotEmpty
+        ? body
+        : 'Pesanan baru telah diterima$customerText$locationText$totalText';
 
     final androidDetails = AndroidNotificationDetails(
       'orders_channel',
@@ -152,8 +187,11 @@ class NotificationService {
       channelDescription: 'Notifikasi saat ada pesanan masuk dari pelanggan.',
       importance: Importance.max,
       priority: Priority.high,
+      category: AndroidNotificationCategory.message,
+      visibility: NotificationVisibility.public,
       playSound: true,
       enableVibration: true,
+      channelShowBadge: true,
       icon: '@mipmap/ic_launcher',
     );
 
@@ -162,7 +200,7 @@ class NotificationService {
     await _plugin.show(
       orderId.hashCode.abs() % 100000,
       'Pesanan Masuk: $ticketCode',
-      'Pesanan baru telah diterima$locationText$totalText',
+      messageBody,
       platformDetails,
       payload: orderId,
     );
@@ -256,6 +294,8 @@ class NotificationService {
         description: 'Notifikasi saat ada pesanan masuk dari pelanggan.',
         importance: Importance.max,
         playSound: true,
+        enableVibration: true,
+        showBadge: true,
       );
 
   static final AndroidNotificationChannel _updatesChannel =

@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/core/logic/operational_logic.dart';
 import 'package:lapak_jajanan/data/models/admin_settings.dart';
@@ -30,9 +31,14 @@ class AdminSettingsState {
   final DeliverySettings? deliverySettings;
   final String storeWhatsAppNumber;
   final bool isLoading;
-
-  /// Pesan gagal muat dari Supabase; data pratinjau tetap ditampilkan.
   final String? loadError;
+
+  /// Aktifkan gateway pembayaran (Midtrans QRIS). Jika false, tampilkan QR statis.
+  bool get paymentGatewayEnabled =>
+      deliverySettings?.paymentGatewayEnabled ?? true;
+
+  /// URL foto QRIS statis di Supabase Storage.
+  String? get qrImageUrl => deliverySettings?.qrImageUrl;
 
   AdminSettingsState copyWith({
     List<LocationSettings>? locations,
@@ -277,6 +283,69 @@ deliverySettings: settingsRow != null
       await _service.updateStoreSettings({'whatsapp_number': normalized});
     }
     state = state.copyWith(storeWhatsAppNumber: normalized);
+  }
+
+  // ---------- FR-A17: Payment gateway toggle & QRIS static image ----------
+
+  /// Aktifkan/nonaktifkan gateway pembayaran (Midtrans QRIS).
+  /// Saat nonaktif, pelanggan akan melihat QR statis dan diarahkan untuk
+  /// mengunggah bukti transfer.
+  Future<void> togglePaymentGateway() async {
+    final current = state.paymentGatewayEnabled;
+    final next = !current;
+    if (_remote) {
+      await _service.updateStoreSettings({
+        'payment_gateway_enabled': next,
+      });
+    }
+    state = state.copyWith(
+      deliverySettings: state.deliverySettings?.copyWith(
+        paymentGatewayEnabled: next,
+      ),
+    );
+  }
+
+  /// Pilih foto QRIS dari galeri dan unggah ke Supabase Storage bucket
+  /// `menu-images` (dipakai bersama dengan gambar menu). Kembalikan URL publik.
+  Future<String?> pickAndUploadQrImage() async {
+    if (!_remote) return null;
+    try {
+      final picker = ImagePicker();
+      final photo = await picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 80,
+        maxWidth: 1600,
+        maxHeight: 1600,
+      );
+      if (photo == null) return null;
+      final bytes = await photo.readAsBytes();
+      final fileName =
+          'qr-${DateTime.now().microsecondsSinceEpoch}.jpg';
+      await _service.client.storage
+          .from('menu-images')
+          .uploadBinary(fileName, bytes);
+      final publicUrl = _service.client.storage.from('menu-images').getPublicUrl(fileName);
+      await _service.updateStoreSettings({'qr_image_url': publicUrl});
+      state = state.copyWith(
+        deliverySettings: state.deliverySettings?.copyWith(qrImageUrl: publicUrl),
+      );
+      return publicUrl;
+    } catch (error) {
+      throw Exception('Gagal mengunggah foto QRIS: ${friendlyErrorMessage(error)}');
+    }
+  }
+
+  /// Hapus foto QRIS statis.
+  Future<void> clearQrImage() async {
+    if (_remote) {
+      await _service.updateStoreSettings({'qr_image_url': null});
+    }
+    state = state.copyWith(
+      deliverySettings: state.deliverySettings?.copyWith(
+        qrImageUrl: null,
+        clearQrImageUrl: true,
+      ),
+    );
   }
 
   /// Koordinat (latitude, longitude) dari lokasi aktif pertama yang memiliki koordinat,

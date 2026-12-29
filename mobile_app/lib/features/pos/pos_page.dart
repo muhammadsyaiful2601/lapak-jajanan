@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:lapak_jajanan/core/auth/auth_service.dart';
 import 'package:lapak_jajanan/core/config/app_config.dart';
 import 'package:lapak_jajanan/core/theme/pos_app_colors.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -251,7 +252,7 @@ class _PosPageState extends ConsumerState<PosPage> {
       id: 'pos-${now.microsecondsSinceEpoch}',
       invoiceNo: '#TRX-POS-${orderNo.toString().padLeft(4, '0')}',
       createdAt: now,
-      cashierName: 'Bambang Irawan',
+      cashierName: AuthService.currentUser?.userMetadata?['name']?.toString() ?? AuthService.currentUserEmail ?? 'Kasir POS',
       customerName: guestName.trim().isNotEmpty
           ? guestName.trim()
           : dineIn

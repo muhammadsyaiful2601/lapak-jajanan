@@ -37,6 +37,10 @@ class AuthService {
       ? client.auth.onAuthStateChange
       : const Stream<AuthState>.empty();
 
+  /// Dijalankan sebelum sesi logout dihapus (mis. membersihkan FCM token
+  /// selagi JWT masih aktif sehingga RLS mengizinkan penghapusan).
+  static Future<void> Function()? onBeforeSignOut;
+
   /// Masuk dengan email & kata sandi staf yang dibuat di dashboard Supabase.
   static Future<AuthResponse> signIn({
     required String email,
@@ -58,6 +62,11 @@ class AuthService {
 
   static Future<void> signOut() async {
     if (isInitialized) {
+      try {
+        await onBeforeSignOut?.call();
+      } catch (_) {
+        // Kegagalan membersihkan token tidak boleh menghalangi logout.
+      }
       await client.auth.signOut();
     }
   }

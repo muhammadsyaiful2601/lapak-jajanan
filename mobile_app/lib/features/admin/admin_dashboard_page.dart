@@ -152,6 +152,8 @@ class AdminDashboardPage extends ConsumerWidget {
                   ],
                 ],
               ),
+              const SizedBox(height: 22),
+              _PaymentGatewayCard(settings: settings, ref: ref),
             ],
           ),
         ),
@@ -222,7 +224,166 @@ class AdminDashboardPage extends ConsumerWidget {
                 ),
             ],
           ),
+          const SizedBox(height: 22),
+          _PaymentGatewayCard(settings: settings, ref: ref),
         ],
+      ),
+    );
+  }
+}
+
+class _PaymentGatewayCard extends ConsumerWidget {
+  const _PaymentGatewayCard({
+    required this.settings,
+    required this.ref,
+  });
+
+  final AdminSettingsState settings;
+  final WidgetRef ref;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final isEnabled = settings.paymentGatewayEnabled;
+    final qrUrl = settings.qrImageUrl;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: isEnabled ? AdminColors.soft : AdminColors.redSoft,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    isEnabled ? Icons.payment : Icons.qr_code_2,
+                    size: 18,
+                    color: isEnabled ? AdminColors.primary : AdminColors.red,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Gateway Pembayaran QRIS',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: AdminColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isEnabled
+                            ? 'Midtrans aktif. QRIS dibuat otomatis saat checkout.'
+                            : 'Midtrans nonaktif. Pelanggan scan QR statis dan unggah bukti transfer.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: AdminColors.muted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: isEnabled,
+                  onChanged: settings.isLoading
+                      ? null
+                      : (_) =>
+                          ref.read(adminSettingsProvider.notifier).togglePaymentGateway(),
+                  activeThumbColor: AdminColors.primary,
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (!isEnabled) ...[
+              Text(
+                'Foto QRIS Statis',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: AdminColors.text,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: settings.isLoading
+                          ? null
+                          : () async {
+                              try {
+                                await ref
+                                    .read(adminSettingsProvider.notifier)
+                                    .pickAndUploadQrImage();
+                              } catch (error) {
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context)
+                                    .showSnackBar(SnackBar(
+                                  content: Text(error.toString()),
+                                  backgroundColor: AdminColors.red,
+                                ));
+                              }
+                            },
+                      icon: const Icon(
+                        Icons.cloud_upload_outlined,
+                        size: 18,
+                        color: AdminColors.primary,
+                      ),
+                      label: const Text('Unggah Foto QRIS'),
+                    ),
+                  ),
+                  if (qrUrl != null && qrUrl.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await ref
+                            .read(adminSettingsProvider.notifier)
+                            .clearQrImage();
+                      },
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color: AdminColors.red,
+                      ),
+                      label: const Text('Hapus'),
+                    ),
+                  ],
+                ],
+              ),
+              if (qrUrl != null && qrUrl.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(
+                    qrUrl,
+                    width: 200,
+                    height: 200,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => Container(
+                      width: 200,
+                      height: 200,
+                      color: AdminColors.soft,
+                      child: const Icon(
+                        Icons.broken_image,
+                        color: AdminColors.muted,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ],
+        ),
       ),
     );
   }
