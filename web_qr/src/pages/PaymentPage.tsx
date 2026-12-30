@@ -86,6 +86,7 @@ export function PaymentPage() {
   const [proofFile, setProofFile] = useState<File | null>(null)
   const [uploadingProof, setUploadingProof] = useState(false)
   const [proofUploaded, setProofUploaded] = useState(false)
+  const [uploadedProofUrl, setUploadedProofUrl] = useState<string | null>(null)
 
   useEffect(() => {
     if (!isManual || !supabase) return
@@ -109,12 +110,12 @@ export function PaymentPage() {
     try {
       const fileName = `proof-${ticketCode}-${Date.now()}.${proofFile.name.split('.').pop() ?? 'jpg'}`
       const { error: uploadError } = await supabase.storage
-        .from('menu-images')
+        .from('payment-proofs')
         .upload(fileName, proofFile, { upsert: false })
       if (uploadError) throw uploadError
 
       const { data: urlData } = supabase.storage
-        .from('menu-images')
+        .from('payment-proofs')
         .getPublicUrl(fileName)
 
       // Update order with payment_proof_url
@@ -124,6 +125,7 @@ export function PaymentPage() {
         .eq('ticket_code', ticketCode)
       if (updateError) throw updateError
 
+      setUploadedProofUrl(urlData.publicUrl)
       setProofUploaded(true)
       show('Bukti pembayaran berhasil diunggah. Menunggu verifikasi gerai.')
     } catch (caught) {
@@ -479,6 +481,13 @@ export function PaymentPage() {
                       <div className="c-info-box">
                         <Icon name="check_circle" />
                         <span>Bukti pembayaran berhasil diunggah. Menunggu verifikasi gerai.</span>
+                        {uploadedProofUrl && (
+                          <img
+                            src={uploadedProofUrl}
+                            alt="Bukti transfer"
+                            style={{ maxWidth: '100%', marginTop: 8, borderRadius: 8 }}
+                          />
+                        )}
                       </div>
                     ) : (
                       <>
@@ -513,7 +522,11 @@ export function PaymentPage() {
                   <li>Buka aplikasi mobile banking atau e-wallet QRIS.</li>
                   <li>Pilih Scan QRIS, lalu arahkan ke kode di atas.</li>
                   <li>Periksa nominal dan konfirmasi pembayaran.</li>
-                  <li>Status pesanan berubah otomatis setelah lunas.</li>
+                  <li>
+                    {isManual
+                      ? 'Pesanan diproses setelah kasir memverifikasi bukti pembayaran.'
+                      : 'Status pesanan berubah otomatis setelah lunas.'}
+                  </li>
                 </ol>
 
                 <button

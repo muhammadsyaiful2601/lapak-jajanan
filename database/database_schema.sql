@@ -1030,9 +1030,53 @@ CREATE POLICY "staff_delete_notification_sounds"
     AND (SELECT auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'owner')
   );
 
+-- 6.3 Bucket bukti transfer QRIS statis (terpisah dari menu-images).
+INSERT INTO storage.buckets (
+  id,
+  name,
+  public,
+  file_size_limit,
+  allowed_mime_types
+)
+VALUES (
+  'payment-proofs',
+  'payment-proofs',
+  TRUE,
+  5242880,
+  ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/heic']
+)
+ON CONFLICT (id) DO UPDATE SET
+  name = EXCLUDED.name,
+  public = EXCLUDED.public,
+  file_size_limit = EXCLUDED.file_size_limit,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+DROP POLICY IF EXISTS "Public read payment-proofs" ON storage.objects;
+CREATE POLICY "Public read payment-proofs"
+  ON storage.objects FOR SELECT
+  USING (bucket_id = 'payment-proofs');
+
+DROP POLICY IF EXISTS "Anon insert payment-proofs" ON storage.objects;
+CREATE POLICY "Anon insert payment-proofs"
+  ON storage.objects FOR INSERT
+  TO anon, authenticated
+  WITH CHECK (bucket_id = 'payment-proofs');
+
+DROP POLICY IF EXISTS "Authenticated update payment-proofs" ON storage.objects;
+CREATE POLICY "Authenticated update payment-proofs"
+  ON storage.objects FOR UPDATE
+  TO authenticated
+  USING (bucket_id = 'payment-proofs')
+  WITH CHECK (bucket_id = 'payment-proofs');
+
+DROP POLICY IF EXISTS "Authenticated delete payment-proofs" ON storage.objects;
+CREATE POLICY "Authenticated delete payment-proofs"
+  ON storage.objects FOR DELETE
+  TO authenticated
+  USING (bucket_id = 'payment-proofs');
+
 -- ============================================================================
 -- 7. REALTIME PUBLICATION
--- ============================================================================
 DO $$
 DECLARE
   v_table TEXT;
