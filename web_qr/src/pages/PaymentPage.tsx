@@ -127,19 +127,15 @@ export function PaymentPage() {
         .from('payment-proofs')
         .getPublicUrl(fileName)
 
-      // Update order with payment_proof_url
-      const { error: updateError } = await supabase
-        .from('orders')
-        .update({ payment_proof_url: urlData.publicUrl })
-        .eq('ticket_code', ticketCode)
-      if (updateError) {
-        console.error('Database update error:', {
-          message: updateError.message,
-          code: updateError.code,
-          details: updateError.details,
-          hint: updateError.hint,
-        })
-        // Rollback: hapus file yang baru di-upload agar tidak ada file orphan
+      // Update order with payment_proof_url via Edge Function (service_role)
+      // agar anon tidak perlu GRANT UPDATE langsung ke tabel orders.
+      const { data: fnData, error: fnError } = await supabase.functions.invoke(
+        'upload-payment-proof',
+        { body: { ticket_code: ticketCode, proof_url: urlData.publicUrl } },
+      )
+      if (fnError) {
+        console.error('Edge Function upload-payment-proof error:', fnError)
+        // Rollback: hapus file yang baru di-upload
         await supabase.storage
           .from('payment-proofs')
           .remove([fileName])
@@ -147,8 +143,18 @@ export function PaymentPage() {
             console.error('Rollback (hapus file) gagal:', removeErr)
           })
         throw new Error(
-          `Gagal menyimpan URL bukti ke database: ${updateError.message} (code ${updateError.code ?? '?'})`,
+          `Gagal menyimpan URL bukti ke database: ${fnError.message ?? 'unknown'}`,
         )
+      }
+      if (fnData?.error) {
+        console.error('Edge Function returned error:', fnData.error)
+        await supabase.storage
+          .from('payment-proofs')
+          .remove([fileName])
+          .catch((removeErr) => {
+            console.error('Rollback (hapus file) gagal:', removeErr)
+          })
+        throw new Error(fnData.error)
       }
 
       setUploadedProofUrl(urlData.publicUrl)
