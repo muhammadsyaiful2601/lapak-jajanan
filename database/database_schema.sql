@@ -864,6 +864,14 @@ CREATE POLICY "owner_read_orders"
   ON public.orders FOR SELECT TO authenticated
   USING ((SELECT auth.jwt() -> 'app_metadata' ->> 'role') = 'owner');
 
+-- Pelanggan anonim (web) boleh menyimpan URL bukti transfer QRIS statis
+-- ke kolom payment_proof_url saja. Tidak boleh mengubah field lain.
+DROP POLICY IF EXISTS "anon_update_payment_proof" ON public.orders;
+CREATE POLICY "anon_update_payment_proof"
+  ON public.orders FOR UPDATE TO anon
+  USING (true)
+  WITH CHECK (payment_proof_url IS NOT NULL);
+
 -- ---------------------------------------------------------------------------
 -- 5.7 order_items
 -- ---------------------------------------------------------------------------

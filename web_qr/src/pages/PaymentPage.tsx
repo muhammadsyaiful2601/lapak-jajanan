@@ -112,7 +112,16 @@ export function PaymentPage() {
       const { error: uploadError } = await supabase.storage
         .from('payment-proofs')
         .upload(fileName, proofFile, { upsert: false })
-      if (uploadError) throw uploadError
+      if (uploadError) {
+        console.error('Storage upload error:', {
+          message: uploadError.message,
+          statusCode: uploadError.statusCode,
+          code: (uploadError as { code?: string }).code,
+        })
+        throw new Error(
+          `Gagal mengunggah file ke Storage: ${uploadError.message} (status ${uploadError.statusCode ?? '?'})`,
+        )
+      }
 
       const { data: urlData } = supabase.storage
         .from('payment-proofs')
@@ -123,13 +132,35 @@ export function PaymentPage() {
         .from('orders')
         .update({ payment_proof_url: urlData.publicUrl })
         .eq('ticket_code', ticketCode)
-      if (updateError) throw updateError
+      if (updateError) {
+        console.error('Database update error:', {
+          message: updateError.message,
+          code: updateError.code,
+          details: updateError.details,
+          hint: updateError.hint,
+        })
+        // Rollback: hapus file yang baru di-upload agar tidak ada file orphan
+        await supabase.storage
+          .from('payment-proofs')
+          .remove([fileName])
+          .catch((removeErr) => {
+            console.error('Rollback (hapus file) gagal:', removeErr)
+          })
+        throw new Error(
+          `Gagal menyimpan URL bukti ke database: ${updateError.message} (code ${updateError.code ?? '?'})`,
+        )
+      }
 
       setUploadedProofUrl(urlData.publicUrl)
       setProofUploaded(true)
       show('Bukti pembayaran berhasil diunggah. Menunggu verifikasi gerai.')
     } catch (caught) {
-      show(caught instanceof Error ? caught.message : 'Gagal mengunggah bukti pembayaran.')
+      console.error('handleUploadProof error:', caught)
+      show(
+        caught instanceof Error
+          ? caught.message
+          : 'Gagal mengunggah bukti pembayaran.',
+      )
     } finally {
       setUploadingProof(false)
     }
