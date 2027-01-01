@@ -30,6 +30,12 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     error: null,
     settled: false,
   })
+  const [now, setNow] = useState(() => new Date())
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     if (!supabase) return
@@ -92,8 +98,9 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       isLoading,
       error,
       selector,
+      now,
     }
-  }, [state, selector])
+  }, [state, selector, now])
 
   return (
     <LocationContext.Provider value={value}>{children}</LocationContext.Provider>

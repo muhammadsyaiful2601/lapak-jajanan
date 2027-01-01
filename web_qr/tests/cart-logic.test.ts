@@ -260,6 +260,7 @@ describe('Checkout & cart edge-case validation', () => {
     itemCount: 2,
     hasUnavailableItems: false,
     locationSelector: 'lokasi-utama',
+    now: new Date('2027-01-01T03:00:00.000Z'),
     storeLocation: {
       id: 'loc-1',
       is_open: true,
@@ -374,6 +375,27 @@ describe('Checkout & cart edge-case validation', () => {
     )
     assert.equal(isValidWhatsAppDigits('+62 812-3456-7890'), true)
     assert.equal(isValidWhatsAppDigits('0812'), false)
+  })
+
+  it('uses the operational-hours result for the preorder checkout prompt', () => {
+    const input = {
+      ...baseCheckoutInput,
+      now: new Date('2027-01-01T08:15:00.000Z'),
+      storeLocation: {
+        ...baseCheckoutInput.storeLocation!,
+        open_time: '12:00',
+        close_time: '15:00',
+      },
+    }
+
+    const result = validateCheckoutInput(input)
+    assert.equal(result.ok, false)
+    assert.equal('closedStore' in result && result.closedStore, true)
+    assert.match('apology' in result ? result.apology : '', /Tutup • Mode PO/i)
+    assert.deepEqual(
+      validateCheckoutInput({ ...input, allowClosedStore: true }),
+      { ok: true },
+    )
   })
 
   it('replaces edited item atomically and supports clearing cart', () => {

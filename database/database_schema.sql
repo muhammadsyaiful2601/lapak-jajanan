@@ -134,6 +134,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   cash_change NUMERIC(12, 2) DEFAULT 0,
   wa_receipt_sent BOOLEAN DEFAULT FALSE,
   payment_proof_url TEXT,
+  is_preorder BOOLEAN NOT NULL DEFAULT FALSE,
   tracking_token VARCHAR(64) NOT NULL
     DEFAULT encode(gen_random_bytes(24), 'hex'),
   created_at TIMESTAMPTZ DEFAULT NOW(),

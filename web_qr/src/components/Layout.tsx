@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom'
 import { ShoppingBag } from 'lucide-react'
 import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
+import { getLocationStatus } from '../lib/location-status'
 
 function MenuIcon() {
   return (
@@ -85,7 +86,10 @@ export function DesktopHeader() {
 
 export function Layout() {
   const { totalQuantity } = useCart()
-  const { location: activeLocation, label } = useActiveLocation()
+  const { location: activeLocation, label, now } = useActiveLocation()
+  const locationStatus = activeLocation
+    ? getLocationStatus(activeLocation, now)
+    : null
 
   return (
     <div className="app-shell">
@@ -106,7 +110,7 @@ export function Layout() {
             <span className="status-dot" aria-hidden="true" />
             {label} •{' '}
             {activeLocation
-              ? `${activeLocation.is_open ? 'Buka' : 'Tutup'} ${activeLocation.open_time.slice(0, 5)}–${activeLocation.close_time.slice(0, 5)} WIB`
+              ? `${locationStatus?.label} ${activeLocation.open_time.slice(0, 5)}–${activeLocation.close_time.slice(0, 5)} WIB`
               : 'Jam operasional mengikuti gerai'}
           </p>
         </div>

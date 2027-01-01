@@ -18,6 +18,7 @@ interface OrderPaymentRow {
   order_type: 'DELIVERY' | 'PICKUP'
   payment_method: 'CASH' | 'QRIS'
   payment_status: 'PENDING' | 'PAID' | 'EXPIRED' | 'FAILED' | 'REFUNDED'
+  order_status: string
   payment_gateway: string | null
   gateway_status: string | null
   gateway_transaction_id: string | null
@@ -71,8 +72,9 @@ Deno.serve(async (req) => {
           'ticket_code',
           'order_type',
           'payment_method',
-          'payment_status',
-          'payment_gateway',
+           'payment_status',
+           'order_status',
+           'payment_gateway',
           'gateway_status',
           'gateway_transaction_id',
           'qr_string',
@@ -134,8 +136,9 @@ Deno.serve(async (req) => {
           ticket_code: order.ticket_code,
           order_type: order.order_type,
           payment_method: order.payment_method,
-          payment_status: effectivePaymentStatus,
-          gateway_status: effectiveGatewayStatus,
+           payment_status: effectivePaymentStatus,
+           order_status: order.order_status,
+           gateway_status: effectiveGatewayStatus,
           gateway_transaction_id: order.gateway_transaction_id,
           qr_string: order.qr_string,
           qr_url: order.qr_url,

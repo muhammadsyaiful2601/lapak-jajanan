@@ -165,6 +165,37 @@ class PushNotificationService {
     }
   }
 
+  /// Menerapkan ulang token FCM milik user aktif ke `device_tokens`.
+  ///
+  /// Mengembalikan `false` bila FCM tidak didukung (mis. web) atau gagal.
+  Future<bool> refreshToken() async {
+    final user = AuthService.currentUser;
+    if (user == null || !isSupported) return false;
+    try {
+      final token = await FirebaseMessaging.instance.getToken();
+      if (token == null || token.isEmpty) return false;
+      await _upsertToken(token: token, userId: user.id);
+      return true;
+    } catch (error, stackTrace) {
+      debugPrint('Gagal refresh FCM token: $error\n$stackTrace');
+      return false;
+    }
+  }
+
+  /// Status izin notifikasi perangkat (false bila FCM tidak didukung).
+  Future<bool> hasNotificationPermission() async {
+    if (!isSupported) return false;
+    try {
+      final settings = await FirebaseMessaging.instance
+          .getNotificationSettings();
+      return settings.authorizationStatus == AuthorizationStatus.authorized ||
+          settings.authorizationStatus == AuthorizationStatus.provisional;
+    } catch (error, stackTrace) {
+      debugPrint('Gagal membaca izin notifikasi: $error\n$stackTrace');
+      return false;
+    }
+  }
+
   /// Hapus token dari Supabase dan perangkat saat logout.
   Future<void> clearToken() async {
     final token = _registeredToken;

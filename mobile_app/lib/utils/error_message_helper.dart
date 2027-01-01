@@ -43,20 +43,33 @@ String friendlyErrorMessage(Object error) {
 
   // ---- Database (PostgREST / Supabase) ----
   if (error is PostgrestException) {
-    final message = error.message.toLowerCase();
+    // Log detail teknis ke debug console untuk QA.
+    // ignore: avoid_print
+    print(
+      'PostgrestException: code=${error.code}, message=${error.message}, '
+      'details=${error.details}, hint=${error.hint}',
+    );
+
     switch (error.code) {
       case 'PGRST205':
       case '42P01':
         return 'Tabel database belum tersedia. Jalankan migrasi database lalu coba lagi.';
       case '42703':
         return 'Struktur kolom database belum sesuai. Jalankan migrasi database lalu coba lagi.';
-      case '23503':
-        return 'Data tidak dapat dihapus karena masih digunakan oleh data lain.';
+      case '22003':
+        return 'Nilai angka melebihi batas maksimum yang didukung sistem.';
+      case '22001':
+        return 'Teks yang dimasukkan terlalu panjang dan melebihi batas karakter.';
       case '23505':
-        return 'Data sudah ada / duplikat. Gunakan data yang berbeda.';
+        return 'Data yang sama sudah terdaftar di sistem.';
+      case '23503':
+        return 'Data terkait tidak ditemukan atau sudah dihapus.';
+      case '23502':
+        return 'Ada data wajib yang belum terisi.';
       case '42501':
-        return 'Akses ditolak. Pastikan akun memiliki role yang sesuai.';
+        return 'Akses ditolak. Periksa izin akun atau kebijakan database.';
       default:
+        final message = error.message.toLowerCase();
         if (message.contains('could not find the table') ||
             message.contains('does not exist') ||
             message.contains('schema cache')) {

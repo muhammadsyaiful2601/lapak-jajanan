@@ -65,6 +65,7 @@ export function CheckoutPage() {
     label: locationLabel,
     isLoading: locationLoading,
     error: locationProviderError,
+    now,
   } = useActiveLocation()
   const resolvedLocationId = pickupLocation?.id ?? ''
   const pickupLocationError =
@@ -302,6 +303,7 @@ export function CheckoutPage() {
       hasUnavailableItems,
       locationSelector: resolvedLocationId || null,
       storeLocation: pickupLocation,
+      now,
       storeLocationError: pickupLocationError,
       customerName,
       customerWhatsapp: whatsapp,
@@ -746,25 +748,27 @@ export function CheckoutPage() {
                         Posisi gerai <strong>{pickupLocation.name}</strong> ditampilkan pada peta (pin cokelat). Pilih titik antar Anda di sekitar gerai.
                       </p>
                     )}
-                    <DeliveryLocationMap
-                      value={coordinates}
-                      outlet={
-                        pickupLocation?.latitude != null && pickupLocation?.longitude != null
-                          ? {
-                              latitude: pickupLocation.latitude,
-                              longitude: pickupLocation.longitude,
-                              name: pickupLocation.name,
-                            }
-                          : null
-                      }
-                      onChange={(latitude, longitude) => {
-                        setCoordinates({ latitude, longitude })
-                        setLocationAccuracy(null)
-                        setLocationState('found')
-                      }}
-                      routeCoords={activeRouteCoords}
-                      routeSource={activeRouteSource}
-                    />
+                    <div className="c-checkout-map-stack">
+                      <DeliveryLocationMap
+                        value={coordinates}
+                        outlet={
+                          pickupLocation?.latitude != null && pickupLocation?.longitude != null
+                            ? {
+                                latitude: pickupLocation.latitude,
+                                longitude: pickupLocation.longitude,
+                                name: pickupLocation.name,
+                              }
+                            : null
+                        }
+                        onChange={(latitude, longitude) => {
+                          setCoordinates({ latitude, longitude })
+                          setLocationAccuracy(null)
+                          setLocationState('found')
+                        }}
+                        routeCoords={activeRouteCoords}
+                        routeSource={activeRouteSource}
+                      />
+                    </div>
                     {distanceKm != null && (
                       <div className="c-zone-info">
                         <span className="c-zone-label">

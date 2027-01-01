@@ -1,5 +1,6 @@
 import type { Location, OrderType } from '../types'
 import type { DeliveryCalcResult } from './distance'
+import { getLocationStatus } from './location-status'
 
 export interface CheckoutValidationInput {
   isSupabaseConfigured: boolean
@@ -7,6 +8,7 @@ export interface CheckoutValidationInput {
   hasUnavailableItems: boolean
   locationSelector: string | null
   storeLocation: Pick<Location, 'id' | 'is_open' | 'name' | 'open_time' | 'close_time'> | null
+  now?: Date
   storeLocationError: string
   customerName: string
   customerWhatsapp: string
@@ -55,14 +57,18 @@ export function validateCheckoutInput(input: CheckoutValidationInput): CheckoutV
         'Gerai belum dipilih. Buka checkout melalui tautan QR gerai.',
     }
   }
-  if (!input.storeLocation.is_open && !input.allowClosedStore) {
+  const locationStatus = getLocationStatus(input.storeLocation, input.now)
+  if (!locationStatus.isOpen && !input.allowClosedStore) {
     const openTime = input.storeLocation.open_time?.slice(0, 5) ?? ''
     const closeTime = input.storeLocation.close_time?.slice(0, 5) ?? ''
+    const statusLabel = locationStatus.isPreorder
+      ? 'Tutup • Mode PO'
+      : locationStatus.label
     return {
       ok: false,
       closedStore: true,
       apology:
-        `Mohon maaf, ${input.storeLocation.name ?? 'gerai'} sedang tutup saat ini. ` +
+        `Mohon maaf, ${input.storeLocation.name ?? 'gerai'} ${statusLabel.toLowerCase()} saat ini. ` +
         `Jam operasional ${openTime}–${closeTime} WIB.`,
     }
   }

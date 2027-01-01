@@ -412,6 +412,17 @@ class _TimePickerField extends StatelessWidget {
         final selected = await showTimePicker(
           context: context,
           initialTime: value,
+          helpText: 'Pilih jam',
+          cancelText: 'Batal',
+          confirmText: 'Simpan',
+          builder: (context, child) {
+            return MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                alwaysUse24HourFormat: true,
+              ),
+              child: child!,
+            );
+          },
         );
         if (selected != null) onChanged(selected);
       },

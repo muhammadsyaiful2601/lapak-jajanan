@@ -89,17 +89,23 @@ class OnlineOrderRepository {
         break;
     }
 
-    final updated = await client
-        .from('orders')
-        .update(patch)
-        .eq('id', id)
-        .select('id');
+    try {
+      final updated = await client
+          .from('orders')
+          .update(patch)
+          .eq('id', id)
+          .select('id');
 
-    if ((updated as List).isEmpty) {
-      throw StateError(
-        'Status pesanan tidak berubah. Pastikan akun kasir memiliki role '
-        'admin pada app_metadata dan kebijakan RLS sudah dipasang.',
-      );
+      if ((updated as List).isEmpty) {
+        throw StateError(
+          'Status pesanan tidak berubah. Pastikan akun kasir memiliki role '
+          'admin pada app_metadata dan kebijakan RLS sudah dipasang.',
+        );
+      }
+    } catch (error) {
+      // ignore: avoid_print
+      print('updateStatus error: $error');
+      rethrow;
     }
   }
 

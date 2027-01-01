@@ -136,6 +136,7 @@ class OnlineOrder {
     this.deliveryLng,
     this.ojekId,
     this.paymentProofUrl,
+    this.isPreorder = false,
   }) : assert(subtotalMenu >= 0),
        assert(deliveryFee >= 0);
 
@@ -145,6 +146,7 @@ class OnlineOrder {
   /// `orders.ojek_id`: ojek yang ditugaskan (null bila belum ada).
   final String? ojekId;
   final String? paymentProofUrl;
+  final bool isPreorder;
 
   /// Nomor WhatsApp ojek (dari `ojek_drivers.whatsapp_number`).
   final String? driverWhatsApp;
@@ -299,6 +301,7 @@ class OnlineOrder {
       deliveryLng: deliveryLng,
       ojekId: ojekId,
       paymentProofUrl: paymentProofUrl,
+      isPreorder: isPreorder,
     );
   }
 
@@ -343,6 +346,7 @@ class OnlineOrder {
       deliveryLng: deliveryLng,
       ojekId: ojekId,
       paymentProofUrl: paymentProofUrl,
+      isPreorder: isPreorder,
     );
   }
 
@@ -387,6 +391,7 @@ class OnlineOrder {
       deliveryLng: deliveryLng,
       ojekId: ojekId,
       paymentProofUrl: paymentProofUrl,
+      isPreorder: isPreorder,
     );
   }
 
@@ -488,7 +493,8 @@ class OnlineOrder {
       distanceKm: distanceKm,
       estimatedDeliveryMinutes: _asInt(row['estimated_minutes']),
       ojekId: _optionalString(row['ojek_id']),
-      paymentProofUrl: _optionalString(row['payment_proof_url']),
+       paymentProofUrl: _optionalString(row['payment_proof_url']),
+       isPreorder: row['is_preorder'] == true,
     );
   }
 }

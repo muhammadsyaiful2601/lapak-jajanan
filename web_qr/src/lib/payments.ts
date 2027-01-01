@@ -67,6 +67,7 @@ export interface PaymentOrderStatus {
   order_type: 'DELIVERY' | 'PICKUP'
   payment_method: 'CASH' | 'QRIS'
   payment_status: PaymentStatus
+  order_status: string
   gateway_status: string | null
   gateway_transaction_id: string | null
   qr_string: string | null

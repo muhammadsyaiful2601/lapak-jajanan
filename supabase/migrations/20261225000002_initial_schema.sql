@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   cash_change NUMERIC(12, 2) DEFAULT 0,
   wa_receipt_sent BOOLEAN DEFAULT FALSE,
   payment_proof_url TEXT,
+  is_preorder BOOLEAN NOT NULL DEFAULT FALSE,
   tracking_token VARCHAR(64) NOT NULL
     DEFAULT encode(gen_random_bytes(24), 'hex'),
   created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -224,7 +225,8 @@ ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS delivery_lng DOUBLE PRECISION,
   ADD COLUMN IF NOT EXISTS distance_km NUMERIC(6, 2),
   ADD COLUMN IF NOT EXISTS estimated_minutes INT,
-  ADD COLUMN IF NOT EXISTS payment_proof_url TEXT;
+  ADD COLUMN IF NOT EXISTS payment_proof_url TEXT,
+  ADD COLUMN IF NOT EXISTS is_preorder BOOLEAN NOT NULL DEFAULT FALSE;
 
 ALTER TABLE public.store_settings
   ADD COLUMN IF NOT EXISTS payment_gateway_enabled BOOLEAN NOT NULL DEFAULT TRUE,

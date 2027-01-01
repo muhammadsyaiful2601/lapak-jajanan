@@ -13,6 +13,7 @@
     "tests/**/*.ts",
     "src/lib/cart.ts",
     "src/lib/checkout-validation.ts",
+    "src/lib/location-status.ts",
     "src/lib/pricing.ts",
     "src/data/catalogMenu.ts",
     "src/types/index.ts"

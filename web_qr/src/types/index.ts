@@ -110,6 +110,7 @@ export interface Order {
   rejected_at?: string | null
   rejection_reason?: string | null
   payment_proof_url?: string | null
+  is_preorder?: boolean
   updated_at?: string | null
   /** Relasi opsional dari `select('*, ojek_drivers(*)')`. */
   ojek_drivers?: OjekDriver | OjekDriver[] | null

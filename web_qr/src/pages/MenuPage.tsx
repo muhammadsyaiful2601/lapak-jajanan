@@ -22,6 +22,7 @@ import { MenuFallbackIcon } from '../components/catalog/MenuFallbackIcon'
 import { useActiveLocation } from '../context/useActiveLocation'
 import { useCart } from '../context/useCart'
 import { toCatalogMenu, type CatalogMenu } from '../data/catalogMenu'
+import { getLocationStatus } from '../lib/location-status'
 import { formatRupiah, isSupabaseConfigured, supabase } from '../lib/supabase'
 import type { CartItem, Category, Menu, Topping } from '../types'
 
@@ -37,7 +38,11 @@ export function MenuPage() {
   const [selected, setSelected] = useState<CatalogMenu | null>(null)
   const [loading, setLoading] = useState(isSupabaseConfigured)
   const [loadError, setLoadError] = useState('')
-  const { location: activeLocation, label: locationLabel } = useActiveLocation()
+  const {
+    location: activeLocation,
+    label: locationLabel,
+    now,
+  } = useActiveLocation()
   const {
     items,
     subtotal,
@@ -206,16 +211,17 @@ export function MenuPage() {
       return aPopular - bPopular
     })
 
-  const storeStatusTone = activeLocation
-    ? activeLocation.is_open
-      ? 'open'
-      : 'closed'
+  const locationStatus = activeLocation
+    ? getLocationStatus(activeLocation, now)
     : 'offline'
-  const storeStatusLabel = activeLocation
-    ? activeLocation.is_open
-      ? 'Buka'
-      : 'Tutup'
-    : 'Offline'
+  const storeStatusTone =
+    locationStatus === 'offline'
+      ? 'offline'
+      : locationStatus.isOpen
+        ? 'open'
+        : 'closed'
+  const storeStatusLabel =
+    locationStatus === 'offline' ? 'Offline' : locationStatus.label
   const storeHours = activeLocation
     ? `${activeLocation.open_time.slice(0, 5).replace(':', '.')}–${activeLocation.close_time.slice(0, 5).replace(':', '.')} WIB`
     : 'Jam operasional mengikuti gerai'

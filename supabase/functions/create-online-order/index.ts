@@ -72,6 +72,13 @@ interface StoreSettingsRow {
   qr_image_url: string | null
 }
 
+interface LocationRow {
+  id: string
+  is_open: boolean
+  open_time: string
+  close_time: string
+}
+
 interface CreatedOrderRpcRow {
   id: string
   ticket_code: string
@@ -108,6 +115,38 @@ function toInt(value: unknown, field: string): number {
     throw new BadRequest(`${field} harus berupa angka.`)
   }
   return Math.round(value)
+}
+
+function parseClockToMinutes(clock: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(clock)
+  if (!match) return null
+
+  const hour = Number(match[1])
+  const minute = Number(match[2])
+  if (hour > 23 || minute > 59) return null
+  return hour * 60 + minute
+}
+
+function isLocationOpen(location: LocationRow, now: Date): boolean {
+  if (!location.is_open) return false
+
+  const open = parseClockToMinutes(location.open_time)
+  const close = parseClockToMinutes(location.close_time)
+  if (open === null || close === null || open === close) return false
+
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now)
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value)
+  const minute = Number(parts.find((part) => part.type === 'minute')?.value)
+  const current = hour * 60 + minute
+
+  return close > open
+    ? current >= open && current < close
+    : current >= open || current < close
 }
 
 Deno.serve(async (req) => {
@@ -169,7 +208,9 @@ Deno.serve(async (req) => {
     if (rawItems.length > 50) throw new BadRequest('Maksimal 50 item per pesanan.')
 
     // ---------- Validasi lokasi (terima UUID atau slug QR) ----------
-    let locationQuery = db.from('locations').select('id')
+    let locationQuery = db
+      .from('locations')
+      .select('id, is_open, open_time, close_time')
     if (UUID_RE.test(locationSelector)) {
       locationQuery = locationQuery.eq('id', locationSelector)
     } else if (/^[a-z0-9-]{2,80}$/i.test(locationSelector)) {
@@ -182,7 +223,9 @@ Deno.serve(async (req) => {
       await locationQuery.maybeSingle()
     if (locationError) throw locationError
     if (!location) throw new BadRequest('Gerai tidak ditemukan.')
-    const locationId = String(location.id)
+    const locationRow = location as LocationRow
+    const locationId = String(locationRow.id)
+    const isPreorder = !isLocationOpen(locationRow, new Date())
 
     // ---------- Validasi menu & topping ----------
     const normalizedItems = rawItems.map((item, index) => {
@@ -402,9 +445,10 @@ Deno.serve(async (req) => {
                   : null,
           shipping_fee: shippingFee,
           payment_method: paymentMethod,
-          payment_status: 'PENDING',
-          order_status: 'MENUNGGU_KONFIRMASI',
-          subtotal_amount: subtotal,
+           payment_status: 'PENDING',
+           order_status: 'MENUNGGU_KONFIRMASI',
+           is_preorder: isPreorder,
+           subtotal_amount: subtotal,
           pb1_amount: 0,
           total_amount: total,
           payment_gateway: isQris ? (isMockMode() ? 'MOCK' : 'MIDTRANS') : null,
@@ -458,8 +502,9 @@ Deno.serve(async (req) => {
               ticket_code: createdOrder.ticket_code,
               tracking_token: createdOrder.tracking_token,
               payment_method: paymentMethod,
-              payment_status: 'PENDING',
-              subtotal_amount: subtotal,
+               payment_status: 'PENDING',
+               is_preorder: isPreorder,
+               subtotal_amount: subtotal,
               pb1_amount: 0,
               shipping_fee: shippingFee,
               total_amount: total,
@@ -544,8 +589,9 @@ Deno.serve(async (req) => {
           ticket_code: createdOrder.ticket_code,
           tracking_token: createdOrder.tracking_token,
           payment_method: 'QRIS',
-          payment_status: 'PENDING',
-          subtotal_amount: subtotal,
+           payment_status: 'PENDING',
+           is_preorder: isPreorder,
+           subtotal_amount: subtotal,
           pb1_amount: 0,
           shipping_fee: shippingFee,
           total_amount: total,

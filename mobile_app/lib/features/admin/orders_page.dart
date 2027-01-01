@@ -1835,6 +1835,56 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
     }
   }
 
+  void _showProofImageDialog(String proofUrl) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: AdminColors.surface,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600, maxHeight: 600),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    const Text(
+                      'Bukti Pembayaran QRIS',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: InteractiveViewer(
+                  child: Image.network(
+                    proofUrl,
+                    fit: BoxFit.contain,
+                    loadingBuilder: (context, child, loadingProgress) {
+                      if (loadingProgress == null) return child;
+                      return const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      );
+                    },
+                    errorBuilder: (_, _, _) => const Center(
+                      child: Icon(Icons.broken_image, color: AdminColors.muted),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _confirmQrisPayment() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -2134,7 +2184,9 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
     return _DetailSection(
       title: 'Rincian Pembayaran',
       children: [
-        _DetailLine(label: 'Metode & Status Bayar', value: _order.paymentLabel),
+         _DetailLine(label: 'Metode & Status Bayar', value: _order.paymentLabel),
+         if (_order.isPreorder)
+           _DetailLine(label: 'Pre-Order', value: 'PO (diproses saat gerai buka)'),
         _DetailLine(
           label: 'Subtotal Menu',
           value: _formatRupiah(_order.subtotalMenu),
@@ -2163,12 +2215,52 @@ class _OrderDetailDrawerState extends State<_OrderDetailDrawer> {
               width: 200,
               height: 200,
               fit: BoxFit.contain,
+              loadingBuilder: (context, child, loadingProgress) {
+                if (loadingProgress == null) return child;
+                return Container(
+                  width: 200,
+                  height: 200,
+                  color: AdminColors.soft,
+                  child: const Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                );
+              },
               errorBuilder: (_, _, _) => Container(
                 width: 200,
                 height: 200,
                 color: AdminColors.soft,
                 child: const Icon(Icons.broken_image, color: AdminColors.muted),
               ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => _showProofImageDialog(_order.paymentProofUrl!),
+            icon: const Icon(Icons.zoom_in, size: 18),
+            label: const Text('Perbesar Bukti'),
+          ),
+        ] else if (_order.paymentMethod == OnlinePaymentMethod.qris) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AdminColors.soft,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AdminColors.border),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.info_outline, color: AdminColors.muted, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Pelanggan belum mengunggah bukti transfer.',
+                    style: TextStyle(color: AdminColors.muted, fontSize: 12),
+                  ),
+                ),
+              ],
             ),
           ),
         ],

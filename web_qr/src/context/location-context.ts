@@ -7,6 +7,7 @@ export interface LocationContextValue {
   isLoading: boolean
   error: string | null
   selector: string | null
+  now: Date
 }
 
 export const LocationContext = createContext<LocationContextValue | null>(null)

@@ -252,15 +252,16 @@ export function PaymentPage() {
   }, [ticketCode, load])
 
   const paymentStatus = order?.payment_status
+  const orderStatus = order?.order_status
 
-  // Polling fallback tiap 10 detik selama masih PENDING.
+  // Polling fallback tiap 10 detik selama masih PENDING atau menunggu konfirmasi.
   useEffect(() => {
-    if (paymentStatus !== 'PENDING') return
+    if (paymentStatus !== 'PENDING' && orderStatus !== 'MENUNGGU_KONFIRMASI') return
     const timer = window.setInterval(() => {
       void load(true)
     }, 10000)
     return () => window.clearInterval(timer)
-  }, [paymentStatus, load])
+  }, [paymentStatus, orderStatus, load])
 
   // Hitung mundur hanya berjalan saat menunggu pembayaran.
   useEffect(() => {

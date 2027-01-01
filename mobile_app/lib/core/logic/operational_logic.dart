@@ -157,6 +157,30 @@ extension OjekAvailabilityLabel on OjekAvailability {
   };
 }
 
+/// Batas maksimum nilai angka yang dapat disimpan ke kolom INTEGER/int4
+/// database. Nilai di atas batas ini ditolak di client-side sebelum dikirim
+/// ke Supabase untuk menghindari error `22003 numeric value out of range`.
+const kMaxNumericInputValue = 2000000000;
+
+/// Validasi batas maksimum nilai angka (harga, ongkir, stok, dll.).
+/// Mengembalikan pesan error bila melebihi batas, atau `null` bila valid.
+String? validateNumericLimit(num value) {
+  if (value > kMaxNumericInputValue) {
+    return 'Nilai melebihi batas maksimum yang diizinkan '
+        '(maks. Rp2.000.000.000).';
+  }
+  if (value.isNegative) {
+    return 'Nilai tidak boleh negatif.';
+  }
+  return null;
+}
+
+/// Gabungkan penyebab spesifik dengan info rollback untuk umpan balik
+/// saat penyimpanan gagal dan state/UI dikembalikan ke nilai sebelumnya.
+String rollbackErrorMessage(String cause) =>
+    'Gagal menyimpan: $cause Perubahan dibatalkan dan data dikembalikan '
+    'seperti semula.';
+
 /// Format rupiah ringkas tanpa dependensi locale: `5000` → `Rp 5.000`.
 String formatRupiah(num value) {
   final negative = value.isNegative;

@@ -276,6 +276,11 @@
   border-radius: 12px;
   background: var(--c-container);
 }
+.c-checkout-map-stack {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+}
 .c-leaflet-icon {
   border: 0;
   background: transparent;
@@ -724,7 +729,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 14;
+  z-index: 40;
   padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
   background: var(--c-lowest);
   box-shadow: 0 -3px 16px rgba(0, 0, 0, 0.08);
@@ -735,7 +740,7 @@
 .c-closed-store-overlay {
   position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: 50;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -1825,7 +1830,9 @@
 /* ---------- Checkout: ringkasan mobile & layout 2 kolom desktop ---------- */
 .c-checkout-side { margin-top: 12px; overflow-x: hidden; }
 .c-side-confirm { display: none; }
-.c-checkout-shell .c-body { padding-bottom: 96px; }
+.c-checkout-shell .c-body {
+  padding-bottom: calc(152px + env(safe-area-inset-bottom));
+}
 
 @media (min-width: 1024px) {
   .c-checkout-shell .c-body {

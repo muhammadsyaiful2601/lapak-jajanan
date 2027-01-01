@@ -1168,6 +1168,17 @@ class _TimeTile extends StatelessWidget {
         final picked = await showTimePicker(
           context: context,
           initialTime: time,
+          helpText: 'Pilih jam',
+          cancelText: 'Batal',
+          confirmText: 'Simpan',
+          builder: (context, child) {
+            return MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                alwaysUse24HourFormat: true,
+              ),
+              child: child!,
+            );
+          },
         );
         if (picked != null) onChanged(picked);
       },
